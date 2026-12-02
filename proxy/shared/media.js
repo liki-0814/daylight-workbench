@@ -148,6 +148,7 @@ export async function serveMedia({ match, body, res, send, registry, jobs, recor
     if (typeof body.model !== 'string' || !body.model.trim() || body.model.length > 200) fail('需要有效的 model');
     const selected = await selectMedia(registry, body.model, body.source);
     const provider = registry.providers[selected.source];
+    if (!provider) fail('模型来源已停用', 400, 'model_not_found');
     trace.observe({ provider: selected.source, model: selected.id, sourceRevision: sourceState.revision(selected.source, provider) });
     const { source: _source, ...rest } = body;
     const value = await provider.executeMedia({ operation: match.operation, body: rest, model: selected.id }, { signal: stop, observe: info => trace.observe(info), jobs });

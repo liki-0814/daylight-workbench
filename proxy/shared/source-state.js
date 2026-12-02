@@ -29,16 +29,16 @@ export class SourceState {
       models: models?.map(m => Object.fromEntries(modelFields.filter(k => m[k] !== undefined).map(k => [k, m[k]]))),
     });
   }
-  snapshot(providers, custom, records, conflicts,describe=id=>providers[id]?.snapshot?.()) {
+  snapshot(providers, custom, records, conflicts,describe=id=>providers[id]?.snapshot?.(),isVisible=()=>true) {
     const definitions = [
-      ...Object.entries(providers).filter(([, p]) => !p.source).map(([id, provider]) => ({ id, name: names[id] || id, provider, enabled: true })),
-      ...custom.map(source => ({ id: 'custom:' + source.id, name: source.name, provider: providers['custom:' + source.id] || { source }, enabled: source.enabled })),
+      ...Object.entries(providers).filter(([, p]) => !p.source).map(([id, provider]) => ({ id, name: names[id] || id, provider, enabled: isVisible(id) })),
+      ...custom.map(source => ({ id: 'custom:' + source.id, name: source.name, provider: providers['custom:' + source.id] || { source }, enabled: source.enabled && isVisible('custom:'+source.id) })),
     ];
     return definitions.map(({ id, name, provider, enabled }) => {
       const check = this.checks.get(id), revision = this.revision(id, provider),description=describe(id);
       const configured = description?.configured ?? (!provider.source || provider.source.auth === 'none' || provider.source.hasKey);
       const models = provider.source?.models || check?.models || [];
-      const routableModels = models.filter(m => m.enabled !== false && !conflicts.includes(m.id)).length;
+      const routableModels = enabled ? models.filter(m => m.enabled !== false && !conflicts.includes(m.id)).length : 0;
       const rows = records.filter(r => r.provider === id && r.sourceRevision === revision);
       const verified = rows.filter(r => ['completed', 'truncated'].includes(r.outcome));
       const last = rows.at(-1);

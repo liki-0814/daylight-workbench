@@ -4,9 +4,10 @@ import {sourceSnapshot, modelCapabilities} from '../shared/contracts.js';
 import {bindAccountCatalog, checkAccountCatalog} from '../shared/account-catalog.js';
 import {modelSettings, applyModelSettings} from '../shared/model-settings.js';
 import {operationError} from '../shared/operation-error.js';
+import {normalizeQuota, quotaNumber} from '../shared/quota.js';
 import {invalid, prepareUpstreamRequest} from '../shared/protocol.js';
 import {headerDeadline} from '../shared/header-deadline.js';
-import {AccountStore, QwenWorkAuth, CLIENT_ID, authError, allowedAuthHost, httpsOrigin, qwenWorkHeaders, officeRequest, assertEnvironment} from './auth.js';
+import {AccountStore, QwenWorkAuth, CLIENT_ID, authError, allowedAuthHost, httpsOrigin, qwenWorkHeaders, officeRequest, assertEnvironment, sameIdentity} from './auth.js';
 import {adaptChatModes} from './models.js';
 import {MaasCredentials, conversationScope, inferenceUrl, normalizeMaasBase} from './credentials.js';
 
@@ -34,11 +35,13 @@ export function loadConfig(dataDir, env = process.env) {
 export const sourceDescription = {
   id: 'qwenwork', name: '千问办公',
   authentication: {mode: 'browser', operations: ['login', 'poll', 'cancel', 'logout', 'refresh'], instruction: '千问办公网页登录 · 无需本机 CLI', loginLabel: '网页登录'},
-  capabilities: {quota: false, editableSource: false, startupDiscovery: true, publicModelNames: {preserveIdSuffix: false}},
+  capabilities: {quota: true, editableSource: false, startupDiscovery: true, publicModelNames: {preserveIdSuffix: false}},
   nativeProtocols: ['chat', 'responses', 'messages'],
 };
 
 export class QwenWorkProvider {
+  // The office gateway reports zero as an actual credit allocation.
+  quotaOptions = {allowZeroLimit: true};
   constructor({dataDir, fetchImpl = fetch, now = Date.now, config = loadConfig(dataDir), auth, credentials} = {}) {
     this.fetchImpl = fetchImpl;
     this.now = now;
@@ -73,6 +76,22 @@ export class QwenWorkProvider {
     assertEnvironment(current.credential.access, this.config.openApiBase);
     if (signal?.aborted) throw signal.reason;
     return current;
+  }
+  async quota() {
+    const epoch = this.auth.epoch;
+    const account = await this.officeToken();
+    const {identity, quota} = await this.auth.accountContext(account.credential.access, 'user,quota');
+    const current = await this.auth.accounts.load();
+    if (epoch !== this.auth.epoch || current?.id !== account.id || !sameIdentity(account.credential, identity)) {
+      throw authError('千问办公账号已切换，请重新请求');
+    }
+    const limit = quotaNumber(quota?.total);
+    const used = quotaNumber(quota?.used);
+    const remaining = quotaNumber(quota?.remaining);
+    const snapshot = normalizeQuota({source: 'qwenwork', checkedAt: new Date(this.now()).toISOString(),
+      buckets: [{id: 'credits', name: '账户积分', unit: 'credits', limit, used, remaining}]}, this.quotaOptions);
+    if (!snapshot.buckets.length) throw Object.assign(new Error('千问办公暂未返回账户积分，请稍后刷新'), {status: 502});
+    return snapshot;
   }
   async listModels(force = false) {
     const account = await this.officeToken();

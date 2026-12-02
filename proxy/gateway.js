@@ -101,6 +101,10 @@ export function createGateway({getSettings,router,registry,sourceState,records,a
       for(const [index,routed] of candidates.entries()) {
         routedModel=routed;
         sourceId=routed.provider;routedProvider=providers[sourceId];
+        if(!routedProvider){
+          if(index<candidates.length-1)continue;
+          fail('模型来源已停用',404);
+        }
         trace.startGeneration({provider:sourceId,sourceRevision:sourceState.revision(sourceId,routedProvider),sourceModel:routed.id,upstreamModel:routed.upstreamId || routed.id,
           effort:effort ?? routed.effort ?? routed.defaultEffort ?? 'auto',requestedTier:body.service_tier ?? routed.serviceTier ?? (routed.fast?'fast':'auto')});
         let accepted=false;

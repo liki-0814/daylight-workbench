@@ -5,7 +5,7 @@ import {RequestTrace} from './shared/request-records.js';
 import {events,observeResponse} from './shared/protocol.js';
 import {normalizeQuota} from './shared/quota.js';
 
-export const legacyReadResources={'pi.state':'/api/cli/pi/state','qoder.credits':'/api/qoder/credits','agy.quota':'/api/agy/quota','grok.quota':'/api/grok/quota','kimi.quota':'/api/kimi-proxy/quota','codex.quota':'/api/codex-proxy/quota','copilot.quota':'/api/proxy/sources/copilot/quota','qoder.login':'/api/proxy/status'};
+export const legacyReadResources={'pi.state':'/api/cli/pi/state','qoder.credits':'/api/qoder/credits','agy.quota':'/api/agy/quota','grok.quota':'/api/grok/quota','kimi.quota':'/api/kimi-proxy/quota','codex.quota':'/api/codex-proxy/quota','copilot.quota':'/api/proxy/sources/copilot/quota','qwenwork.quota':'/api/proxy/sources/qwenwork/quota','qoder.login':'/api/proxy/status'};
 export function createLegacyReader(call) {
  return async(resource,options={})=>{
   if(resource==='pi.prepare')return call('/api/cli/pi/prepare',options);
@@ -26,19 +26,29 @@ const legacy={qoder:'qoder',agy:'agy',grok:'grok','codex-proxy':'codex','kimi-pr
 // Direct operations and HTTP routes share this boundary. No fake req/res for tools.
 export function createManagement({registry,router,sourceState,records,viewSettings,status,sources,service,pi,metadata,jobs,getTools}){
  const {providers,custom}=registry;
+ async function syncPiAfterChange(result){
+  try{
+   const sync=await pi?.autoSync();
+   return sync?.error?{...result,piSyncError:sync.error}:result;
+  }catch{return{...result,piSyncError:'请检查本机 Pi 配置目录的写入权限，然后在 CLI 配置中重新同步。'};}
+ }
  function provider(id){const p=providers[id];if(!p)fail('来源不存在或未启用',404);return p;}
- async function listModels(id,refresh=false){return router.refreshSource(id,refresh);}
+ async function listModels(id,refresh=false){
+  if(registry.isVisible?.(id)===false)return [];
+  return router.refreshSource(id,refresh);
+ }
  async function updateModel(id,input){
   const source=provider(id);
   if(typeof source.setModel!=='function')fail('请在来源配置中编辑并保存模型',400);
   const model=(router.catalogs?.get(id)||await listModels(id)).find(m=>m.id===input.id);if(!model)fail('模型不存在',400);
   validateModelSetting(model,input);
-  const models=await source.setModel(input);router.setCatalog(id,models);return{models};
+  const models=await source.setModel(input);router.setCatalog(id,models,undefined,source);
+  return input.field==='enabled'?syncPiAfterChange({models}):{models};
  }
  async function syncSources(){
   const {next,removed}=await registry.sync();
   for(const id of removed)router.invalidateSource(id);
-  for(const [id,p] of Object.entries(next))router.setCatalog(id,await p.listModels());
+  for(const [id,p] of Object.entries(next))if(registry.isVisible(id))router.setCatalog(id,await p.listModels(),undefined,p);
  }
  async function discoverCustom(input,{withKeys=false}={}){
   if(!custom)fail('自定义上游未启用',404);
@@ -104,9 +114,9 @@ export function createManagement({registry,router,sourceState,records,viewSettin
   if(!custom)fail('自定义上游未启用',404);
   if(operation==='sources'){await metadata?.refresh();const sources=await custom.list();return{sources:metadata?sources.map(s=>({...s,models:metadata.enrich('custom:'+s.id,s.models),keys:s.keys?.map(k=>({...k,models:metadata.enrich('custom:'+s.id,k.models)}))})):sources,conflicts:router.conflicts};}
   if(operation==='key')return{apiKey:await custom.readKey(input.id,input.keyId)};
-  if(operation==='save'){const source=await custom.save(input);sourceState.invalidate('custom:'+source.id);await syncSources();return{source};}
+  if(operation==='save'){const source=await custom.save(input);sourceState.invalidate('custom:'+source.id);await syncSources();return syncPiAfterChange({source});}
   if(operation==='credentials'){const source=await custom.resaveCredentials(input);sourceState.invalidate('custom:'+source.id);await syncSources();return{source};}
-  if(operation==='delete'){await custom.remove(input.id);await router.forgetSource('custom:'+input.id);sourceState.invalidate('custom:'+input.id);await syncSources();return{ok:true};}
+  if(operation==='delete'){await custom.remove(input.id);await router.forgetSource('custom:'+input.id);sourceState.invalidate('custom:'+input.id);await syncSources();return syncPiAfterChange({ok:true});}
   if(operation==='discover')return discoverCustom(input.config||input.id,{withKeys:true});
   if(operation==='test')return inferenceCheck('custom:'+input.id);
   fail('接口不存在',404);
@@ -123,7 +133,7 @@ export function createManagement({registry,router,sourceState,records,viewSettin
   if(operation==='models/setting')return updateModel(id,input);
   if(operation==='quota'){
    if(!registry.snapshot(id).capabilities.quota)fail('来源不支持额度查询',404);
-   return normalizeQuota(await p.quota());
+   return normalizeQuota(await p.quota(),p.quotaOptions);
   }
   if(operation.startsWith('auth/'))return auth(id,operation.slice(5));
   if(operation==='check'){
@@ -152,10 +162,10 @@ export function createManagement({registry,router,sourceState,records,viewSettin
   }
   if(route==='/api/proxy/model-metadata/preview'){requireMethod('POST');if(!metadata||!Array.isArray(input.models)||input.models.length>1000)fail('模型列表无效');await metadata.refresh();return{models:metadata.enrich('custom:'+input.source,input.models)};}
   if(route==='/api/proxy/routes'){
-   if(method==='POST'){await router.routes();return router.saveRoute(input);}requireMethod('GET');return{routes:await router.routes({refresh:query.get('refresh')==='1',retry:query.get('retry')||undefined})};
+   if(method==='POST'){await router.routes();return syncPiAfterChange(await router.saveRoute(input));}requireMethod('GET');return{routes:await router.routes({refresh:query.get('refresh')==='1',retry:query.get('retry')||undefined})};
   }
   if(route==='/api/proxy/view'){
-   if(method==='POST')return viewSettings.save(input);requireMethod('GET');return viewSettings.read();
+   if(method==='POST')return syncPiAfterChange(await service.view(input));requireMethod('GET');return viewSettings.read();
   }
   if(route==='/api/proxy/statistics'){requireMethod('GET');return records.statistics(Object.fromEntries(query));}
   if(['/api/proxy/status','/api/proxy/sources','/api/proxy/requests'].includes(route)){

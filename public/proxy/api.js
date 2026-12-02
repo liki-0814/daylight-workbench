@@ -1,3 +1,4 @@
+export function savedWithPiStatus(message,result){return result.piSyncError?`${message}。Pi 未同步：${result.piSyncError}`:message;}
 export function createProxyApi(getToken){
  async function request(path,body,{signal}={}){
   const timeout=/\/auth\/(?:repair|poll|login)$/.test(path)?210000:65000;

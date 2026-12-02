@@ -5,7 +5,7 @@ import {readJson, writeJson, serial} from '../shared/store.js';
 // Desktop OAuth client shipped in QwenWorkCN. This is not the Qoder CLI COSY transport.
 export const CLIENT_ID = 'e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb';
 const PKCE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
-const ACCOUNT_CONTEXT = '/api/v1/adapter/user/account-context?include=user,plan,quota,page,data_sharing';
+const ACCOUNT_CONTEXT = '/api/v1/adapter/user/account-context';
 
 export const authError = (message, status = 401) => Object.assign(new Error(message), {status, code: 'authentication_error'});
 export const allowedAuthHost = host => host === 'gateway.qwenwork.cn' || host === 'qwenwork.cn' || host.endsWith('.qwenwork.cn');
@@ -109,8 +109,7 @@ const textOf = (value, keys) => {
   return undefined;
 };
 
-export function identityFromContext(payload) {
-  const data = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : payload;
+function identityFromContext(data) {
   if (!data || typeof data !== 'object') throw authError('账号环境缺少身份信息，请重新登录');
   const user = data.user && typeof data.user === 'object' && !Array.isArray(data.user) ? {...data, ...data.user, organization: data.organization || data.user.organization} : data;
   const organization = user.organization && typeof user.organization === 'object' ? user.organization : undefined;
@@ -132,7 +131,7 @@ export function sameIdentity(a, b) {
 }
 
 async function readJsonResponse(response) {
-  try { return await response.json(); } catch { throw authError(`千问办公返回了无效响应（${response.status}）`, response.status || 502); }
+  try { return await response.json(); } catch { throw authError(`千问办公返回了无效响应（${response.status}）`, response.ok ? 502 : response.status || 502); }
 }
 
 export async function officeRequest(fetchImpl, config, path, {method = 'GET', token, body, signal} = {}) {
@@ -207,14 +206,16 @@ export class QwenWorkAuth {
     if (typeof data.token !== 'string' || !data.token || typeof data.refresh_token !== 'string' || !data.refresh_token) throw authError('登录响应缺少凭据，请重新登录');
     if (data.nonce !== login.nonce || data.code_challenge !== login.challenge || data.code_challenge_method !== 'S256') throw authError('登录校验失败，请重新登录');
     assertEnvironment(data.token, this.config.openApiBase);
-    const identity = await this.context(data.token);
+    const {identity} = await this.accountContext(data.token);
     return this.accountFrom(data, identity, login.machineId);
   }
-  async context(token, signal) {
-    const response = await officeRequest(this.fetchImpl, this.config, ACCOUNT_CONTEXT, {token, signal: this.signal(signal)});
+  async accountContext(token, include = 'user,plan,quota,page,data_sharing') {
+    const response = await officeRequest(this.fetchImpl, this.config, `${ACCOUNT_CONTEXT}?include=${include}`, {token, signal: this.signal()});
     if (response.status === 401 || response.status === 403) { await response.body?.cancel(); throw authError('千问办公登录已失效，请重新登录', response.status); }
     if (!response.ok) { await response.body?.cancel(); throw authError(`账号环境校准失败（${response.status}）`, response.status); }
-    return identityFromContext(await readJsonResponse(response));
+    const payload = await readJsonResponse(response);
+    const data = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : payload;
+    return {identity: identityFromContext(data), quota: data?.quota};
   }
   accountFrom(data, identity, machineId = this.accounts.current?.credential?.machineId || randomUUID()) {
     const key = [this.config.openApiBase, identity.uid, identity.target, identity.target === 'biz' ? identity.teamId : ''].join('\0');
@@ -239,7 +240,7 @@ export class QwenWorkAuth {
       const access = data.device_token || data.token;
       if (typeof access !== 'string' || !access || typeof data.refresh_token !== 'string' || !data.refresh_token) throw authError('刷新登录失败，请重新登录');
       assertEnvironment(access, this.config.openApiBase);
-      const identity = await this.context(access);
+      const {identity} = await this.accountContext(access);
       if (!sameIdentity(account.credential, identity)) throw authError('登录身份已变化，请重新登录');
       account.credential = {...account.credential, ...identity, access, refresh: data.refresh_token, expires: expiresAt(data, this.now)};
       await this.accounts.save(account);

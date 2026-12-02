@@ -12,6 +12,8 @@ Qoder CN 代理来源 ID 为 `qoder-cn`。`workbench.py proxy-state` 读取来�
 
 ## 读取与导出
 
+- 千问办公账户积分使用 `POST /api/v1/proxy/read`，请求体为 `{"resource":"qwenwork.quota"}`。客户端命令为 `proxy-quota --source qwenwork`。响应的 `buckets` 以 Credits 表示额度，`used`、`remaining` 和 `limit` 分别为上游提供的已用、剩余和有效总额度。
+
 - `GET /api/v1/capabilities`：实时能力表、接口版本及去重窗口。
 - `GET /api/v1/state`：`{version, localDate, state}`；state 含 schema、projects、tasks、plans。
 - CLI `state --query TEXT --project ID --view today|inbox|done|all --date YYYY-MM-DD` 返回完整 state 和筛选后的 matchingTasks。`today` 含当天计划内的已完成任务，保留计划顺序。

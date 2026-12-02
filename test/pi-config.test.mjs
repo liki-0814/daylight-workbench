@@ -223,6 +223,28 @@ test('a successfully read empty catalog clears only Daylight, with backup and ex
   assert.deepEqual((await f.json('models')).providers.other, f.models.providers.other);
   await f.pi.restore(); assert.equal(await f.text('models'), before);
 });
+
+test('a hidden model is removed even during a catalog failure and recovers its personal settings when shown', async t => {
+  const f=await fixture(t);
+  await apply(f.pi,{defaultModel:'b',modelOverrides:{b:{maxTokens:1234}}});
+  f.setCatalog({models:[],modelSources:{a:['codex']},failedSources:[{id:'codex',name:'Codex'}]});
+  const state=await f.pi.state();assert.deepEqual(state.obsolete.map(m=>m.id),['b']);
+  await apply(f.pi,{},'hide');assert.deepEqual((await f.json('models')).providers.daylight.models.map(m=>m.id),['a']);
+  assert.equal((await f.json('settings')).defaultModel,undefined);
+  await f.pi.configuration({expectedVersion:(await f.pi.state()).version,modelOverrides:{}});
+  f.setCatalog([{id:'b',name:'B',source:'kimi'}]);await apply(f.pi,{},'show');
+  assert.equal((await f.json('models')).providers.daylight.models[0].maxTokens,1234);
+});
+
+test('a source change during an automatic sync is applied before the change request completes', async t => {
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  let models=[{id:'first',source:'qoder'}],slow=false;
+  const f=await fixture(t,{getCatalog:async()=>{const snapshot=models;if(slow){slow=false;started.resolve();await release.promise;}return snapshot;}});
+  await f.pi.automatic({enabled:true,requestId:'start',expectedVersion:(await f.pi.state()).version});
+  slow=true;const pending=f.pi.autoSync();await started.promise;
+  models=[];const changed=f.pi.autoSync();release.resolve();await Promise.all([pending,changed]);
+  assert.deepEqual((await f.json('models')).providers.daylight.models,[]);
+});
 test('never configured sources do not block first setup; previously managed sources cannot disappear on a failed refresh after restart', async t => {
   const f = await fixture(t);
   await writeJson(path.join(f.piDir, 'models.json'), { ...f.models, providers: { other: f.models.providers.other } });

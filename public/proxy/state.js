@@ -31,7 +31,7 @@ export function createProxyState(api){
   try{return await task;}finally{if(row.pending===task){row.pending=null;row.controller=null;}}
  }
  async function setModel(id,input){
-  const result=await api.source(id,'models/setting',input);invalidate(id);resources.set(id+':models',{epoch:0,at:Date.now(),value:result.models});await refresh();return result.models;
+  const result=await api.source(id,'models/setting',input);invalidate(id);resources.set(id+':models',{epoch:0,at:Date.now(),value:result.models});await refresh();return result;
  }
  async function setMediaModel(id,input){
   const identity=source(id)?.identityKey;

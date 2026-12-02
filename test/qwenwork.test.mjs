@@ -5,6 +5,8 @@ import {mkdtemp, rm, readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {QwenWorkProvider} from '../proxy/qwenwork/provider.js';
 import {adaptChatModes} from '../proxy/qwenwork/models.js';
 import {MaasCredentials, conversationScope, mintBody, preferMaasBase, exchangeUrl} from '../proxy/qwenwork/credentials.js';
@@ -51,7 +53,9 @@ async function setup(t) {
       return json({token, refresh_token: REFRESH, nonce: parsed.searchParams.get('nonce'), code_challenge: challenge, code_challenge_method: 'S256', expires_in: 3600});
     }
     if (parsed.pathname === '/api/v1/deviceToken/refresh') return json({device_token: 'synthetic-office-next', refresh_token: 'synthetic-office-refresh-2', expires_in: 3600});
-    if (parsed.pathname.startsWith('/api/v1/adapter/user/account-context')) return json(contextFor(state.identity));
+    if (parsed.pathname === '/api/v1/adapter/user/account-context') {
+      return state.contextResponse ? state.contextResponse() : json({...contextFor(state.identity), quota: state.quota});
+    }
     if (parsed.pathname === '/api/desktop/chat-modes') return json(state.catalog || catalog());
     if (parsed.pathname === '/api/desktop-sessions') {
       state.minted++;
@@ -147,6 +151,60 @@ test('personal and team refresh targets stay distinct and a changed identity is 
   assert.equal(JSON.parse(refresh.init.body).target, 'biz');
   assert.equal(JSON.parse(refresh.init.body).team_id, 'team-1');
   assert.equal(JSON.parse(await readFile(path.join(dataDir, 'qwenwork/account.json'), 'utf8')).credential.organization, '示例团队');
+});
+
+test('quota reads office credits for the logged-in identity and handles partial, zero and unavailable balances', async t => {
+  const {provider, state} = await setup(t);
+  await assert.rejects(provider.quota(), /请先登录/);
+  await provider.auth.login();
+  await provider.auth.poll();
+  state.calls.length = 0;
+  state.contextResponse = () => Response.json({data: {...contextFor('personal'), plan: {private: OFFICE},
+    quota: {total: 6300, used: 141.38, remaining: 6158.62, private: REFRESH}}});
+  const snapshot = await provider.quota();
+  assert.deepEqual(snapshot, {source: 'qwenwork', checkedAt: new Date(state.time).toISOString(), buckets: [
+    {id: 'credits', name: '账户积分', unit: 'credits', limit: 6300, used: 141.38, remaining: 6158.62, usedPercent: 141.38 / 6300 * 100},
+  ]});
+  safe(snapshot);
+  assert.equal(new URL(state.calls[0].href).searchParams.get('include'), 'user,quota');
+  assert.deepEqual(state.calls.map(({path, init}) => [path, init.method, init.headers.Authorization]), [
+    ['/api/v1/adapter/user/account-context', 'GET', `Bearer ${OFFICE}`],
+  ]);
+  state.contextResponse = null;
+  for (const quota of [{remaining: '0'}, {total: 0}, {total: 0, used: 0, remaining: 0}]) {
+    state.quota = quota;
+    const [bucket] = (await provider.quota()).buckets;
+    assert.equal(bucket.remaining, quota.remaining === undefined ? undefined : 0);
+    assert.equal(bucket.limit, quota.total);
+    assert.equal(bucket.usedPercent, undefined);
+  }
+  state.quota = {total: 10, used: 10, remaining: 0};
+  assert.equal((await provider.quota()).buckets[0].usedPercent, 100);
+  for (const quota of [undefined, {}, {used: -1, remaining: false, total: 'bad'}]) {
+    state.quota = quota;
+    await assert.rejects(provider.quota(), {status: 502});
+  }
+  state.contextResponse = () => new Response('bad JSON');
+  await assert.rejects(provider.quota(), {status: 502});
+  state.contextResponse = () => new Response(OFFICE, {status: 403});
+  await assert.rejects(provider.quota(), {status: 403, message: '千问办公登录已失效，请重新登录'});
+});
+
+test('quota rejects a different team and discards a response completing after logout', async t => {
+  const {provider, state} = await setup(t);
+  state.identity = 'biz';
+  await provider.auth.login();
+  await provider.auth.poll();
+  const team = contextFor('biz');
+  state.contextResponse = () => Response.json({user: {...team.user, team_id: 'other'}, quota: {remaining: 11}});
+  await assert.rejects(provider.quota(), {status: 401});
+  const started = Promise.withResolvers(), reply = Promise.withResolvers();
+  state.contextResponse = () => { started.resolve(); return reply.promise; };
+  const pending = provider.quota();
+  await started.promise;
+  await provider.auth.logout();
+  reply.resolve(Response.json({...team, quota: {remaining: 11}}));
+  await assert.rejects(pending, {status: 401});
 });
 
 test('chat-modes map a mode key to the upstream model and protocol', () => {
@@ -402,6 +460,19 @@ test('management login, public streaming and tool calls share the provider witho
     return value;
   };
   const sources = (await api('/api/proxy/sources')).sources;
+  assert.equal(sources.find(source => source.id === 'qwenwork').capabilities.quota, true);
+  f.state.quota = {total: 1000, used: 12.25, remaining: 987.75};
+  const balance = await api('/api/proxy/sources/qwenwork/quota');
+  assert.equal(balance.buckets[0].remaining, 987.75);
+  assert.deepEqual(await api('/api/proxy-tools/read', {resource: 'qwenwork.quota'}), balance);
+  assert.ok(definitions.find(tool => tool.name === 'daylight_get_configuration').inputSchema.properties.resource.enum.includes('qwenwork.quota'));
+  const {stdout} = await promisify(execFile)('python3', ['skills/daylight-workbench/scripts/workbench.py',
+    '--url', base, '--data-dir', f.dataDir, 'proxy-quota', '--source', 'qwenwork']);
+  assert.deepEqual(JSON.parse(stdout), balance);
+  f.state.quota = {total: 0};
+  assert.deepEqual((await api('/api/proxy/sources/qwenwork/quota')).buckets, [
+    {id: 'credits', name: '账户积分', unit: 'credits', limit: 0},
+  ]);
   assert.equal(sources.find(source => source.id === 'qwenwork').name, '千问办公');
   assert.equal(sources.find(source => source.id === 'qwenwork').account.login, '个人');
   assert.equal(proxySourceNames.qwenwork, '千问办公');

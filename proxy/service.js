@@ -22,9 +22,12 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
   const registry=createProviders({dataDir,fetchImpl,config:overrides,provider:injectedProvider,agyProvider,grokProvider,includeGrok,includeAgy,includeGateway,codexProvider,kimiProvider,copilotProvider,qwenworkProvider,workbuddyProvider,qoderCNProvider,customSources,metadata,getPort:()=>settings.port,getManagementPort});
   const {config,accounts,custom,providers,qoder:provider}=registry;
   const directory=path.dirname(config.accountFile),serviceFile=path.join(directory,'service.json'),usageFile=path.join(directory,'usage.json');
+  const viewSettings=createViewSettings(path.join(directory,'view.json'));
+  registry.setHiddenSources((await viewSettings.read()).hiddenSources);
+  const {routingProviders}=registry;
   const sourceState = new SourceState();
   let records;
-  const router = new ModelRouter(providers, {
+  const router = new ModelRouter(routingProviders, {
     routesFile: path.join(directory, 'model-routes.json'), cacheRoutesMs: 300000,
     onCatalog: (id, models, error, provider) => { sourceState.checked(id, provider, models, error); if(!error&&models)records?.setModelCatalog(id,models.map(model=>({...model,referencePricing:metadata.referencePricing(id,model)}))); if (error && error.status !== 401) scheduleCatalogRetry(); },
     getSourceHealth: () => sources(),
@@ -51,7 +54,6 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
   await custom?.migrateCredentials?.().catch(()=>{});
   await registry.sync();
   records = await RequestRecords.load(usageFile);
-  const viewSettings=createViewSettings(path.join(directory,'view.json'));
   const sources = async () => {
     const account = await accounts.load();
     await providers['qoder-cn']?.accounts?.load().catch(()=>{});
@@ -59,13 +61,13 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
       sourceState.invalidate('qoder');
       if (router.catalogs.has('qoder')) router.invalidateSource('qoder');
     }
-    return sourceState.snapshot(providers, custom ? await custom.list() : [], records.rows, router.conflicts,registry.snapshot);
+    return sourceState.snapshot(providers, custom ? await custom.list() : [], records.rows, router.conflicts,registry.snapshot,registry.isVisible);
   };
   let listener, state = 'stopped', startedAt = null, lastError = '';
   const mutate = serial(), active = new Set(), finishing = new Set();
   const calibration=await TokenCalibration.load(path.join(dataDir,'proxy/token-estimates.json'));
   const jobs=createMediaJobs(dataDir);
-  const gateway=createGateway({getSettings:()=>settings,router,registry,sourceState,records,active,finishing,calibration,jobs});
+  const gateway=createGateway({getSettings:()=>settings,router,registry:{providers:routingProviders,execute:registry.execute},sourceState,records,active,finishing,calibration,jobs});
   const status = async () => {
     const account = await accounts.load();
     await providers['qoder-cn']?.accounts?.load().catch(()=>{});
@@ -81,16 +83,17 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
     if (state === 'running') return;
     state = 'starting'; lastError = '';
     try {
-      if (Object.keys(providers).length===1 && !injectedProvider) await accounts.require();
+      if (!Object.keys(routingProviders).length) fail('请先在“显示来源”中启用至少一个模型来源',409);
+      if (Object.keys(routingProviders).length===1 && routingProviders.qoder && !injectedProvider) await accounts.require();
       // Check credential/model readiness before reporting the switch as running.
       // One ready source is sufficient; a slower source must not delay auto-start.
-      await Promise.any(Object.keys(providers).map(id => listModels(id)));
+      await Promise.any(Object.keys(routingProviders).map(id => listModels(id)));
       const server = http.createServer(gateway);
       await new Promise((resolve, reject) => { server.once('error', reject); server.listen(settings.port, '127.0.0.1', resolve); });
       listener = server; state = 'running'; startedAt = new Date().toISOString();
     } catch (error) {
       state = 'stopped'; startedAt = null;
-      lastError = error.code === 'EADDRINUSE' ? `端口 ${settings.port} 已被占用，请在设置中更换端口` : error.message === '请先登录 Qoder' ? error.message : '启动失败，请检查模型来源的登录状态与网络';
+      lastError = error.code === 'EADDRINUSE' ? `端口 ${settings.port} 已被占用，请在设置中更换端口` : !Object.keys(routingProviders).length || error.message === '请先登录 Qoder' ? error.message : '启动失败，请检查模型来源的登录状态与网络';
       fail(lastError, 409);
     }
   }
@@ -113,7 +116,7 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
       const definitions = await sources();
       const catalog = await (force ? router.listModels(true) : router.cachedModels());
       const failedSources = definitions.filter(s => s.enabled && router.errors[s.id]).map(s => ({ id:s.id, name:s.name, unconfigured:!router.catalogs.has(s.id) }));
-      return { failedSources, modelSources:Object.fromEntries([...(router.groups||[])].map(([id,models])=>[id,models.filter(m=>m.enabled).map(m=>m.provider)])), models: catalog.filter(m => m.enabled).map(m => ({
+      return { failedSources, modelSources:router.participatingModelSources(), models: catalog.filter(m => m.enabled).map(m => ({
       id: m.id, name: m.displayName || m.id, source: m.provider, ...(m.aliases?.length ? {aliases:m.aliases} : {}),
       sourceName: registry.snapshot(m.provider)?.name || m.provider,
       cost:m.cost,priceInfo:m.priceInfo,modelMetadata:m.modelMetadata,reasoningEffortsProvided:m.reasoningEffortsProvided,supportsAdaptiveThinking:m.supportsAdaptiveThinking,
@@ -128,6 +131,11 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
   });
   await pi.start();
   const service={
+    view:body=>mutate(async()=>{
+      const saved=await viewSettings.save(body);
+      for(const id of registry.setHiddenSources(saved.hiddenSources))router.invalidateSource(id);
+      return saved;
+    }),
     accountChange:(operation,apply)=>mutate(async()=>{if(state!=='stopped')fail(operation==='logout'?'请先停止代理再退出账号':'请先停止代理再更换账号',409);return apply();}),
     service:body=>mutate(async()=>{if(typeof body.enabled!=='boolean')fail('enabled 必须为布尔值');if(body.enabled)await start();else await stop(body.force===true);return status();}),
     settings:body=>mutate(async()=>{
@@ -151,7 +159,7 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
   const initialize = () => {
     const startup = settings.autoStart ? mutate(start).catch(() => {}) : Promise.resolve();
     // These accounts need a probe before their saved login/catalog is visible.
-    const discovery = !settings.autoStart ? Promise.allSettled(Object.keys(providers).filter(id=>registry.snapshot(id).capabilities?.startupDiscovery===true).map(id=>listModels(id))) : Promise.resolve();
+    const discovery = !settings.autoStart ? Promise.allSettled(Object.keys(routingProviders).filter(id=>registry.snapshot(id).capabilities?.startupDiscovery===true).map(id=>listModels(id))) : Promise.resolve();
     return Promise.all([startup, discovery]).then(() => {});
   };
   return { handle, close, initialize, status, accounts };

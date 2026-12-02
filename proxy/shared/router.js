@@ -41,6 +41,7 @@ export class ModelRouter {
     return this.preferences;
   }
   setCatalog(source, models, error, provider = this.providers[source]) {
+    if (!provider || provider !== this.providers[source]) return;
     this.catalogVersions.set(source, (this.catalogVersions.get(source) || 0) + 1);
     this.known.add(source); this.routeModels = null; this.catalogRevision++;
     this.discoveredAt ||= Date.now();
@@ -55,6 +56,7 @@ export class ModelRouter {
   }
   async refreshSource(source, force = false) {
     const provider = this.providers[source], pending = this.discoveries.get(source);
+    if (!provider) throw Object.assign(new Error('来源已停用'),{status:404});
     if (pending?.provider === provider && pending.version === (this.catalogVersions.get(source) || 0)) {
       if (force && !pending.force) { await pending.promise.catch(() => {}); return this.refreshSource(source, true); }
       return pending.promise;
@@ -109,6 +111,11 @@ export class ModelRouter {
       });
       return this.routeModels;
     });
+  }
+  participatingModelSources() {
+    return Object.fromEntries([...this.groups].map(([id, models]) => [
+      id, models.filter(m => m.enabled && this.providers[m.provider] && !this.preferences[id].excluded.includes(m.provider)).map(m => m.provider),
+    ]));
   }
   async routes({ refresh = false, retry } = {}) {
     if (retry !== undefined) {
@@ -182,7 +189,7 @@ export class ModelRouter {
     const id = this.groupId(request.model);
     const pref = this.preferences[id], models = this.groups.get(id);
     if (!pref || !models) throw Object.assign(new Error('模型不存在、已停用或来源不可用'),{code:'model_not_found',status:400});
-    let candidates = pref.order.map(p=>models.find(m=>m.provider===p)).filter(m=>m?.enabled && this.available.has(m.provider) && !pref.excluded.includes(m.provider) && this.matches(m,request.model));
+    let candidates = pref.order.map(p=>models.find(m=>m.provider===p)).filter(m=>m?.enabled && this.providers[m.provider] && this.available.has(m.provider) && !pref.excluded.includes(m.provider) && this.matches(m,request.model));
     const key = this.sessionKey(id,conversationId), pin = key && this.sessions.get(key);
     if (pin && Date.now()-pin.at >= 86400000) this.sessions.delete(key);
     const pinned = key && this.sessions.get(key)?.provider;

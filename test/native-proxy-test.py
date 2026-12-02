@@ -36,11 +36,13 @@ upstream = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
 threading.Thread(target=upstream.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory(prefix='daylight-native-proxy-') as tmp:
     directory = pathlib.Path(tmp); (directory / 'qoder').mkdir()
+    hidden = ['agy', 'kimi', 'codex', 'copilot', 'grok', 'workbuddy', 'qoder-cn', 'qwenwork']
+    (directory / 'qoder/view.json').write_text(json.dumps({'version': 0, 'hiddenSources': hidden}))
     (directory / 'qoder/account.json').write_text(json.dumps({'id': 'test', 'credential': {'uid': 'test', 'access': 'test-access', 'refresh': 'test-refresh', 'expires': int(time.time()*1000)+3600000, 'machineId': 'test', 'machineToken': 'test'}}))
     port, proxy_port = free_port(), free_port()
     base = f'http://127.0.0.1:{port}'
     process, token = None, ''
-    env = {**os.environ, 'PORT': str(port), 'WORKBENCH_DATA_DIR': tmp, 'QODER_COMPAT_URL': f'http://127.0.0.1:{upstream.server_port}'}
+    env = {**os.environ, 'PORT': str(port), 'WORKBENCH_DATA_DIR': tmp, 'PI_CODING_AGENT_DIR': str(directory/'pi'), 'QODER_COMPAT_URL': f'http://127.0.0.1:{upstream.server_port}'}
     def request(route, body=None, headers=None):
         req = urllib.request.Request(base + route, data=None if body is None else json.dumps(body).encode(), headers=headers if headers is not None else {'x-workbench-token': token, 'Origin': base, 'Content-Type': 'application/json'})
         try:
@@ -83,7 +85,15 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-proxy-') as tmp:
         assert request('/api/qoder/settings', {'port': proxy_port, 'autoStart': True})[0] == 200
         assert request('/api/qoder/service', {'enabled': True})[1]['state'] == 'running'
         before_settings = (directory / 'qoder/service.json').read_bytes()
-        assert request('/api/proxy/view', {'version': 0, 'hiddenSources': ['agy', 'kimi']}) == (200, {'version': 1, 'hiddenSources': ['agy', 'kimi']})
+        pi_state = request('/api/cli/pi/state')[1]
+        assert request('/api/cli/pi/automatic', {'enabled': True, 'expectedVersion': pi_state['version'], 'requestId': 'native-enable-pi'})[0] == 200
+        def pi_models():
+            return [m['id'] for m in json.loads((directory/'pi/models.json').read_text())['providers']['daylight']['models']]
+        assert pi_models() == ['test-model']
+        assert request('/api/proxy/view', {'version': 0, 'hiddenSources': hidden+['qoder']}) == (200, {'version': 1, 'hiddenSources': hidden+['qoder']})
+        assert pi_models() == []
+        assert request('/api/proxy/view', {'version': 1, 'hiddenSources': hidden})[0] == 200
+        assert pi_models() == ['test-model']
         assert request('/api/proxy/status')[1]['state'] == 'running'
         assert (directory / 'qoder/service.json').read_bytes() == before_settings
         assert request('/api/proxy/view', {'version': 0, 'hiddenSources': []})[0] == 409
@@ -108,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-proxy-') as tmp:
         assert '思' not in json.dumps(rows, ensure_ascii=False) and 'native-ok' not in json.dumps(rows)
         assert request('/api/qoder/test', {})[0] == 200
         stop(); boot()
-        assert request('/api/proxy/view')[1] == {'version': 1, 'hiddenSources': ['agy', 'kimi']}
+        assert request('/api/proxy/view')[1] == {'version': 2, 'hiddenSources': hidden}
         for _ in range(50):
             if request('/api/qoder/status')[1]['state'] == 'running': break
             time.sleep(.1)

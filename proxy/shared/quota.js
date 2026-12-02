@@ -10,13 +10,13 @@ export const quotaResetTime = value => {
   return Number.isFinite(date.getTime()) && date.getTime()>0 ? date.toISOString() : undefined;
 };
 
-export function normalizeQuotaBucket(bucket){
+export function normalizeQuotaBucket(bucket,{allowZeroLimit=false}={}){
  if(!bucket||typeof bucket!=='object'||Array.isArray(bucket))return undefined;
  const result={};
  for(const key of ['id','name','group','period'])if(typeof bucket[key]==='string'&&bucket[key].trim())result[key]=bucket[key];
  if(bucket.unlimited===true)return {...result,unlimited:true};
  const limit=quotaNumber(bucket.limit),used=quotaNumber(bucket.used),remaining=quotaNumber(bucket.remaining);
- if(limit===0&&!used&&!remaining)return undefined;
+ if(!allowZeroLimit&&limit===0&&!used&&!remaining)return undefined;
  const percent=limit>0&&(used!==undefined||remaining!==undefined)?Math.max(0,used??limit-remaining)/limit*100:quotaNumber(bucket.usedPercent);
  if(['credits','tokens','requests'].includes(bucket.unit)){
   result.unit=bucket.unit;
@@ -29,6 +29,6 @@ export function normalizeQuotaBucket(bucket){
  return result;
 }
 
-export function normalizeQuota(snapshot){
- return {...snapshot,checkedAt:snapshot.checkedAt||snapshot.updatedAt,buckets:(snapshot.buckets||[]).map(normalizeQuotaBucket).filter(Boolean)};
+export function normalizeQuota(snapshot,options){
+ return {...snapshot,checkedAt:snapshot.checkedAt||snapshot.updatedAt,buckets:(snapshot.buckets||[]).map(bucket=>normalizeQuotaBucket(bucket,options)).filter(Boolean)};
 }

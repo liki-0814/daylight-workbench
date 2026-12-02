@@ -1,3 +1,4 @@
+import {savedWithPiStatus} from './api.js';
 import {createDialogShell} from '../components/dialog-shell.js';
 import {actionButton,escapeButtonText as esc} from '../components/button.js';
 import {segmentedControl,mountSegmentedControl,setSegmentedValue,segmentKeyboardValue} from '../components/segmented-control.js';
@@ -18,7 +19,7 @@ export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
  const element=document.createElement('div');element.className='proxy-navigation';
  element.innerHTML=`<div class="proxy-navigation-row">${segmentedControl({id:'proxy-source-tabs',label:'反向代理页面',value:tabs[0]?.id,mode:'tabs',className:'proxy-tabs',hidden:true,options:tabs.map(tab=>({value:tab.id,label:tab.name,id:'proxy-tab-'+tab.id,controls:'proxy-panel-'+tab.id}))})}${actionButton({label:'显示来源',attrs:{'data-source-display':true}})}</div><p class="proxy-hint sr-only" data-navigation-status role="status">正在读取来源显示设置…</p>`;
  const $=selector=>element.querySelector(selector),trigger=$('[data-source-display]'),tablist=$('[role=tablist]');
- const dialog=createDialogShell({title:'显示来源',description:'选择反向代理页面中显示的来源。隐藏只影响页面展示，不会停用转发、退出账号或删除配置。'});
+ const dialog=createDialogShell({title:'显示来源',description:'取消勾选会停止使用该来源转发，账号保持登录。已开启自动同步的 Pi 会移除仅由该来源提供的模型。'});
  dialog.setContent(`<form data-display-form><fieldset class="proxy-source-choices" disabled><legend class="sr-only">显示的来源</legend>${tabs.filter(tab=>tab.kind!=='utility').map(tab=>`<label class="proxy-checkbox"><input type="checkbox" value="${esc(tab.id)}">${esc(tab.name)}</label>`).join('')}</fieldset><p class="proxy-hint">${tabs.filter(tab=>tab.kind==='utility').map(tab=>esc(tab.name)).join('、')}始终显示。</p><p class="proxy-error" data-display-error role="alert" hidden></p><p class="proxy-hint" data-display-status role="status"></p><div class="dialog-footer">${actionButton({label:'重新读取',attrs:{'data-display-reload':true,hidden:true}})}${actionButton({label:'全部显示',attrs:{'data-display-all':true,disabled:true}})}${actionButton({label:'保存',variant:'primary',attrs:{type:'submit','data-display-save':true,disabled:true}})}</div></form>`);
  const d=selector=>dialog.element.querySelector(selector),choices=[...dialog.element.querySelectorAll('input[type=checkbox]')];
  let snapshot,selected=tabs[0].id,ready=false,disposed=false,controller,pending,saving=false;
@@ -57,7 +58,10 @@ export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
    const managed=new Set(choices.map(choice=>choice.value));
    const hiddenSources=[...snapshot.hiddenSources.filter(id=>!managed.has(id)),...choices.filter(choice=>!choice.checked).map(choice=>choice.value)];
    const result=await api.request('view',{version:snapshot.version,hiddenSources},{signal:controller.signal});if(disposed)return;
-   snapshot=result;paint();$('[data-navigation-status]').hidden=false;$('[data-navigation-status]').classList.add('sr-only');$('[data-navigation-status]').textContent='来源显示设置已保存';dialog.setBusy(false);dialog.close();
+   snapshot=result;paint();
+   const status=$('[data-navigation-status]');status.hidden=false;status.classList.toggle('sr-only',!result.piSyncError);
+   status.textContent=savedWithPiStatus('来源设置已保存',result);
+   dialog.setBusy(false);dialog.close();
   }catch(error){if(!disposed&&error.name!=='AbortError'){d('[data-display-error]').textContent=error.message;d('[data-display-error]').hidden=false;d('[data-display-reload]').hidden=false;d('[data-display-status]').textContent='未保存，选择已保留。';}}
   finally{saving=false;if(!disposed){dialog.setBusy(false);editable(true);}}
  };

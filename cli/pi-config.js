@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { readJson, writeJson, serial } from '../proxy/shared/store.js';
+import { operationError } from '../proxy/shared/operation-error.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -63,6 +64,15 @@ function validateOverrides(value, models) {
   return result;
 }
 
+function keepInactiveOverrides(previous, models, active) {
+  const inactive = { ...previous };
+  for (const model of models) {
+    delete inactive[model.id];
+    for (const alias of model.aliases || []) delete inactive[alias];
+  }
+  return { ...inactive, ...active };
+}
+
 export function modelConfig(model, previous = {}, api = 'openai-responses', override = {}) {
   const next = { ...previous, id: model.id, name: model.name, api };
   const cost=piModelCost(model.cost);if(cost)next.cost=cost;
@@ -95,7 +105,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
   piDir = path.resolve(piDir);
   const run = serial(), folder = path.join(dataDir, 'cli/pi-backups'), latestFile = path.join(dataDir, 'cli/pi-latest.json');
   const syncFile = path.join(dataDir, 'cli/pi-sync.json');
-  let sync = { enabled: false, api: piAPIs[0] }, timer, closed = false, syncRunning = false;
+  let sync = { enabled: false, api: piAPIs[0] }, timer, closed = false, queuedSync;
   let info;
   const currentFiles = () => Promise.all(filenames.map(async name => {
     try { return await readFile(path.join(piDir, name), 'utf8'); }
@@ -122,11 +132,13 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     const failed = (result.failedSources || []).filter(s => !s.unconfigured || sync.sources?.includes(s.id) || (!sync.lastModelHash || !catalog.length) && provider.models?.length);
     const failedIds=new Set(failed.map(s=>s.id));
     const healthy=catalog.filter(m=>!failedIds.has(m.source));
-    // Older installations have no per-model ownership. Keep unknown rows on a partial failure.
-    const retained=(provider.models||[]).filter(m=>!healthy.some(row=>matchesModel(row,m.id))&&failed.length&&(!sync.modelSources?.[m.id]?.length||sync.modelSources[m.id].some(id=>failedIds.has(id))));
+    // A failed catalog can retain an existing model only on a participating route.
+    // Older catalog adapters without a route snapshot use the saved ownership.
+    const owners=id=>result.modelSources ? result.modelSources[id] || [] : sync.modelSources?.[id];
+    const retained=(provider.models||[]).filter(m=>!healthy.some(row=>matchesModel(row,m.id))&&failed.length&&(!owners(m.id)||owners(m.id).some(id=>failedIds.has(id))));
     const catalogWarning=failed.length?`来源 ${failed.map(s=>s.name).join('、')} 的目录读取失败；健康来源继续同步，${retained.length} 个已有模型保留配置。`:'';
     const catalogError=retained.length&&(provider.api!==api||provider.baseUrl!==gateway.baseUrl||provider.apiKey!==gateway.apiKey)?'存在目录不可用的保留模型，请等待来源恢复后再更换 Pi 接口、地址或 Key。':'';
-    const modelSources=Object.fromEntries([...healthy.map(m=>[m.id,result.modelSources?.[m.id]||[m.source]]),...retained.filter(m=>sync.modelSources?.[m.id]).map(m=>[m.id,sync.modelSources[m.id]])]);
+    const modelSources=Object.fromEntries([...healthy.map(m=>[m.id,result.modelSources?.[m.id]||[m.source]]),...retained.filter(m=>owners(m.id)).map(m=>[m.id,owners(m.id).filter(id=>failedIds.has(id))])]);
     const version = hash({ files, catalog:healthy, modelSources, retained, catalogError, catalogWarning, api, modelOverrides: sync.modelOverrides, baseUrl: gateway.baseUrl, apiKey: gateway.apiKey });
     const rows = healthy.map(model => {
       const prior = provider.models?.find(m => matchesModel(model,m.id)), desired = modelConfig(model, {}, api, savedOverride(model,sync.modelOverrides));
@@ -134,7 +146,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       return { ...model, usageSources:modelSources[model.id] || [model.source], state: !prior ? 'new' : same ? 'connected' : 'update', unavailableReason: unavailableReason(model, api), configuration: desired, overrides: savedOverride(model,sync.modelOverrides) || {} };
     });
     for(const model of retained){
-      const source=sync.modelSources?.[model.id]?.find(id=>failedIds.has(id))||sync.modelSources?.[model.id]?.[0]||'unknown';
+      const source=modelSources[model.id]?.[0]||'unknown';
       // Only public model fields enter the browser/AI preview; saved headers stay on disk.
       const configuration=Object.fromEntries(['id','name','api','contextWindow','maxTokens','reasoning','input','cost','thinkingLevelMap'].filter(key=>model[key]!==undefined).map(key=>[key,model[key]]));
       rows.push({id:model.id,name:model.name||model.id,source,sourceName:failed.find(s=>s.id===source)?.name||'来源待恢复',state:'retained',retained:true,configuration,overrides:sync.modelOverrides?.[model.id]||{}});
@@ -156,7 +168,8 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     if (input.ids !== undefined && (!Array.isArray(input.ids) || input.ids.length !== selected.length || new Set(input.ids).size !== selected.length || selected.some(m => !input.ids.includes(m.id)))) fail('现在使用全量同步，请刷新后同步全部中转模型', 409);
     if (selected.some(m => m.unavailableReason)) fail(selected.find(m => m.unavailableReason).unavailableReason);
     if (input.defaultModel !== undefined && !selected.some(m => m.id === input.defaultModel)) fail('默认模型需属于当前中转目录');
-    const modelOverrides = input.modelOverrides === undefined ? Object.fromEntries(selected.flatMap(model=>{const value=savedOverride(model,sync.modelOverrides);return value===undefined?[]:[[model.id,value]];})) : validateOverrides(input.modelOverrides, selected);
+    const activeOverrides = input.modelOverrides === undefined ? Object.fromEntries(selected.flatMap(model=>{const value=savedOverride(model,sync.modelOverrides);return value===undefined?[]:[[model.id,value]];})) : validateOverrides(input.modelOverrides, selected);
+    const modelOverrides = keepInactiveOverrides(sync.modelOverrides, selected, activeOverrides);
     const next = structuredClone(s.models), provider = { ...s.models.providers?.daylight, baseUrl: s.gateway.baseUrl, api: s.public.api, apiKey: s.gateway.apiKey, models: selected.map(m => m.retained?s.retained.find(old=>old.id===m.id):modelConfig(m, {}, s.public.api, modelOverrides[m.id])) };
     next.providers = { ...next.providers, daylight: provider };
     const settings = { ...s.settings };
@@ -228,7 +241,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       if (!object(input)) fail('Pi 个性化配置需为对象');
       const s=await snapshot(input.api);
       if (input.expectedVersion!==s.public.version) fail('Pi 配置或模型目录已变化，请刷新后重试',409);
-      const modelOverrides=validateOverrides(input.modelOverrides,s.public.models);
+      const modelOverrides=keepInactiveOverrides(sync.modelOverrides,s.public.models,validateOverrides(input.modelOverrides,s.public.models));
       await saveSync({...sync,modelOverrides});
       return {ok:true,message:'个性化配置已保存，后续同步将使用这些设置。'};
     }),
@@ -248,19 +261,24 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       return { ok: true, message: input.enabled ? '自动同步已开启，跟随全部中转模型。' : '自动同步已关闭。' };
     }),
     autoSync: async () => {
-      if (syncRunning || closed || !sync.enabled) return { skipped: true };
-      syncRunning = true;
-      try { return await run(async () => {
       if (closed || !sync.enabled) return { skipped: true };
-      try {
-        const s = await snapshot(sync.api);
-        if (!sync.lastModelHash || hash(s.files[0]) !== sync.lastModelHash) fail('Pi 模型配置已被外部修改，自动同步暂停；请手动同步确认', 409);
-        return await applyInput({ api: sync.api, expectedVersion: s.public.version, requestId: randomUUID() }, s);
-      } catch (error) {
-        if (sync.error !== error.message) await saveSync({ ...sync, error: error.message });
-        return { ok: false, error: error.message };
-      }
-      }); } finally { syncRunning = false; }
+      // A change during an active snapshot needs a fresh pass. Coalesce changes
+      // waiting behind that pass so the last committed edit always reaches Pi.
+      if (queuedSync) return queuedSync;
+      queuedSync=run(async () => {
+        queuedSync=undefined;
+        if (closed || !sync.enabled) return { skipped: true };
+        try {
+          const s = await snapshot(sync.api);
+          if (!sync.lastModelHash || hash(s.files[0]) !== sync.lastModelHash) fail('Pi 模型配置已被外部修改，自动同步暂停；请手动同步确认', 409);
+          return await applyInput({ api: sync.api, expectedVersion: s.public.version, requestId: randomUUID() }, s);
+        } catch (error) {
+          const message=operationError(error,'Pi 自动同步失败，请在 CLI 配置中核对文件后重试');
+          if (sync.error !== message) await saveSync({ ...sync, error: message });
+          return { ok: false, error: message };
+        }
+      });
+      return queuedSync;
     },
     restore: () => run(async () => {
       const latest = await readJson(latestFile, null);

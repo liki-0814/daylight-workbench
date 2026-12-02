@@ -22,6 +22,8 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('capabilities')
     commands.add_parser('proxy-state', help='读取代理来源与配置版本')
+    proxy_quota = commands.add_parser('proxy-quota', help='读取已登录来源的账户额度')
+    proxy_quota.add_argument('--source', required=True, choices=['qwenwork', 'qoder', 'agy', 'grok', 'kimi', 'codex', 'copilot'])
     for name in ['proxy-discover', 'proxy-login-state']:
         command = commands.add_parser(name)
         command.add_argument('--source', required=True)
@@ -128,9 +130,11 @@ def main():
             params['unassigned'] = '1'
         route = '/api/v1/tasks?' + urllib.parse.urlencode(params)
     payload = None
-    proxy_commands = ['proxy-state', 'proxy-discover', 'proxy-prepare', 'proxy-apply', 'proxy-login-state']
+    proxy_commands = ['proxy-state', 'proxy-discover', 'proxy-prepare', 'proxy-apply', 'proxy-login-state', 'proxy-quota']
     if args.command in proxy_commands:
-        route = '/api/v1/proxy/' + {'proxy-state': 'state', 'proxy-discover': 'discover', 'proxy-prepare': 'prepare', 'proxy-apply': 'apply', 'proxy-login-state': 'loginState'}[args.command]
+        route = '/api/v1/proxy/' + {'proxy-state': 'state', 'proxy-discover': 'discover', 'proxy-prepare': 'prepare', 'proxy-apply': 'apply', 'proxy-login-state': 'loginState', 'proxy-quota': 'read'}[args.command]
+        if args.command == 'proxy-quota':
+            payload = {'resource': 'qoder.credits' if args.source == 'qoder' else args.source + '.quota'}
         if args.command in ['proxy-discover', 'proxy-login-state']:
             if not re.fullmatch(r'[a-zA-Z0-9:_-]{1,100}', args.source):
                 raise ValueError('代理来源 ID 无效')
@@ -200,6 +204,8 @@ def main():
             check = urllib.request.Request(url.rstrip('/') + '/api/v1/capabilities', headers={'Authorization': 'Bearer ' + token})
             with opener.open(check, timeout=15) as response:
                 caps = json.load(response)
+            if args.command == 'proxy-quota' and not (caps.get('proxy') or {}).get('read'):
+                raise ValueError('当前服务尚未声明支持账户额度查询，请升级 Daylight')
             if not caps.get('proxy' if args.command in proxy_commands else 'extensions' if args.command in extension_commands else 'calendarQuery' if args.command == 'calendar' else 'focus'):
                 raise ValueError('服务尚不支持此功能，请升级服务；不得直接编辑数据文件')
         with opener.open(request, timeout=15) as response:

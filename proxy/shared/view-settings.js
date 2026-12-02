@@ -4,8 +4,8 @@ import {fail} from '../gateway.js';
 const validSources=value=>Array.isArray(value)&&value.length<=64&&value.every(id=>typeof id==='string'&&/^[a-z][a-z0-9-]{0,63}$/.test(id))&&new Set(value).size===value.length;
 const validVersion=value=>Number.isSafeInteger(value)&&value>=0;
 
-// Display preferences are independent of credentials, enabled sources and runtime settings.
-// Remember exclusions so a future source is visible without migrating a whitelist.
+// The saved tab exclusions also disable routing. Credentials and each model's
+// own settings survive toggles. Future source tabs are visible by default.
 export function createViewSettings(file){
  const mutate=serial();
  async function read(){

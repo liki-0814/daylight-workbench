@@ -1,3 +1,4 @@
+import {savedWithPiStatus} from './api.js';
 import {mergeDiscoveredModels} from '../../core/model-metadata.js';
 import {capacityLimit} from './model-options.js';
 import {createProxyDrawer} from '../components/proxy-drawer.js';
@@ -64,11 +65,11 @@ export function createCustomPage({store,onRoutes=()=>{}}){
   // Changing protocol picks the usual API-key header; explicit advanced choices remain available.
   form.addEventListener('change',e=>{if(e.target.id==='custom-protocol'){auth=e.target.value==='messages'?'x-api-key':'bearer';const select=form.querySelector('#custom-auth');if(select)select.value=auth;}});
   $('[data-discover]').onclick=()=>{if(!form.reportValidity())return;const config=body();config.enabled=false;run(async()=>{setRefreshState($('[data-discover]'),{loading:true});discovery.textContent='正在获取模型…';result.textContent='';try{const d=await api('discover',{config});drawer.markDirty();for(const k of keys){const found=d.keys.find(n=>n.id===k.id);if(found)k.models=found.models;}pins.clear();const prior=collectModels();models=(await store.api.request('model-metadata/preview',{source:s.id,models:mergeDiscoveredModels(d.models,prior)})).models;renderModels();discovery.textContent=d.models.length?`发现 ${d.models.length} 个模型，请勾选后保存。`:'上游未返回模型，可在高级设置中手动添加。';}catch(e){discovery.textContent='获取失败，可重试或在高级设置中手动添加。';throw e;}finally{setRefreshState($('[data-discover]'));}});};
-  form.onsubmit=e=>{e.preventDefault();const b=body();b.models=b.models.filter(m=>m.enabled!==false);run(async()=>{const saved=(await api('save',b)).source;await load();await store.refresh();drawer.close();$('[data-status]').textContent=`已保存 ${saved.name}`;});};
+  form.onsubmit=e=>{e.preventDefault();const b=body();b.models=b.models.filter(m=>m.enabled!==false);run(async()=>{const saved=await api('save',b);await load();await store.refresh();drawer.close();$('[data-status]').textContent=savedWithPiStatus(`已保存 ${saved.source.name}`,saved);});};
   $('[data-add-model]').onclick=async()=>{const input=$('[data-manual]'),id=input.value.trim();if(!id)return;drawer.markDirty();collectModels();if(!models.some(m=>m.upstreamId===id)){const m={id,upstreamId:id,enabled:false};models.push(m);keys[0].models.push({...m});}try{models=(await store.api.request('model-metadata/preview',{source:s.id,models})).models;}catch(error){result.textContent=error.message;}renderModels();input.value='';};
   $('[data-cancel]').onclick=drawer.requestClose;
   const test=$('[data-test]');if(test)test.onclick=()=>run(async()=>{result.textContent='测试中…';result.textContent=(await api('test',{id:s.id})).message;});
-  const remove=$('[data-delete]');if(remove)remove.onclick=async()=>{if(!await drawer.confirmAction({title:`删除来源“${s.name}”？`,message:'将移除此来源、模型配置及已保存的 Key。独立来源的登录状态不受影响。'}))return;run(async()=>{await api('delete',{id:s.id});await load();await store.refresh();drawer.close();$('[data-status]').textContent='来源已删除';});};
+  const remove=$('[data-delete]');if(remove)remove.onclick=async()=>{if(!await drawer.confirmAction({title:`删除来源“${s.name}”？`,message:'将移除此来源、模型配置及已保存的 Key。独立来源的登录状态不受影响。'}))return;run(async()=>{const saved=await api('delete',{id:s.id});await load();await store.refresh();drawer.close();$('[data-status]').textContent=savedWithPiStatus('来源已删除',saved);});};
  }
  $('[data-add]').onclick=()=>edit();$('[data-list]').onclick=e=>{const id=e.target.closest('[data-edit]')?.dataset.edit;if(id&&!busy)edit(sources.find(s=>s.id===id));};
  return{element:root,getModel(){return sources.filter(s=>s.enabled).flatMap(s=>s.models).find(m=>m.enabled!==false)?.id;},setVisible(value){root.hidden=!value;if(value&&!visible)void load();visible=value;},dispose(){unsubscribe();}};

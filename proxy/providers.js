@@ -13,6 +13,7 @@ import {CustomSources} from './custom/sources.js';
 import {sourceSnapshot} from './shared/contracts.js';
 import {headerDeadline} from './shared/header-deadline.js';
 import {withModelNames} from './shared/model-names.js';
+import {sourceTabId} from '../core/proxy-sources.js';
 
 // These descriptions also keep injected test providers on the public contract.
 const builtins={qoder:qoderDescription,'qoder-cn':qoderCNDescription,agy:agyDescription,grok:grokDescription,codex:codexDescription,kimi:kimiDescription,copilot:copilotDescription,qwenwork:qwenWorkDescription,workbuddy:workbuddyDescription};
@@ -43,6 +44,22 @@ export function createProviders({dataDir,fetchImpl=fetch,config:overrides={},pro
   p.listModels=async force=>{const [models]=await Promise.all([list(force),metadata.refresh(force)]);return metadata.enrich(id,models);};return names?withModelNames(id,p,names):p;
  }
  for(const [id,p] of Object.entries(providers))providers[id]=decorate(id,p);
+ // Keep the registered adapters (and their logins) alive when a source is off.
+ // The router and media gateway share this live subset, including custom sources.
+ const routingProviders={...providers};
+ let hidden=new Set();
+ const isVisible=id=>!hidden.has(sourceTabId(id));
+ function updateRoutingProviders(){
+  const changed=[];
+  for(const id of new Set([...Object.keys(routingProviders),...Object.keys(providers)])){
+   const next=isVisible(id)?providers[id]:undefined;
+   if(routingProviders[id]===next)continue;
+   if(next)routingProviders[id]=next;else delete routingProviders[id];
+   changed.push(id);
+  }
+  return changed;
+ }
+ function setHiddenSources(ids){hidden=new Set(ids);return updateRoutingProviders();}
  function snapshot(id){
   const p=providers[id],defaults=builtins[id];if(!p)return undefined;
   const own=p.snapshot?.()||sourceSnapshot({id,...defaults,configured:true,capabilities:{quota:typeof p.quota==='function'||typeof p.credits==='function',editableSource:false}});
@@ -52,12 +69,17 @@ export function createProviders({dataDir,fetchImpl=fetch,config:overrides={},pro
   const next=custom?await custom.providers():{},removed=[];
   for(const id of Object.keys(providers))if(id.startsWith('custom:')&&!next[id]){await providers[id].close?.();delete providers[id];removed.push(id);}
   for(const [id,p] of Object.entries(next)){await providers[id]?.close?.();providers[id]=decorate(id,p);}
-  return{next,removed};
+  updateRoutingProviders();
+  return{next:Object.fromEntries(Object.keys(next).map(id=>[id,providers[id]])),removed};
  }
  async function listModels(id,refresh=false){
   const p=providers[id];if(!p)throw Object.assign(new Error('来源不存在'),{status:404});
   return p.listModels(refresh);
  }
- const execute=(id,input,context)=>providers[id].execute(input,context);
- return{config,accounts,custom,providers,qoder,snapshot,sync,listModels,execute,async close(){await Promise.all(Object.values(providers).map(p=>p.close?.()));}};
+ const execute=(id,input,context)=>{
+  const p=routingProviders[id];
+  if(!p)throw Object.assign(new Error('模型来源已停用'),{status:404,code:'model_not_found'});
+  return p.execute(input,context);
+ };
+ return{config,accounts,custom,providers,routingProviders,isVisible,setHiddenSources,qoder,snapshot,sync,listModels,execute,async close(){await Promise.all(Object.values(providers).map(p=>p.close?.()));}};
 }
