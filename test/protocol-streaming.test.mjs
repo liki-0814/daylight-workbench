@@ -5,6 +5,23 @@ import {renderResponsesStream} from '../proxy/shared/protocols/openai-responses.
 import {renderMessagesStream} from '../proxy/shared/protocols/anthropic-messages.js';
 
 const objects=wire=>wire.split('\n').filter(l=>l.startsWith('data: {')).map(l=>JSON.parse(l.slice(6)));
+test('Responses never forwards a tool call with a blank id or a blank name',async()=>{
+ async function* source(){
+  yield {type:'tool_call',index:0,id:'',name:'read',argumentsDelta:'{"path":"a"}'};
+  yield {type:'tool_call',index:1,id:'',name:'',argumentsDelta:'{"path":"b"}'};
+  yield {type:'tool_call',index:2,name:'read',argumentsDelta:'{"path":"c"}'};
+  yield {type:'finish',reason:'tool_calls'};
+ }
+ const rows=[];
+ for await(const chunk of renderResponsesStream(source(),'test'))rows.push(...objects(chunk));
+ const added=rows.filter(e=>e.type==='response.output_item.added'&&e.item.type==='function_call');
+ assert.deepEqual(added.map(e=>e.item.name),['read','read']);
+ assert.ok(added.every(e=>typeof e.item.call_id==='string'&&e.item.call_id.length>0));
+ assert.equal(new Set(added.map(e=>e.item.call_id)).size,added.length);
+ const done=rows.at(-1).response.output.filter(e=>e.type==='function_call');
+ assert.deepEqual(done.map(e=>e.call_id),added.map(e=>e.item.call_id));
+ assert.deepEqual(done.map(e=>e.arguments),['{"path":"a"}','{"path":"c"}']);
+});
 test('Responses tool arguments arrive before upstream completion, including interleaved calls',async()=>{
  let pulled=0;
  async function* source(){

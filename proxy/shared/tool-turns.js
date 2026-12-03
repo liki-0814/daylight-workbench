@@ -3,6 +3,7 @@
 export const MISSING_TOOL_RESULT = '[Daylight: 该工具调用没有返回结果，历史已按缺失处理]';
 
 const failMessage = '工具调用与结果不完整、重复或顺序不匹配；请修复历史后重试';
+const blank = value => typeof value !== 'string' || value.trim().length === 0;
 
 export function toolTurns(messages, param) {
   const turns = [], seen = new Set();
@@ -31,40 +32,72 @@ export function toolTurns(messages, param) {
 }
 
 // Client histories outlive their own bugs: an interrupted turn, a compacted session or a
-// replayed event can leave orphan, duplicated or late tool results. Rejecting the whole
-// request makes such a conversation permanently unusable, so repair it into valid turns:
-// results are pulled back to the call they belong to, duplicates/unknown results are dropped,
-// and calls that never got a result keep an explicit missing-result placeholder.
+// replayed event can leave an orphan, duplicated or late result, and some upstreams emit tool
+// calls whose id or name never arrived, so the client replays an empty id that collides with
+// itself. Rejecting the whole request strands that conversation permanently, so repair it
+// into valid turns: results are pulled back to the call they belong to, colliding ids get
+// unique substitutes paired with their results in declaration order, unnamed calls cannot be
+// dispatched by any upstream and go together with their results, and calls that never got a
+// result keep an explicit missing-result placeholder.
+let substituted = 0;
+const substituteId = () => `call_daylight_${(++substituted).toString(36)}_${Date.now().toString(36)}`;
+
 export function repairToolTurns(messages) {
-  const turns = [], owner = new Set(), dropped = [], filled = [];
+  const turns = [], dropped = [], filled = [], renamed = [];
+  const declared = new Set(), pending = new Map(), byOriginal = new Map();
+  const queued = (original, id) => {
+    const key = blank(original) ? '' : original;
+    if (!byOriginal.has(key)) byOriginal.set(key, []);
+    byOriginal.get(key).push(id);
+  };
   for (const message of messages) {
     if (message.role === 'tool') continue;
-    const callIds = (message.toolCalls || []).filter((call) => {
-      if (typeof call.id !== 'string' || !call.id) return false;
-      if (owner.has(call.id)) { dropped.push({ reason: 'duplicate_call', callId: call.id }); return false; }
-      owner.add(call.id);
-      return true;
-    });
     const kept = { ...message };
     if (message.toolCalls) {
-      if (callIds.length) kept.toolCalls = callIds; else delete kept.toolCalls;
+      const calls = [];
+      for (const call of message.toolCalls) {
+        // An unnamed call cannot be dispatched and every upstream rejects it; its result has
+        // nowhere to attach, so drop the pair instead of the conversation.
+        if (blank(call.name)) { dropped.push({ reason: 'unnamed_call', callId: call.id }); continue; }
+        let id = call.id;
+        if (blank(id)) {
+          // Two different calls can share an id only because the upstream never filled it in;
+          // give each a unique one and keep them paired with their results in order.
+          const previous = id;
+          id = substituteId();
+          queued(previous, id);
+          renamed.push({ from: previous, to: id });
+        } else if (declared.has(id)) {
+          // The same call id twice is the same call replayed; keep one batch entry.
+          dropped.push({ reason: 'duplicate_call', callId: id });
+          continue;
+        }
+        declared.add(id);
+        calls.push(id === call.id ? call : { ...call, id });
+      }
+      if (calls.length) kept.toolCalls = calls; else delete kept.toolCalls;
     }
-    turns.push({ message: kept, results: [], pending: new Set(callIds.map((call) => call.id)) });
+    const turn = { message: kept, results: [] };
+    for (const call of kept.toolCalls || []) pending.set(call.id, turn);
+    turns.push(turn);
   }
   for (const message of messages) {
     if (message.role !== 'tool') continue;
-    const turn = turns.find((t) => t.pending.has(message.toolCallId));
-    if (!turn) { dropped.push({ reason: 'orphan_result', callId: message.toolCallId }); continue; }
-    turn.pending.delete(message.toolCallId);
-    turn.results.push(message);
-  }
-  for (const turn of turns) {
-    for (const callId of turn.pending) {
-      turn.results.push({ role: 'tool', toolCallId: callId, content: MISSING_TOOL_RESULT });
-      filled.push(callId);
+    // Results normally name their call. A result carrying the blank or duplicated id the
+    // upstream really sent pairs with that call's substitute in declaration order.
+    let callId = message.toolCallId, turn = pending.get(callId);
+    if (!turn) {
+      callId = (byOriginal.get(blank(message.toolCallId) ? '' : message.toolCallId) || []).find(id => pending.has(id));
+      turn = callId === undefined ? undefined : pending.get(callId);
     }
-    turn.pending = undefined;
+    if (!turn) { dropped.push({ reason: 'orphan_result', callId: message.toolCallId }); continue; }
+    pending.delete(callId);
+    turn.results.push(callId === message.toolCallId ? message : { ...message, toolCallId: callId });
   }
-  const repaired = dropped.length || filled.length ? { dropped, filled } : null;
+  for (const turn of turns) for (const call of turn.message.toolCalls || []) if (!turn.results.some(result => result.toolCallId === call.id)) {
+    turn.results.push({ role: 'tool', toolCallId: call.id, content: MISSING_TOOL_RESULT });
+    filled.push(call.id);
+  }
+  const repaired = dropped.length || filled.length || renamed.length ? { dropped, filled, renamed } : null;
   return { turns, repaired };
 }
