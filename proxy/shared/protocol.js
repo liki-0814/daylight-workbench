@@ -4,7 +4,7 @@ import {decodeMessagesRequest} from './protocols/anthropic-messages.js';
 import {decodeResponsesRequest} from './protocols/openai-responses.js';
 import {SseParser} from './llm/sse.js';
 import {parseUsage,mergeUsage} from './llm/usage.js';
-import {toolTurns} from './tool-turns.js';
+import {toolTurns, repairToolTurns} from './tool-turns.js';
 import {upstreamError} from './upstream-error.js';
 import {applyMessageCachePolicy} from './prompt-cache.js';
 export const invalid=(message,param)=>Object.assign(new Error(message),{status:400,code:'invalid_request',param});
@@ -54,7 +54,12 @@ export function convertRequest(raw,from,to){
  if(raw.output_config&&Object.keys(raw.output_config).some(k=>k!=='effort'))throw invalid('该 output_config 需使用原生协议');
  if(Array.isArray(seq)&&seq.some(m=>m.reasoning_content||Array.isArray(m.content)&&m.content.some(b=>b.type==='tool_result')&&m.content.some(b=>b.type!=='tool_result')))throw invalid('混合工具结果或推理历史需使用原生协议');
  const c=decoders[from](raw),out={model:raw.model,stream:true};
- const param=from==='responses'?'input':'messages',turns=toolTurns(c.messages,param);
+ // Incoming histories come from clients that can crash mid-turn; repair the batch structure rather
+ // than stranding the conversation. The re-decode below still asserts what we actually send.
+ const param=from==='responses'?'input':'messages';
+ const {turns,repair}=repairToolTurns(c.messages);
+ // An all-orphan history leaves nothing to ask; say so instead of sending an empty request upstream.
+ if(!turns.length&&repair)throw invalid(`工具历史不完整，修复后已无可发送消息（丢弃 ${repair.dropped.length} 个孤立结果）`,param);
  const max=outputBudget(raw);
  const effort=reasoningEffort(raw);
  if(raw.thinking&&raw.thinking.type!=='adaptive')throw invalid('手动 thinking 预算请使用原生协议');
@@ -75,7 +80,7 @@ export function convertRequest(raw,from,to){
  const toolResultBlocks=x=>{const blocks=toolParts(x).map(p=>p.type==='image'?image(p.url,'messages'):{type:'text',text:p.text}).filter(b=>b.type==='image'||b.text);return blocks.length?blocks:[{type:'text',text:toolText(x)}];};
  if(to==='responses'){
   if(c.system)out.instructions=c.system;
-  out.input=c.messages.flatMap(m=>m.role==='tool'?[{type:'function_call_output',call_id:m.toolCallId,output:toolOutput(m.content)}]:[...(texts(m.content).length?[{role:m.role,content:content(m.content,m.role)}]:[]),...(m.toolCalls||[]).map(t=>({type:'function_call',call_id:t.id,name:t.name,arguments:t.arguments}))]);
+  out.input=turns.flatMap(({message:m,results})=>[...(texts(m.content).length?[{role:m.role,content:content(m.content,m.role)}]:[]),...(m.toolCalls||[]).map(t=>({type:'function_call',call_id:t.id,name:t.name,arguments:t.arguments})),...results.map(r=>({type:'function_call_output',call_id:r.toolCallId,output:toolOutput(r.content)}))]);
   if(max!==undefined)out.max_output_tokens=max;if(effort)out.reasoning={effort};
  }else if(to==='chat'){
   // Chat upstreams usually omit final counters unless explicitly requested.

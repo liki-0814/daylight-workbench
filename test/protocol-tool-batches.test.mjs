@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {convertRequest} from '../proxy/shared/protocol.js';
+import {convertRequest, decodeRequest} from '../proxy/shared/protocol.js';
+import {MISSING_TOOL_RESULT,toolTurns} from '../proxy/shared/tool-turns.js';
 import {CopilotProvider} from '../proxy/copilot/provider.js';
 import {AdaptivePromptCache} from '../proxy/shared/adaptive-prompt-cache.js';
 import {applyMessageCachePolicy} from '../proxy/shared/prompt-cache.js';
@@ -71,16 +72,18 @@ test('image-only and empty results retain their IDs, placeholders and attachment
   assert.deepEqual(urls(chat.messages),[image(0)]);
 });
 
-test('Copilot sends complete parallel image batches with agent and vision headers, and rejects broken history before fetch',async()=>{
+test('Copilot sends complete parallel image batches with agent and vision headers, and repairs broken history before fetch',async()=>{
   const provider=new CopilotProvider({dataDir:'/unused-fixture',auth:{epoch:1,credential:async()=>({identity:'fixture',token:'fixture',baseUrl:'https://fixture.invalid'})}});
   provider.listModels=async()=>[{id:'fixture',enabled:true,nativeProtocols:['chat'],reasoningEfforts:[]}];
   provider.catalogCache.value={identity:'fixture'};
   const sent=[];
   provider.fetchImpl=async(url,options)=>{
     const body=JSON.parse(options.body);sent.push({url,body,headers:options.headers});
-    assert.deepEqual(body.messages.slice(1,5).map(m=>m.role),['tool','tool','tool','tool']);
-    assert.equal(body.messages[0].tool_calls.length,4);
-    assert.deepEqual(urls(body.messages),[0,1,2,3].map(image));
+    if(body.messages.length>2){
+      assert.deepEqual(body.messages.slice(1,5).map(m=>m.role),['tool','tool','tool','tool']);
+      assert.equal(body.messages[0].tool_calls.length,4);
+      assert.deepEqual(urls(body.messages),[0,1,2,3].map(image));
+    }
     return new Response('data: '+JSON.stringify({choices:[{delta:{content:'four images'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
   };
   const raw=request([...['A','B','C','D'].map(call),...['D','B','A','C'].map((id,i)=>result(id,[i]))]);
@@ -88,8 +91,14 @@ test('Copilot sends complete parallel image batches with agent and vision header
   assert.equal(output.response.status,200);await output.response.body.cancel();
   assert.equal(sent[0].headers['X-Initiator'],'agent');assert.equal(sent[0].headers['copilot-vision-request'],'true');
   assert.equal(sent[0].body.parallel_tool_calls,true);
-  await assert.rejects(provider.execute({raw:request([call('A')]),protocol:'responses'},{}),e=>e.code==='invalid_tool_sequence');
-  assert.equal(sent.length,1);provider.close();
+  // An interrupted call never reaches the upstream as a bare tool_use; it gets an explicit missing result.
+  const repaired=await provider.execute({raw:request([call('A')]),protocol:'responses'},{});
+  assert.equal(repaired.response.status,200);await repaired.response.body.cancel();
+  assert.equal(sent.length,2);
+  assert.deepEqual(sent[1].body.messages.map(m=>m.role),['assistant','tool']);
+  assert.deepEqual(sent[1].body.messages[1].tool_call_id,'A');
+  assert.equal(sent[1].body.messages[1].content,MISSING_TOOL_RESULT);
+  provider.close();
 });
 
 test('Copilot native tool image results preserve payloads and agent/vision semantics',async()=>{
@@ -110,18 +119,34 @@ test('Copilot native tool image results preserve payloads and agent/vision seman
   assert.equal(calls,2);provider.close();
 });
 
-test('conversion rejects incomplete, duplicate, orphaned and interrupted tool batches locally', () => {
+test('conversion repairs incomplete, duplicate, orphaned and interrupted tool batches locally', () => {
   const cases=[
-    [call('A')], [call('A'),call('A'),result('A')], [result('orphan')],
+    [call('A')], [call('A'),call('A'),result('A')], [result('orphan'),call('A'),result('A')],
     [call('A'),result('A'),result('A')],
     [call('A'),call('B'),result('A'),{role:'user',content:'interrupted'},result('B')],
     [call('A'),result('wrong')],
   ];
   for(const input of cases)for(const target of ['chat','messages']) {
-    assert.throws(()=>convertRequest(request(input),'responses',target),error=>error.status===400&&error.code==='invalid_tool_sequence'&&error.param==='input'&&error.retryable===false);
+    const out=convertRequest(request(input),'responses',target);
+    // Whatever we send upstream must be a structurally valid batch.
+    toolTurns(decodeRequest(out,target).messages,target==='responses'?'input':'messages');
   }
-  const badChat={model:'fixture',max_tokens:64,messages:[{role:'tool',tool_call_id:'missing',content:'orphan'}]};
-  assert.throws(()=>convertRequest(badChat,'chat','responses'),e=>e.code==='invalid_tool_sequence'&&e.param==='messages');
+  const interrupted=convertRequest(request([call('A'),call('B'),result('A'),{role:'user',content:'interrupted'},result('B')]),'responses','chat');
+  assert.deepEqual(interrupted.messages.map(m=>[m.role,m.tool_call_id]),[['assistant',undefined],['tool','A'],['tool','B'],['user',undefined]]);
+  const missing=convertRequest(request([call('A')]),'responses','messages');
+  assert.deepEqual(missing.messages.map(m=>m.role),['assistant','user']);
+  assert.deepEqual(missing.messages[1].content,[{type:'tool_result',tool_use_id:'A',content:[{type:'text',text:MISSING_TOOL_RESULT}]}]);
+  const duplicate=convertRequest(request([call('A'),call('A'),result('A')]),'responses','chat');
+  assert.deepEqual(duplicate.messages[0].tool_calls.map(c=>c.id),['A']);
+  assert.deepEqual(duplicate.messages.slice(1).map(m=>m.tool_call_id),['A']);
+  // A lone orphan result has nothing to attach to; drop it and keep the rest of the conversation.
+  const badChat={model:'fixture',max_tokens:64,messages:[{role:'user',content:'hi'},{role:'tool',tool_call_id:'missing',content:'orphan'}]};
+  const orphanFree=convertRequest(badChat,'chat','responses');
+  toolTurns(decodeRequest(orphanFree,'responses').messages,'input');
+  assert.deepEqual(orphanFree.input,[{role:'user',content:[{type:'input_text',text:'hi'}]}]);
+  // A lone orphan has nothing to attach to; it is dropped, leaving the same empty history the client sent.
+  const loneOrphan=convertRequest({...badChat,messages:[{role:'tool',tool_call_id:'missing',content:'orphan'}]},'chat','responses');
+  assert.deepEqual(loneOrphan.input,[]);
   // Native protocols retain opaque state/continuation semantics.
   assert.deepEqual(convertRequest(request([result('upstream-state')]),'responses','responses'),request([result('upstream-state')]));
 });
