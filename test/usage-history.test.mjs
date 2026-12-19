@@ -63,7 +63,6 @@ test('a failed aggregate write remains visible and the next write persists the p
 
 test('a stale diagnostic snapshot cannot duplicate permanent totals even after the ID window rolls over',async t=>{
  const file=await fixture(t),seed=row('seed'),history=await UsageHistory.load(file,[seed],{now,timeZone:'Asia/Shanghai'});
- // Simulate aggregate commits while the recent-log destination remains unwritable.
  for(let i=0;i<2100;i++)history.next(row('new-'+i));
  assert.equal(history.state.seenIds.includes('seed'),false);
  await writeFile(file,JSON.stringify(history.state));

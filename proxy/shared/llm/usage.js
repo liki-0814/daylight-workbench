@@ -1,4 +1,3 @@
-// Canonical inputTokens includes cache reads/writes, as in OpenAI usage.
 const count = value => Number.isFinite(value) && value >= 0 ? value : undefined;
 const clean = value => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined));
 const details = value => value && typeof value === 'object' ? clean(Object.fromEntries(Object.entries(value).map(([k, v]) => [k, count(v)]))) : undefined;

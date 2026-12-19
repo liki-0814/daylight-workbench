@@ -1,6 +1,6 @@
 {
   "name": "daylight-workbench",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "private": true,
   "type": "module",
   "engines": {
@@ -19,12 +19,9 @@
     "test:native": "python3 test/native-test.py",
     "test:web-cli": "python3 test/web-cli-test.py",
     "test:contracts": "python3 test/task-contract-test.py",
-    "test:focus-contracts": "python3 test/focus-contract-test.py",
-    "benchmark:focus": "node scripts/benchmark-focus.mjs --records 10000,50000 --runtimes node,native",
-    "test:native-focus-time-zone": "python3 test/native-focus-time-zone-test.py",
     "test:extensions-contracts": "python3 test/extensions-contract-test.py"
   },
-  "description": "本地项目与任务工作台，支持 AI 对话与统一模型中转",
+  "description": "本地项目与任务工作台，支持临时问答与统一模型中转",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -37,7 +34,6 @@
   "author": "Daylight",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@qoder-ai/qoder-agent-sdk": "1.0.58",
     "jsonc-parser": "^3.3.1",
     "smol-toml": "^1.9.1",
     "toml-eslint-parser": "^1.0.3",
@@ -46,6 +42,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@qoder-ai/qoder-agent-sdk": "1.0.58",
     "esbuild": "0.28.2"
   }
 }

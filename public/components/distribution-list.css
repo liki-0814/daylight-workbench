@@ -1,1 +1,57 @@
-.ui-distribution ol{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-4)}.ui-distribution li{min-width:0}.ui-distribution li button{display:block;width:100%;text-align:left;background:none;border:0;padding:0;color:var(--workbench-text);font:inherit;cursor:pointer}.ui-distribution-copy{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-3);margin-bottom:var(--space-2)}.ui-distribution-copy strong{font-weight:500;overflow-wrap:anywhere;min-width:0}.ui-distribution-copy>span{color:var(--muted);font-size:var(--font-caption-size);font-variant-numeric:tabular-nums;flex-shrink:0}.ui-distribution-track{display:block;height:6px;background:var(--progress-track);border-radius:var(--button-radius);overflow:hidden}.ui-distribution-track>span{display:block;height:100%;background:var(--chart-accent);border-radius:inherit}.ui-distribution>[data-distribution-expand]{margin-top:var(--space-4)}
+.ui-distribution ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.ui-distribution li { min-width: 0; }
+.ui-distribution li button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: var(--space-1) var(--space-2);
+  margin: 0 calc(var(--space-2) * -1);
+  border-radius: var(--radius-control);
+  color: var(--workbench-text);
+  font: inherit;
+  cursor: pointer;
+}
+.ui-distribution li button:hover { background: var(--hover-tint); }
+.ui-distribution-copy {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-bottom: 6px;
+}
+.ui-distribution-copy strong {
+  font-size: var(--font-caption-size);
+  line-height: var(--font-caption-line);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ui-distribution-copy > span {
+  color: var(--muted);
+  font-size: var(--font-meta-size);
+  line-height: var(--font-meta-line);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.ui-distribution-track {
+  display: block;
+  height: 6px;
+  background: var(--progress-track);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.ui-distribution-track > span {
+  display: block;
+  height: 100%;
+  background: var(--chart-accent);
+  border-radius: inherit;
+}
+.ui-distribution > [data-distribution-expand] { margin-top: var(--space-3); }

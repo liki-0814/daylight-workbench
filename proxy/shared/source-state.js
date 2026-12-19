@@ -6,11 +6,9 @@ const hash = value => createHash('sha256').update(JSON.stringify(value)).digest(
 const modelFields = ['id', 'upstreamId', 'enabled', 'effort', 'fast', 'serviceTier', 'defaultMaxTokens', 'contextWindow'];
 const unavailableCategories = ['authentication', 'rate_limit', 'network', 'timeout', 'interrupted', 'upstream'];
 
-/** Catalog checks and successful requests are evidence, not capability promises. */
 export class SourceState {
   constructor() { this.checks = new Map(); }
   checked(id, provider, models, error) {
-    // A custom provider's listModels reads configuration, not its upstream.
     if (provider.source) return;
     const snapshot=provider.snapshot?.();
     const at = error ? Date.now() : snapshot?.checkedAt||Date.now();

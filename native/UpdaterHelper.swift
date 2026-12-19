@@ -1,10 +1,6 @@
 import Foundation
 import Darwin
 
-// DaylightUpdater: replaces the installed app after Daylight has quit, verifies the new app and rolls back when it
-// does not come up. It runs detached from the app it replaces and never links against the app's code.
-// Usage: DaylightUpdater --mode install|rollback --parent-pid N --target App --source App --backup-dir DIR --updates-dir DIR
-//        --expected-version V --from-version V --bundle-id ID --relaunch 1|0 [--relaunch-env K=V]... [--relaunch-arg A]...
 
 setsid()
 signal(SIGPIPE, SIG_IGN)
@@ -89,7 +85,6 @@ func designatedRequirement(_ app: URL) -> String? {
     return line.drop(while: { $0 == "#" || $0 == " " }).dropFirst("designated => ".count).split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
 }
 
-/// nil when the bundle is intact, belongs to this product and has the expected version.
 func problem(with app: URL, version: String) -> String? {
     let verify = run("/usr/bin/codesign", ["--verify", "--strict", "--deep", app.path])
     if verify.status != 0 { return "签名校验失败：\(verify.output.trimmingCharacters(in: .whitespacesAndNewlines))" }
@@ -108,7 +103,6 @@ func move(_ from: URL, _ to: URL, copy: Bool = false) throws {
     if !copy { try? fm.removeItem(at: from) }
 }
 
-/// Atomically exchanges two directories; falls back to two renames on file systems without RENAME_SWAP.
 func swap(_ a: URL, _ b: URL) throws {
     if renamex_np(a.path, b.path, UInt32(RENAME_SWAP)) == 0 { return }
     let holder = a.deletingLastPathComponent().appendingPathComponent(".Daylight-swap-\(UUID().uuidString.prefix(8)).app")
@@ -118,8 +112,6 @@ func swap(_ a: URL, _ b: URL) throws {
 }
 
 func processes(under app: URL) -> [Int32] {
-    // LaunchServices reports the resolved path (/private/var…), the caller may have passed the symlinked one.
-    // (Foundation's resolvingSymlinksInPath strips /private again, so use realpath.)
     var paths = [app.path]
     if let resolved = realpath(app.path, nil) { paths.append(String(cString: resolved)); free(resolved) }
     let prefixes = paths.map { $0 + "/Contents/MacOS/Daylight" }
@@ -131,7 +123,6 @@ func processes(under app: URL) -> [Int32] {
 }
 
 func stop(_ app: URL) {
-    // `open` returns before LaunchServices has finished starting the app, so keep scanning until nothing new appears.
     let started = Date()
     var quietScans = 0
     while quietScans < 2, Date().timeIntervalSince(started) < 15 {
@@ -146,7 +137,6 @@ func stop(_ app: URL) {
 }
 
 func launchApp(_ app: URL) -> Bool {
-    // LaunchServices must not inherit the old app's environment; only what the parent explicitly asked for is passed.
     var environment: [String: String] = [:]
     for key in ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "__CF_USER_TEXT_ENCODING"] { if let value = ProcessInfo.processInfo.environment[key] { environment[key] = value } }
     environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -169,7 +159,6 @@ func waitForHealth() -> Bool {
     return false
 }
 
-/// Quit-time installs have no app to watch, so the new build is started headless on a scratch port and data directory.
 func smokeTest() -> Bool {
     let scratch = fm.temporaryDirectory.appendingPathComponent("daylight-smoke-\(UUID().uuidString.prefix(8))")
     try? fm.createDirectory(at: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -210,7 +199,6 @@ if mode == "install", let expected = designatedRequirement(target), let actual =
     try? fm.removeItem(at: staging); finish("failed", "新版本的签名身份与当前版本不同，未做任何修改")
 }
 do { try swap(target, staging) } catch { try? fm.removeItem(at: staging); finish("failed", error.localizedDescription) }
-// `staging` now holds the previous app. Park it as the pending backup.
 do { try move(staging, pending) } catch { log("could not park previous app: \(error)") }
 
 func restorePrevious(_ reason: String) -> Never {
@@ -232,7 +220,6 @@ if relaunch {
     if !waitForHealth() { restorePrevious("新版本在 \(Int(healthSeconds)) 秒内没有报告运行正常") }
 } else if !smokeTest() { restorePrevious("新版本启动自检失败") }
 
-// Healthy: the pending app becomes the single kept backup.
 try? fm.removeItem(at: backup)
 if fm.fileExists(atPath: pending.path), rename(pending.path, backup.path) == 0,
    let data = try? JSONSerialization.data(withJSONObject: ["version": fromVersion, "createdAt": isoFormatter.string(from: Date())], options: [.sortedKeys]) {

@@ -1,6 +1,5 @@
 import {AgyAuth} from '../../proxy/agy/auth.js';
 import {AgyProvider} from '../../proxy/agy/provider.js';
-// Synthetic OAuth and model API; never opens Google or reads a real credential store.
 export function agyFixture({dataDir,loggedIn=false,...options}){
  const keys=new Map(),calls=[];let now=Date.now(),version=0,user='agy-user',failure=0;
  const client={client_id:'fixture.apps.googleusercontent.com',client_secret:'synthetic-client-secret'},tokenEndpoint='https://oauth2.googleapis.com/token';

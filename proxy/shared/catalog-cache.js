@@ -1,4 +1,3 @@
-// Identity + generation guard: an old discovery cannot overwrite a newer account.
 export class CatalogCache {
  constructor(ttl=300000){this.ttl=ttl;this.epoch=0;this.pending=new Map();}
  invalidate(){this.epoch++;this.value=undefined;this.pending.clear();}

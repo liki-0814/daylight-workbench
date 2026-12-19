@@ -53,7 +53,6 @@ test('warm reads do not wait for a slow upstream refresh; stale discovery cannot
   const gate = deferred(), started = deferred();
   a.listModels = async () => { started.resolve(); await gate.promise; return [{ ...model, contextWindow: 1000 }]; };
   const refreshing = router.listModels(true); await started.promise;
-  // This must finish before resolving the remote request, not merely beat a timeout.
   assert.equal((await router.cachedModels())[0].contextWindow, 1000);
   router.setCatalog('a', [{ ...model, contextWindow: 2000 }]);
   assert.equal((await router.cachedModels())[0].contextWindow, 2000);
@@ -86,7 +85,6 @@ test('proxy page model/settings/custom-source changes reach Pi through the share
     const result = await res.json(); assert.equal(res.status, 200, JSON.stringify(result)); return result;
   };
   await call('/api/qoder/models'); await call('/api/agy/models');
-  const result = await call('/api/cli/pi/state');
   const initial = await call('/api/cli/pi/state');
   for (let i = 0; i < 3; i++) assert.equal((await call('/api/cli/pi/state')).version, initial.version);
   assert.deepEqual([qoder.calls, agy.calls], [1, 1]);

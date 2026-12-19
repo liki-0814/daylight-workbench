@@ -6,7 +6,6 @@ import { cachedIds, parseXaiMediaModels } from '../shared/published-models.js';
 import { assertImageUrl, assertMediaOk, fail, imageBudget, imageResult, onlyKeys, readJsonLimited } from '../shared/media.js';
 
 const ORIGIN = 'https://cli-chat-proxy.grok.com/v1';
-// cli-chat-proxy 的 /models 只有对话模型。图像和视频以 api.x.ai 的目录为准。
 const MEDIA_CATALOG = 'https://api.x.ai/v1/models';
 const IMAGES = ['grok-imagine-image-2.0', 'grok-imagine-image', 'grok-imagine-image-quality'];
 const VIDEOS = ['grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite', 'grok-imagine-video'];
@@ -16,13 +15,11 @@ const IMAGE_KEYS = new Set(['model', 'prompt', 'n', 'response_format', 'aspect_r
 const EDIT_KEYS = new Set(['model', 'prompt', 'image', 'images', 'aspect_ratio', 'resolution', 'quality', 'response_format']);
 const VIDEO_KEYS = new Set(['model', 'prompt', 'duration', 'aspect_ratio', 'resolution', 'image', 'reference_images', 'reference_audios', 'last_frame', 'keyframes', 'generate_audio']);
 const VIDEO_REJECTED = ['voices', 'voice', 'first_frame', 'extend', 'video', 'video_url', 'mode', 'size', 'n', 'response_format', 'file_id', 'seed', 'negative_prompt', 'seconds'];
-// Fields whose upstream name differs from a plausible client spelling: say which one to use instead of a bare "unsupported".
 const VIDEO_REDIRECTS = {
   voices: 'voices 不被支持，请改用 reference_audios（例如 [{"voice_id":"eve"}]）',
   voice: 'voice 不被支持，请改用 reference_audios（例如 [{"voice_id":"eve"}]）',
   first_frame: 'first_frame 不被支持，首帧请使用 image',
 };
-// Upstream limits per model (docs.x.ai video overview / reference-to-video). `refDuration` caps duration only when reference_images are sent.
 const VIDEO_CAPS = {
   'grok-imagine-video-1.5': { resolutions: ['480p', '720p', '1080p'], refs: 14, voices: 3, lastFrame: true, keyframes: 4, refDuration: 15, imageWithRefs: true },
   'grok-imagine-video-1.5-lite': { resolutions: ['480p', '720p', '1080p'], refs: 0, voices: 0, lastFrame: false, keyframes: 0, refDuration: 15, imageWithRefs: false },
@@ -76,7 +73,6 @@ function videoList(value, label, max, model) {
   return value;
 }
 
-// Validates a client video body against the model's caps and returns the exact upstream body. Anything not named here is never forwarded.
 function videoCaps(model) {
   if (VIDEO_CAPS[model]) return VIDEO_CAPS[model];
   if (!/^grok-imagine-video(?:-|$)/.test(model)) return null;

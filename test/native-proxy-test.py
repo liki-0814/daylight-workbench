@@ -1,4 +1,3 @@
-"""Actual packaged Swift -> local Node helper -> gateway, against a fake upstream."""
 import http.server
 import json
 import os
@@ -77,6 +76,14 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-proxy-') as tmp:
             assert request(route)[0] == 200
             assert request(route, headers={})[0] == 403
             assert request(route, headers={'x-workbench-token': token, 'Origin': 'https://example.com'})[0] == 403
+        migrate = '/api/proxy/custom/sources/migrate-key'
+        missing = {'id': 'absent', 'keyId': 'absent', 'revision': None}
+        for headers in [{'Origin': base}, {'x-workbench-token': token},
+                        {'x-workbench-token': token, 'Origin': 'https://example.com'}]:
+            assert request(migrate, missing, headers=headers)[0] == 403
+        assert request(migrate)[0] == 404
+        status_code, error = request(migrate, missing)
+        assert status_code in (400, 404) and 'apiKey' not in error
         assert request('/components/proxy-diagnostics.js')[0] == 404
         assert request('/api/qoder/status', headers={'x-workbench-token': token, 'Origin': 'https://example.com'})[0] == 403
         assert request('/proxy.html')[0] == 200
@@ -117,7 +124,18 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-proxy-') as tmp:
         assert summary['summary']['requests'] == 1 and summary['summary']['totalTokens'] == 60
         assert '思' not in json.dumps(rows, ensure_ascii=False) and 'native-ok' not in json.dumps(rows)
         assert request('/api/qoder/test', {})[0] == 200
+        custom = '/api/proxy/custom/sources'
+        credential = 'synthetic-local-value'
+        code, saved = request(custom + '/save', {
+            'name': 'Local fixture', 'baseUrl': f'http://127.0.0.1:{upstream.server_port}/v1',
+            'protocol': 'chat', 'enabled': False, 'keys': [{'id': 'one', 'apiKey': credential, 'models': []}]
+        })
+        assert code == 200 and credential not in json.dumps(saved)
+        ref = {'id': saved['source']['id'], 'keyId': 'one'}
         stop(); boot()
+        assert request(custom + '/key', ref, headers={})[0] == 403
+        assert request(custom + '/key', ref) == (200, {'apiKey': credential})
+        assert request(migrate, {**ref, 'revision': saved['source']['revision']})[0] == 409
         assert request('/api/proxy/view')[1] == {'version': 2, 'hiddenSources': hidden}
         for _ in range(50):
             if request('/api/qoder/status')[1]['state'] == 'running': break

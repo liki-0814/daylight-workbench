@@ -1,0 +1,135 @@
+.ui-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--compact-control-height);
+  color: var(--workbench-text);
+  font-size: var(--font-caption-size);
+  line-height: var(--font-caption-line);
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ui-switch-control {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ui-switch-control > input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ui-switch-control > input[type="checkbox"]:disabled {
+  cursor: wait;
+}
+
+.ui-switch:has(input:disabled),
+.ui-switch-button:disabled {
+  cursor: default;
+  opacity: var(--button-disabled-opacity);
+}
+
+.ui-switch:has(input[aria-busy="true"]),
+.ui-switch-button[aria-busy="true"] {
+  cursor: wait;
+}
+
+.ui-switch-track {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  pointer-events: none;
+  width: calc(2 * var(--selection-control-size) + var(--space-1));
+  height: calc(var(--selection-control-size) + var(--space-1));
+  padding: 2px;
+  border-radius: 99px;
+  background: var(--done-ink);
+}
+
+.ui-switch-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+}
+
+.ui-switch-thumb {
+  position: relative;
+  display: block;
+  width: var(--selection-control-size);
+  height: var(--selection-control-size);
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--shadow-panel);
+}
+
+.ui-switch-compact .ui-switch-track {
+  width: 32px;
+  height: 18px;
+  padding: 2px;
+}
+
+.ui-switch-compact .ui-switch-thumb {
+  width: 14px;
+  height: 14px;
+}
+
+.ui-switch-large .ui-switch-track {
+  width: 42px;
+  height: 24px;
+  padding: 3px;
+}
+
+.ui-switch-large .ui-switch-thumb {
+  width: 18px;
+  height: 18px;
+}
+
+.ui-switch-control > input:checked + .ui-switch-track .ui-switch-fill,
+.ui-switch-button[aria-checked="true"] .ui-switch-fill {
+  opacity: 1;
+}
+
+.ui-switch-control > input:checked + .ui-switch-track .ui-switch-thumb,
+.ui-switch-button[aria-checked="true"] .ui-switch-thumb {
+  transform: translateX(100%);
+}
+
+.ui-switch-control > input:focus-visible + .ui-switch-track,
+.ui-switch-button:focus-visible .ui-switch-track {
+  outline: var(--button-focus-width) solid var(--focus-ring);
+  outline-offset: var(--button-focus-offset);
+}
+
+.ui-switch-button:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-switch-thumb {
+    transition: transform var(--switch-duration) var(--switch-ease);
+  }
+  .ui-switch-fill {
+    transition: opacity var(--switch-fade-duration) var(--switch-fade-ease);
+  }
+}
+
+@media (forced-colors: active) {
+  .ui-switch-track {
+    outline: 1px solid ButtonText;
+  }
+  .ui-switch-thumb {
+    background: ButtonText;
+  }
+}

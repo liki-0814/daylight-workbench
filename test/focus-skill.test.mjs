@@ -7,32 +7,57 @@ import { promisify } from 'node:util';
 import { execFile as execute } from 'node:child_process';
 import { createTaskWorkbench, closeWorkbench } from '../fixtures/workbench.mjs';
 import { fixtureState } from './fixtures.mjs';
-const execFile=promisify(execute);
 
-test('external focus CLI discovers capabilities, previews, applies original versions and exclusively exports', async t=>{
-  const dataDir=await mkdtemp(path.join(os.tmpdir(),'daylight-focus-skill-'));
-  const state=fixtureState();state.plans['2026-10-06']=['task-1'];
-  await writeFile(path.join(dataDir,'state.json'),JSON.stringify({version:0,state}));
-  const server=await createTaskWorkbench(dataDir);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  t.after(async()=>{await closeWorkbench(server);await rm(dataDir,{recursive:true,force:true,maxRetries:5,retryDelay:50});});
-  const url=`http://127.0.0.1:${server.address().port}`,token=(await readFile(path.join(dataDir,'agent-token'),'utf8')).trim();
-  const cli=async(...args)=>{const {stdout,stderr}=await execFile('python3',['skills/daylight-workbench/scripts/workbench.py','--url',url,'--data-dir',dataDir,...args]);assert.ok(!stdout.includes(token)&&!stderr.includes(token));return JSON.parse(stdout);};
-  assert.equal((await cli('calendar','--from','2026-10-06','--to','2026-10-06')).days[0].matchedCount,1);
-  const actionFile=path.join(dataDir,'action.json');
-  await writeFile(actionFile,JSON.stringify({type:'focus.start',phase:'work',taskId:'task-1'}));
-  const preview=await cli('focus-prepare','--file',actionFile);assert.equal(preview.focusVersion,0);
-  assert.equal((await cli('focus-state')).current,null);
-  const started=await cli('focus-apply','--file',actionFile,'--expected-version','0','--expected-task-version','0','--request-id','skill-focus-start');
-  const replay=await cli('focus-apply','--file',actionFile,'--expected-version','0','--expected-task-version','0','--request-id','skill-focus-start');
-  assert.equal(replay.replayed,true);assert.equal(replay.current.id,started.current.id);
-  assert.equal((await cli('state')).version,0);
-  assert.equal((await cli('task-focus','--id','task-1')).summary.includesCurrent,true);
-  await writeFile(actionFile,JSON.stringify({type:'focus.finish',sessionId:started.current.id}));
-  await cli('focus-apply','--file',actionFile,'--expected-version','1','--request-id','skill-focus-finish');
-  const sessions=await cli('focus-sessions','--task','task-1','--limit','5');assert.equal(sessions.sessions.length,1);
-  const day=(await cli('state')).localDate;
-  assert.equal((await cli('focus-stats','--from',day,'--to',day)).summary.stoppedSessions,1);
-  const output=path.join(dataDir,'focus-export.json');await cli('focus-export','--out',output);
-  const exported=JSON.parse(await readFile(output,'utf8'));assert.equal(exported.sessions.length,1);assert.ok(!Object.hasOwn(exported,'receipts'));assert.ok(!JSON.stringify(exported).includes(token));
-  await assert.rejects(cli('focus-export','--out',output));assert.equal(JSON.parse(await readFile(output,'utf8')).sessions.length,1);
+const execFile = promisify(execute);
+
+test('Skill rejects retired commands before transport and rejects legacy action files without writing', async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'daylight-skill-retirement-'));
+  let server;
+  t.after(async () => {
+    await closeWorkbench(server);
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  const state = fixtureState();
+  state.plans['2026-10-06'] = ['task-1'];
+  const seed = JSON.stringify({ version: 0, state });
+  const file = path.join(dataDir, 'state.json');
+  await writeFile(file, seed);
+  server = await createTaskWorkbench(dataDir);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const token = (await readFile(path.join(dataDir, 'agent-token'), 'utf8')).trim();
+  let requests = 0;
+  server.on('request', () => requests++);
+  const cli = (...args) => execFile('python3', ['skills/daylight-workbench/scripts/workbench.py', '--url', url, '--data-dir', dataDir, ...args]);
+  for (const args of [
+    ['calendar'], ['focus-state'], ['focus-stats'], ['focus-sessions'], ['task-focus'],
+    ['focus-export'], ['focus-prepare'], ['focus-apply'], ['conversations'], ['delete-conversation'],
+    ['tasks', '--scope', 'today'], ['state', '--view', 'today'],
+  ]) {
+    await assert.rejects(cli(...args), error => {
+      assert.equal(error.code, 2, args.join(' '));
+      assert.match(error.stderr, /invalid choice/);
+      assert.equal(error.stdout, '');
+      assert.ok(!error.stderr.includes(token));
+      return true;
+    });
+  }
+  assert.equal(requests, 0);
+  const actionFile = path.join(dataDir, 'action.json');
+  for (const action of [
+    { type: 'plan.add', id: 'task-2' }, { type: 'task.create', title: '不得创建', today: true },
+    { type: 'task.create', title: '不得创建', planDay: '2026-10-06' },
+  ]) {
+    await writeFile(actionFile, JSON.stringify(action));
+    await assert.rejects(cli('apply', '--file', actionFile, '--expected-version', '0', '--request-id', 'legacy-skill-request'), error => {
+      assert.equal(error.code, 1);
+      assert.equal(JSON.parse(error.stderr).httpStatus, 400);
+      assert.ok(!error.stderr.includes(token));
+      return true;
+    });
+  }
+  assert.equal(await readFile(file, 'utf8'), seed);
+  const { stdout, stderr } = await cli('tasks', '--scope', 'all', '--status', 'open');
+  assert.ok(!stdout.includes(token) && !stderr.includes(token));
+  assert.deepEqual(JSON.parse(stdout).tasks, state.tasks);
 });

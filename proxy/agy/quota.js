@@ -1,4 +1,3 @@
-// Preserve raw groups for legacy clients; all normalized windows are percentages.
 import {normalizeQuota} from '../shared/quota.js';
 export function agyQuota(data){
  const groups=data.groups||[];

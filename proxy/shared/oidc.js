@@ -1,7 +1,6 @@
 import {createPublicKey,verify} from 'node:crypto';
 import {oauthError,trustedURL} from './oauth-account.js';
 
-// Validate signed identity before replacing an account. Access-token claims stay opaque.
 export async function verifyIdentity(token,{issuer,clientId,nonce,subject,fetchImpl=fetch,now=Date.now(),metadata}){
  try{
   const parts=token.split('.');if(parts.length!==3)throw Error();

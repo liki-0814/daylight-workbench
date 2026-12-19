@@ -15,7 +15,6 @@ import {headerDeadline} from './shared/header-deadline.js';
 import {withModelNames} from './shared/model-names.js';
 import {sourceTabId} from '../core/proxy-sources.js';
 
-// These descriptions also keep injected test providers on the public contract.
 const builtins={qoder:qoderDescription,'qoder-cn':qoderCNDescription,agy:agyDescription,grok:grokDescription,codex:codexDescription,kimi:kimiDescription,copilot:copilotDescription,qwenwork:qwenWorkDescription,workbuddy:workbuddyDescription};
 export function createProviders({dataDir,fetchImpl=fetch,config:overrides={},provider,agyProvider,grokProvider,codexProvider,kimiProvider,copilotProvider,qwenworkProvider,workbuddyProvider,qoderCNProvider,customSources,includeAgy=false,includeGrok=false,includeGateway=false,getPort,getManagementPort,metadata}){
  const config={...loadConfig(dataDir),...overrides},accounts=new AccountStore(config.accountFile);
@@ -38,14 +37,10 @@ export function createProviders({dataDir,fetchImpl=fetch,config:overrides={},pro
   const names=p.snapshot?.().capabilities?.publicModelNames;
   if(!metadata)return names?withModelNames(id,p,names):p;
   const list=p.listModels.bind(p);
-  // Providers may expose a separate native catalog for inference validation.
-  // Its metadata must follow the same account-scoped refresh as listModels().
   if(typeof p.catalog==='function'){const catalog=p.catalog.bind(p);p.catalog=async(...args)=>{const result=await catalog(...args);await metadata.refresh();return{...result,models:metadata.enrich(id,result.models)};};}
   p.listModels=async force=>{const [models]=await Promise.all([list(force),metadata.refresh(force)]);return metadata.enrich(id,models);};return names?withModelNames(id,p,names):p;
  }
  for(const [id,p] of Object.entries(providers))providers[id]=decorate(id,p);
- // Keep the registered adapters (and their logins) alive when a source is off.
- // The router and media gateway share this live subset, including custom sources.
  const routingProviders={...providers};
  let hidden=new Set();
  const isVisible=id=>!hidden.has(sourceTabId(id));

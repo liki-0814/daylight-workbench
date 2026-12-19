@@ -28,7 +28,6 @@ export class CodexAuth extends LoopbackOAuthAccount {
  validCallback(q,p){const clientId=q.get('client_id')||p.clientId;return clientId!=='dynamic_agent_client'&&(p.clientId==='dynamic_agent_client'||clientId===p.clientId)&&(/^[a-zA-Z0-9._-]{1,256}$/).test(clientId);}
  async exchange(q,p){
   const clientId=q.get('client_id')||p.clientId;
-  // Persist issued registration before exchanging a one-use code; no token is written here.
   await this.host(async()=>{const host=await readJson(this.hostFile,{});if(p!==this.pending)throw oauthError('登录已取消');await writeJson(this.hostFile,{...host,pendingClientId:clientId});});
   const data=await this.request(TOKEN,{form:{grant_type:'authorization_code',client_id:clientId,code:q.get('code'),code_verifier:p.verifier,redirect_uri:p.redirectUri,resource:RESOURCE},signal:p.controller.signal});
   if(data.error)throw oauthError('ChatGPT 授权码交换失败，请重新网页登录');

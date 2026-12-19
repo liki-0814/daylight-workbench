@@ -1,9 +1,9 @@
 import { resolveQuickInput } from './quick-search.js';
 import { segmentedControl, mountSegmentedControl } from './components/segmented-control.js';
 import { actionButton } from './components/button.js';
-import { markdown } from './components/ai-message.js';
+import { markdown } from './components/markdown.js';
 import { icon } from './components/icons.js';
-import { backendName } from '../core/ai-backends.js';
+import { piBackend } from '../core/ai-backends.js';
 import { mountImageInput } from './components/image-input.js';
 
 const $ = selector => document.querySelector(selector);
@@ -69,7 +69,7 @@ async function poll(id, current) {
     if (current !== generation) return;
     if (text !== value.text) { text = value.text; answer.innerHTML = markdown(text); }
     $('#quick-copy').disabled = !text;
-    status.textContent = value.status === 'running' ? text ? '正在回答…' : '正在思考…' : value.error || '回答完成';
+    status.textContent = value.status === 'running' ? value.activity || (text ? '正在回答…' : '正在等待 Pi 响应…') : value.error || '回答完成';
     resize();
     if (value.status === 'running') timer = setTimeout(() => poll(id, current), 300);
     else jobId = null;
@@ -96,7 +96,7 @@ async function submit() {
     const started = await api('', { text: input.value, images: imageInput.images });
     if (current !== generation) { void api(`/${started.id}/cancel`, {}).catch(() => {}); return; }
     jobId = started.id;
-    $('#quick-model').textContent = `${backendName(started.backend)} · ${started.model}`;
+    $('#quick-model').textContent = `${piBackend.name} · ${started.model}`;
     void poll(jobId, current);
   } catch (error) { if (current === generation) status.textContent = error.message; }
 }
@@ -120,7 +120,6 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !event.isComposing && !document.querySelector('dialog[open]')) { event.preventDefault(); close(); }
 });
 window.addEventListener('pagehide', clear);
-// Hide keeps the last answer. A new question is an explicit action.
 window.quickDismiss = () => {};
 window.quickReset = () => { update(); input.focus(); };
 update(); input.focus();

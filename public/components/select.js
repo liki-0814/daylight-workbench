@@ -1,8 +1,6 @@
+import { esc as escape } from './html.js';
 import './focus.js';
 
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-/** Form-compatible combobox with an anchored, viewport-aware menu. */
 export function selectField({ name, label, value = '', options, disabled = false, id = `select-${crypto.randomUUID()}`, compact = false, hideLabel = false }) {
   options = options.map(option => ({ ...option, value: String(option.value) }));
   const selected = options.find(option => option.value === String(value)) || options[0];
@@ -21,7 +19,6 @@ export function selectField({ name, label, value = '', options, disabled = false
 }
 
 const fields = new WeakMap();
-/** Update a dynamic field without replacing a menu the user is operating. */
 export function updateSelectField(container, config) {
   let owned = fields.get(container);
   if (!owned) { owned = new Map(); fields.set(container, owned); }
@@ -70,9 +67,13 @@ class WorkbenchSelect extends HTMLElement {
   get disabled() { return this.hasAttribute('disabled'); }
   set disabled(value) {
     this.toggleAttribute('disabled', Boolean(value));
-    if (this.trigger) this.trigger.disabled = Boolean(value) || !this.options.length;
-    if (this.input) this.input.disabled = Boolean(value);
-    if (value && this.list) this.setOpen(false);
+    this.syncDisabled();
+  }
+
+  syncDisabled() {
+    if (this.trigger) this.trigger.disabled = this.disabled || !this.options.length;
+    if (this.input) this.input.disabled = this.disabled;
+    if (this.disabled && this.list) this.setOpen(false);
   }
 
   connectedCallback() {
@@ -105,7 +106,7 @@ class WorkbenchSelect extends HTMLElement {
       if (rect.bottom < 0 || rect.top > window.innerHeight) this.setOpen(false);
       else this.positionList();
     }, { signal, capture: true });
-    this.disabled = this.disabled;
+    this.syncDisabled();
   }
 
   disconnectedCallback() {
@@ -129,7 +130,6 @@ class WorkbenchSelect extends HTMLElement {
   }
 
   positionList() {
-    // Fixed positioning escapes card/scroll-container clipping, including in dialogs.
     const rect = this.trigger.getBoundingClientRect();
     const below = window.innerHeight - rect.bottom - 14, above = rect.top - 14;
     const upward = below < 160 && above > below;

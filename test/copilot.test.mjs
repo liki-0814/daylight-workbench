@@ -9,7 +9,6 @@ import {parseModels} from '../proxy/copilot/models.js';
 import {copilotQuota} from '../proxy/copilot/quota.js';
 import {fixture,catalog} from '../fixtures/copilot/upstream.mjs';
 import {createWorkbench} from '../server.mjs';
-import {definitions} from '../ai/tools/definitions.mjs';
 import {createProxyState} from '../public/proxy/state.js';
 import {applyMessageCachePolicy} from '../proxy/shared/prompt-cache.js';
 async function setup(t,loggedIn=false){const dataDir=await mkdtemp(path.join(os.tmpdir(),'daylight-copilot-'));const f={...fixture({dataDir,loggedIn}),dataDir};t.after(async()=>{await f.beforeCleanup?.();f.p.close();await rm(dataDir,{recursive:true,force:true,maxRetries:3});});return f;}
@@ -123,7 +122,7 @@ test('terminal browser authorization stays visible for cancellation and stops po
  let polls=0;const state=createProxyState({request:async path=>path==='sources'?{sources:[]}:({}),source:async(id,op)=>op==='auth/login'?{status:'pending',url:'https://github.com/login/device',expiresAt:Date.now()+60000}:op==='auth/poll'?(polls++,{status:'denied'}):({status:'cancelled'})});
  await state.auth('copilot','login');await state.pollLogins();await state.pollLogins();assert.equal(polls,1);assert.equal(state.login('copilot').terminal,true);assert.match(state.login('copilot').error,/授权已取消/);await state.auth('copilot','cancel');assert.equal(state.login('copilot'),undefined);state.dispose();
 });
-test('HTTP gateway, safe AI review, Pi sync, streaming tools and logout share the Copilot provider',async t=>{
+test('HTTP gateway, Agent preview and apply, Pi sync, streaming tools and logout share the Copilot provider',async t=>{
  const f=await setup(t);const server=await createWorkbench({dataDir:f.dataDir,proxyOptions:{provider:{listModels:async()=>[]},copilotProvider:f.p,includeGateway:false,includeAgy:false,includeGrok:false,pricingOptions:{enabled:false},piOptions:{piDir:path.join(f.dataDir,'pi'),getInfo:async()=>({installed:true})}}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));f.beforeCleanup=async()=>{await server.closeProxy();server.closeAllConnections();await new Promise(r=>server.close(r));};
  const base='http://127.0.0.1:'+server.address().port,token=(await(await fetch(base+'/api/state')).json()).token;
@@ -148,7 +147,6 @@ test('HTTP gateway, safe AI review, Pi sync, streaming tools and logout share th
  }
  await infer('chat/completions',{model:'copilot-chat-fixture',messages:[{role:'assistant',content:null,tool_calls:[{id:'call_echo',type:'function',function:{name:'echo',arguments:'{}'}}]},{role:'tool',tool_call_id:'call_echo',content:'hello'}]});assert.equal(f.calls.at(-1).init.headers['X-Initiator'],'agent');
  assert.equal((await api('/api/proxy/requests')).records.some(r=>r.provider==='copilot'),true);
- assert(definitions.find(d=>d.name==='daylight_get_proxy_login').inputSchema.properties.sourceId.enum.includes('copilot'));
  await api('/api/proxy/sources/copilot/auth/logout',{});assert.equal(f.keys.size,0);assert.equal((await api('/api/proxy/status')).sources.copilot.connected,false);
  safe(await readFile(path.join(f.dataDir,'proxy-tool-receipts.json'),'utf8'));
 });

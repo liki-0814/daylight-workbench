@@ -8,7 +8,7 @@ Daylight 可以在应用内检查、下载、校验并替换自身。更新只�
 2. **验证清单**：发布必须带有 `Daylight-<版本>-arm64.zip`、`latest-mac.json` 和 `latest-mac.json.sig`。清单内容（版本、地址、大小、SHA-256、最低系统、日期、是否允许降级）由内置公钥验证 Ed25519 签名；清单的地址必须与发布附件一致，且只接受 `https://github.com/liki-0814/daylight-workbench/releases/download/` 前缀。
 3. **下载**：Swift 层 `URLSession` 下载到 `~/Library/Application Support/Daylight/updates/<版本>/`（目录权限 0700）。同一时间只保留一个版本，可随时取消。
 4. **校验**：大小与 SHA-256 对照清单，并在 GitHub 提供 `digest` 时再对照一次；`ditto` 解压；`codesign --verify --strict --deep`；Bundle ID、版本号必须高于当前（除非清单明确 `downgradeable`）；新包的 designated requirement 必须与当前 App 完全一致，否则判定为「签名身份变化」，不安装并提示去 GitHub 手动下载。
-5. **空闲检查**：安装前检查反向代理的活动请求和运行中/等待确认的 AI 对话；不空闲时弹窗确认，可选择稍后。
+5. **空闲检查**：安装前检查反向代理的活动请求和正在生成的临时问答；不空闲时弹窗确认，可选择稍后。
 6. **替换**：随包的 `DaylightUpdater` 辅助程序被复制到更新目录后运行。它等待主进程退出（最多 30 秒），用 `renamex_np(RENAME_SWAP)` 原子交换新旧 App，再次校验，然后打开新 App。新 App 启动后写入 `health.json`；辅助程序在 60 秒内没看到它则自动换回旧版本并重新打开。成功后上一版本作为唯一备份保留在 `updates/backup/`，可在更新页「回滚」。最近一次结果写入 `last-result.json`，在更新页确认前显示一次；不保留更新历史列表。
 7. **不会做的事**：不写隔离属性（quarantine），所以无需 Gatekeeper 放行；不触碰设置、任务、凭据文件；失败时旧 App 保持原样。
 
@@ -40,11 +40,11 @@ Daylight 可以在应用内检查、下载、校验并替换自身。更新只�
 
 1. 从 GitHub Release 下载 DMG，手动拖进「应用程序」覆盖一次。
 2. 首次打开后，因为签名身份变了，系统会让你**重新授权一次**通知、日历等 TCC 权限，凭据（Keychain 里 Daylight 保存的登录）也会被询问或需要重新登录一次。
-3. 此后所有更新保持同一身份，权限和 Keychain 访问不再重置。
+3. 后续更新保持同一签名身份，并验证凭据助手兼容性。
 
-自签名证书不被 Gatekeeper 信任，这是预期的：用户首次从 DMG 安装仍需按系统提示放行；应用内更新不经过 Gatekeeper 流程。凭据辅助程序 `DaylightCredentials`、`DaylightAgyCredentials` 使用固定签名标识和身份，但钥匙串 ACL 可能进一步固定 helper CDHash，因此 designated requirement 一致本身不足以证明旧条目可静默读取。正常升级在 Credentials 源码未变化时逐字节复用旧 App 中已验签的 helper；证书或源码变化必须显式迁移。确已更换 helper 时，运行时可使用更新备份中签名身份一致的旧 helper 自动迁移，写入新的会话、Key 或自定义请求头条目，并禁止交互读回后才切换引用。退出、更新的登录、取消或超时不会被旧凭证覆盖。备份也无法读取的更老条目仍需一次主动授权或重新登录。
+自签名证书不被 Gatekeeper 信任，这是预期的：用户首次从 DMG 安装仍需按系统提示放行；应用内更新不经过 Gatekeeper 流程。凭据辅助程序 `DaylightCredentials`、`DaylightAgyCredentials` 使用固定签名标识和身份，但钥匙串 ACL 可能进一步固定 helper CDHash，因此 designated requirement 一致本身不足以证明旧条目可静默读取。正常升级在 Credentials 源码未变化时逐字节复用旧 App 中已验签的 helper；证书或源码变化必须显式迁移。确已更换 helper 时，运行时可使用更新备份中签名身份一致的旧 helper 自动迁移，将 Daylight 账号会话、旧自定义 Key 和额外请求头迁入[本地私有存储](credential-recovery.md)，均在静默读回后切换引用。退出、更新的登录、取消或超时不会被旧凭证覆盖。备份也无法读取的账号可能需要主动授权或重新登录，自定义 Key 可在原上游中点击「授权迁移」，也可以直接补填。
 
-本地开发与手动打包也必须使用同一固定身份，不能继续默认 ad-hoc。设置 `DAYLIGHT_SIGN_IDENTITY=Daylight Release Code Signing`、`DAYLIGHT_SIGN_KEYCHAIN=$HOME/.daylight-signing/release.keychain-db` 和 `DAYLIGHT_SIGN_KEYCHAIN_PASSWORD_FILE=$HOME/.daylight-signing/keychain-password` 后运行 `npm run pack:mac`。使用 `--previous-app /path/to/previous/Daylight.app` 时，构建先验证旧 App、证书和对应 tag 的 Credentials 源码；源码未变化则逐字节复用旧 helper，源码或证书需要变化时必须显式传入 `--allow-credential-migration`。正式 DMG 构建检测到 `/Applications/Daylight.app` 时会自动将其作为上一版，其他环境应显式提供 `--previous-app`；无法提供上一版时才按 Credentials 源码、Swift 工具链及签名证书使用 `dist/native/credential-cache/`。默认正式构建未配置签名身份会失败；隔离开发构建使用 `npm run pack:mac -- --development`，Bundle ID 和 Daylight 凭证服务名与正式版分离。凭证恢复与退出行为见[凭证恢复](credential-recovery.md)。
+本地开发与手动打包也必须使用同一固定身份，不能继续默认 ad-hoc。设置 `DAYLIGHT_SIGN_IDENTITY=Daylight Release Code Signing`、`DAYLIGHT_SIGN_KEYCHAIN=$HOME/.daylight-signing/release.keychain-db` 和 `DAYLIGHT_SIGN_KEYCHAIN_PASSWORD_FILE=$HOME/.daylight-signing/keychain-password` 后运行 `npm run pack:mac`。使用 `--previous-app /path/to/previous/Daylight.app` 时，构建先验证旧 App、证书和对应 tag 的 Credentials 源码；源码未变化则逐字节复用旧 helper。对于与 v0.9.7 凭据助手文件摘要完全一致的旧源码，比对前仅去掉其中的三行独立注释。其他源码仍须完全一致。源码或证书需要变化时必须显式传入 `--allow-credential-migration`。正式 DMG 构建检测到 `/Applications/Daylight.app` 时会自动将其作为上一版，其他环境应显式提供 `--previous-app`；无法提供上一版时才按 Credentials 源码、Swift 工具链及签名证书使用 `dist/native/credential-cache/`。默认正式构建未配置签名身份会失败；隔离开发构建使用 `npm run pack:mac -- --development`，Bundle ID 和 Daylight 凭证服务名与正式版分离。凭证恢复与退出行为见[凭证恢复](credential-recovery.md)。
 
 ## 发布流程（维护者）
 

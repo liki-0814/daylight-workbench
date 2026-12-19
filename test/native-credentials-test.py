@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Exercise the production helper with fake Security bindings, never a real keychain."""
 import pathlib
 import subprocess
 import tempfile
@@ -23,7 +22,6 @@ func SecKeychainSetUserInteractionAllowed(_ allowed: Bool) -> OSStatus {
  interactionAllowed = allowed; return 0
 }
 func fixtureOperation() -> OSStatus {
- // Removing/moving the production suppression call must fail this contract.
  guard !interactionAllowed else { exit(90) }
  return ProcessInfo.processInfo.environment["FIXTURE_BLOCKED"] == "1" ? -25308 : -25300
 }

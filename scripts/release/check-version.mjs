@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Fails when package.json, package-lock.json and (optionally) a built app or release manifest disagree on the version.
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';

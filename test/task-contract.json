@@ -162,7 +162,7 @@
     }
   },
   {
-    "name": "atomic failure",
+    "name": "batch rejects planning a valid newly created task atomically",
     "path": "/api/v1/actions",
     "code": 400,
     "method": "POST",
@@ -180,9 +180,94 @@
           },
           {
             "type": "plan.add",
-            "id": "missing"
+            "id": "must-not-exist"
           }
         ]
+      }
+    }
+  },
+  {
+    "name": "today scope rejected",
+    "path": "/api/v1/tasks?scope=today&day=2026-10-04",
+    "code": 400
+  },
+  {
+    "name": "retired calendar",
+    "path": "/api/v1/calendar",
+    "code": 404
+  },
+  {
+    "name": "retired focus/state",
+    "path": "/api/v1/focus/state",
+    "code": 404
+  },
+  {
+    "name": "retired ai/state",
+    "path": "/api/v1/ai/state",
+    "code": 404
+  },
+  {
+    "name": "retired focus/actions",
+    "path": "/api/v1/focus/actions",
+    "code": 404,
+    "method": "POST",
+    "body": {}
+  },
+  {
+    "name": "retired ai/actions",
+    "path": "/api/v1/ai/actions",
+    "code": 404,
+    "method": "POST",
+    "body": {}
+  },
+  {
+    "name": "retired endpoints still require agent authentication",
+    "path": "/api/v1/focus/state",
+    "auth": "none",
+    "code": 401
+  },
+  {
+    "name": "reject today=True",
+    "path": "/api/v1/actions",
+    "code": 400,
+    "method": "POST",
+    "body": {
+      "expectedVersion": 1,
+      "requestId": "retired-today-True",
+      "action": {
+        "type": "task.create",
+        "title": "禁止回退创建",
+        "today": true
+      }
+    }
+  },
+  {
+    "name": "reject today=False",
+    "path": "/api/v1/actions",
+    "code": 400,
+    "method": "POST",
+    "body": {
+      "expectedVersion": 1,
+      "requestId": "retired-today-False",
+      "action": {
+        "type": "task.create",
+        "title": "禁止回退创建",
+        "today": false
+      }
+    }
+  },
+  {
+    "name": "reject planDay=2026-10-04",
+    "path": "/api/v1/actions",
+    "code": 400,
+    "method": "POST",
+    "body": {
+      "expectedVersion": 1,
+      "requestId": "retired-planDay-2026-10-04",
+      "action": {
+        "type": "task.create",
+        "title": "禁止回退创建",
+        "planDay": "2026-10-04"
       }
     }
   },
@@ -202,8 +287,7 @@
         "type": "task.create",
         "id": "t-contract",
         "title": "契约任务",
-        "projectId": "p-contract",
-        "today": true
+        "projectId": "p-contract"
       }
     }
   },
@@ -236,9 +320,7 @@
         "schema": 1,
         "projects": [],
         "tasks": [],
-        "plans": {
-          "2026-10-04": []
-        }
+        "plans": {}
       }
     },
     "method": "POST",
@@ -292,7 +374,7 @@
   },
   {
     "name": "task query",
-    "path": "/api/v1/tasks?scope=today&status=done&day=2026-10-04",
+    "path": "/api/v1/tasks?scope=all&status=done&day=2026-10-04",
     "code": 200,
     "expect": {
       "version": 5,

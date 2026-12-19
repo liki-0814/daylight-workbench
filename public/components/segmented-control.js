@@ -1,14 +1,12 @@
-import { escapeButtonText as esc, buttonAttributes } from './button.js';
+import { esc, attributes } from './html.js';
 
-/** Shared horizontal selection. Tabs expose panels; the default remains a radio group. */
 export function segmentedControl({ id, label, value, options, showLabel = false, mode = 'radio', className = '', hidden = false }) {
   const tabs = mode === 'tabs', available = options.filter(option => !option.disabled && !option.hidden);
   const selected = tabs && !available.some(option => option.value === value) ? available[0]?.value : value;
-  const control = `<div ${buttonAttributes({ class: `ui-segmented${className ? ' ' + className : ''}`, id, role: tabs ? 'tablist' : 'radiogroup', 'aria-label': label, hidden })}>${options.map(option => `<button ${buttonAttributes({ type: 'button', id: option.id, role: tabs ? 'tab' : 'radio', [tabs ? 'aria-selected' : 'aria-checked']: String(selected === option.value && !option.hidden), 'aria-controls': tabs ? option.controls : undefined, tabindex: selected === option.value && !option.hidden ? 0 : -1, 'data-segment-value': option.value, hidden: option.hidden, disabled: option.disabled })}>${esc(option.label)}</button>`).join('')}</div>`;
+  const control = `<div ${attributes({ class: `ui-segmented${className ? ' ' + className : ''}`, id, role: tabs ? 'tablist' : 'radiogroup', 'aria-label': label, hidden })}>${options.map(option => `<button ${attributes({ type: 'button', id: option.id, role: tabs ? 'tab' : 'radio', [tabs ? 'aria-selected' : 'aria-checked']: String(selected === option.value && !option.hidden), 'aria-controls': tabs ? option.controls : undefined, tabindex: selected === option.value && !option.hidden ? 0 : -1, 'data-segment-value': option.value, hidden: option.hidden, disabled: option.disabled })}>${esc(option.label)}</button>`).join('')}</div>`;
   return showLabel ? `<div class="ui-segmented-field"><span class="ui-segmented-label">${esc(label)}</span>${control}</div>` : control;
 }
 
-/** One keyboard order for radios and tabs, excluding unavailable choices. */
 export function segmentKeyboardValue(options, selected, key) {
   const available = options.filter(option => !option.hidden && !option.disabled);
   if (!available.length) return undefined;
@@ -20,7 +18,6 @@ export function segmentKeyboardValue(options, selected, key) {
   return available[(index + (key === 'ArrowLeft' ? -1 : 1) + available.length) % available.length].value;
 }
 
-/** Reconcile selection after options are hidden without repainting focused controls. */
 export function setSegmentedValue(group, value, { focus = false } = {}) {
   const buttons = [...group.querySelectorAll('[data-segment-value]')];
   const available = buttons.filter(button => !button.disabled && !button.hidden);

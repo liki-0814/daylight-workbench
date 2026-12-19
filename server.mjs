@@ -10,8 +10,6 @@ import { taskQuery } from './public/task-view.js';
 import { resolveRoute, capabilities } from './core/contracts.js';
 import { interpretRelease, latestReleaseURL } from './core/app-update.js';
 import { prepareTaskWrite } from './core/task-write.js';
-import { calendarQuery } from './core/calendar-query.js';
-import { createFocusService } from './focus/service.mjs';
 import { defaultDataDir, migrateLegacyData } from './storage.mjs';
 
 import { createAIService } from './ai/service.mjs';
@@ -19,7 +17,7 @@ import { createProxyService } from './proxy/service.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
-export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions = {}, aiAdapters, focusOptions = {}, extensionsOptions = {}, appVersion, releaseFetch } = {}) {
+export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions = {}, aiAdapters, extensionsOptions = {}, appVersion, releaseFetch } = {}) {
   if (path.resolve(dataDir) === path.resolve(defaultDataDir)) await migrateLegacyData(dataDir);
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   const dataFile = path.join(dataDir, 'state.json');
@@ -47,11 +45,10 @@ export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions =
   let proxyError;
   try { proxy = await createProxyService({ dataDir, includeAgy: true, includeGrok: true, includeGateway: true, getManagementPort: () => server.address()?.port ?? Number(process.env.PORT || 4318), ...proxyOptions }); } catch (error) { proxyError = error.message; }
   let aiPromise;
-  const getAI = () => aiPromise ||= createAIService({ dataDir, adapters: aiAdapters, endpoint: () => `http://127.0.0.1:${server.address().port}` }).catch(error => { aiPromise = undefined; throw error; });
+  const getAI = () => aiPromise ||= createAIService({ dataDir, adapters: aiAdapters }).catch(error => { aiPromise = undefined; throw error; });
   let extensionsPromise;
   const getExtensions = () => extensionsPromise ||= import('./extensions/service.mjs').then(({ createExtensionsService }) => createExtensionsService({ ...extensionsOptions, onChanged: event => server.emit('extensions-changed', event) })).catch(error => { extensionsPromise = undefined; throw error; });
   let writing = false;
-  const focus = await createFocusService({ dataDir, getTaskSnapshot: () => ({ version: record.version, state: record.state }), isTaskWriting: () => writing, ...focusOptions });
   const persist = async (state, receipt) => {
     const receipts = receipt ? [...(record.receipts || []), receipt].slice(-100) : record.receipts || [];
     const next = { version: record.version + 1, state, receipts };
@@ -60,7 +57,6 @@ export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions =
     await rename(path.join(dataDir, 'state.tmp'), dataFile);
     record = next;
     server.emit('state-changed');
-    return focus.reconcileTasks({ version: record.version, state: record.state, committedAt: Date.now() });
   };
   const readBody = async req => {
     const chunks = [];
@@ -129,11 +125,6 @@ export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions =
         try { return send(200, taskQuery(record.state, record.version, Object.fromEntries(new URL(req.url, `http://${expectedHost}`).searchParams))); }
         catch (e) { return send(e.status || 400, { error: e.message }); }
       }
-      if (dispatch.handler === 'calendar') {
-        try { return send(200, { localDate: localDate(), ...calendarQuery(record.state, record.version, new URL(req.url, `http://${expectedHost}`).searchParams) }); }
-        catch (error) { return send(error.status || 400, { error: error.message, ...(error.code ? { code: error.code } : {}) }); }
-      }
-      if (dispatch.handler === 'focus') return await focus.handle(req, res);
       if (dispatch.handler === 'appUpdate') return send(200, await readAppRelease(new URL(req.url, `http://${expectedHost}`).searchParams.get('refresh') === '1'));
       if (dispatch.handler === 'appUpdater') {
         if (req.method === 'POST') return send(409, { error: '网页版不支持应用内安装，请使用 Daylight 桌面版', code: 'web-edition' });
@@ -148,19 +139,18 @@ export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions =
         const fingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex');
         let decision = prepareTaskWrite(record, body, fingerprint, { busy: writing });
         if (decision.needsPrevious) {
-          // Reserve the write while loading the previous record asynchronously.
           writing = true;
           try {
             let previous;
             try { previous = JSON.parse(await readFile(path.join(dataDir, 'state.previous.json'), 'utf8')); } catch { previous = null; }
             decision = prepareTaskWrite(record, body, fingerprint, { previous });
-            if (decision.receipt) { const warnings = await persist(decision.state, decision.receipt); if (warnings.length) decision.value.warnings = warnings; }
+            if (decision.receipt) { await persist(decision.state, decision.receipt); }
             return send(decision.code, decision.value);
           } finally { writing = false; }
         }
         if (!decision.receipt) return send(decision.code, decision.value);
         writing = true;
-        try { const warnings = await persist(decision.state, decision.receipt); if (warnings.length) decision.value.warnings = warnings; return send(decision.code, decision.value); }
+        try { await persist(decision.state, decision.receipt); return send(decision.code, decision.value); }
         finally { writing = false; }
       }
       if (dispatch.handler === 'webState') return send(200, { ...snapshot(), token });
@@ -173,8 +163,8 @@ export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions =
         catch (error) { return send(400, { error: error.message }); }
         writing = true;
         try {
-          const warnings = await persist(state);
-          send(200, { ...snapshot(), ...(warnings.length ? { warnings } : {}) });
+          await persist(state);
+          send(200, snapshot());
         } finally { writing = false; }
         return;
       }
@@ -193,7 +183,6 @@ export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions =
   let closing;
   server.closeProxy = () => closing ||= (async () => {
     const results = await Promise.allSettled([
-      Promise.resolve().then(() => focus.close()),
       Promise.resolve().then(() => proxy?.close()),
       aiPromise?.then(ai => ai.close()),
       extensionsPromise?.then(service => service.close()),
@@ -203,7 +192,6 @@ export async function createWorkbench({ dataDir = defaultDataDir, proxyOptions =
   })();
   server.once('close', () => { void server.closeProxy().catch(error => console.error(error.message)); });
   server.getSnapshot = snapshot;
-  server.getFocusService = () => focus;
   server.getExtensionsService = getExtensions;
   return server;
 }
@@ -217,8 +205,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   })();
   try {
     if (!/^\d+$/.test(value) || !Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT 必须是 0–65535 的整数；通常使用 4318。');
-    // Check before loading shared data: a running desktop/web instance must
-    // not trigger recovery or configuration initialization in a second process.
     const probe = net.createServer();
     await new Promise((resolve, reject) => {
       probe.once('error', reject);

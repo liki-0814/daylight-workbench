@@ -45,7 +45,6 @@ for (const renderer of [renderResponsesStream,renderChatStream]) test(`${rendere
   const final = renderer === renderResponsesStream ? second.at(-1).response.usage : second.filter(e => e.usage).at(-1).usage;
   assert.equal(final.output_tokens ?? final.completion_tokens,50);
   assert.equal(final.estimated,undefined);
-  // Train on raw weight, not the corrected estimate: repeated samples do not compound.
   assert.equal(reloaded.begin(context).factor,0.5);
   const saved = JSON.parse(await readFile(file,'utf8'));
   assert.equal(saved.models[Object.keys(saved.models)[0]].samples,2);

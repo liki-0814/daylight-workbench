@@ -1,5 +1,5 @@
 import { additionalOptions } from "./request-options.js";
-import { responsesUsage, mergeUsage } from "../llm/usage.js";
+import { responsesUsage } from "../llm/usage.js";
 import { withStreamingUsage } from "../llm/streaming-usage.js";
 import { ResponseAssembler, ToolCallAccumulator, normalizeEffort, normalizeInstructions } from "../llm/index.js";
 import { createId, created, deriveConversationId, sseEvent } from "./shared.js";
@@ -42,8 +42,6 @@ export function decodeResponsesRequest(req) {
                     toolCallId: item.call_id
                 });
             } else if (item.type === "function_call") {
-                // Responses emits one item per call; message protocols require
-                // the whole parallel batch before any of its tool results.
                 let turn = messages.at(-1);
                 if (turn?.role !== "assistant" || !turn.toolCalls?.length) {
                     turn = { role: "assistant", content: "", toolCalls: [] };

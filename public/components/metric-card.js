@@ -1,2 +1,2 @@
-import { escapeButtonText as esc } from './button.js';
+import { esc } from './html.js';
 export const metricCard = ({ label, value, unit = '', note = '', state = 'ready', title = '' }) => `<section class="ui-metric-card" aria-busy="${state === 'loading'}"><h3>${esc(label)}</h3><p class="ui-metric-value"${title ? ` title="${esc(title)}"` : ''}>${state === 'error' ? '—' : esc(value)}${unit ? `<small>${esc(unit)}</small>` : ''}</p>${note ? `<p class="ui-metric-note">${esc(note)}</p>` : ''}</section>`;

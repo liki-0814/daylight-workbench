@@ -5,6 +5,8 @@
 .select-label {
   display: block;
   font-size: var(--font-label-size);
+  font-weight: 500;
+  color: var(--workbench-text);
   margin-bottom: var(--field-label-gap);
   line-height: var(--font-label-line);
 }
@@ -30,6 +32,12 @@ workbench-select {
   color: var(--control-text);
   font-size: var(--font-control-size);
   line-height: var(--font-control-line);
+  box-shadow: 0 1px 1px rgba(41, 40, 36, .04);
+}
+
+.select-trigger:hover:not(:disabled) {
+  background: var(--paper);
+  border-color: var(--control-border-hover);
 }
 
 .select-value {
@@ -39,37 +47,39 @@ workbench-select {
 }
 
 .select-trigger svg, .select-option svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
+  color: var(--muted);
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.7;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .select-trigger[aria-expanded="true"] {
   border-color: var(--accent);
-  background: var(--workbench-background);
+  background: var(--paper);
+  box-shadow: 0 0 0 3px var(--focus-halo);
 }
 
 .select-trigger[aria-expanded="true"] svg {
+  color: var(--accent);
   transform: rotate(180deg);
 }
 
 .select-options {
-  /* A separate anchored layer; expanding never changes the form height. */
   position: fixed;
   z-index: 100;
   margin: 0;
   padding: 5px;
-  max-height: 200px;
+  max-height: 240px;
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-overlay);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
   background: var(--paper);
   box-shadow: var(--shadow-overlay);
 }
@@ -83,9 +93,9 @@ workbench-select {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 10px 11px;
-  min-height: 40px;
-  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  min-height: 36px;
+  border-radius: 6px;
   font-size: var(--font-control-size);
   line-height: var(--font-control-line);
   color: var(--workbench-text);
@@ -95,6 +105,7 @@ workbench-select {
 
 .select-option svg {
   visibility: hidden;
+  color: var(--accent);
 }
 
 .select-option[aria-selected="true"] svg {
@@ -102,12 +113,12 @@ workbench-select {
 }
 
 .select-option[aria-selected="true"] {
-  color: var(--accent);
+  color: var(--accent-ink);
   font-weight: 550;
 }
 
 .select-option.is-highlighted, .select-option:hover {
-  background: var(--hover-tint);
+  background: var(--selection-background);
 }
 
 .select-compact {
@@ -130,9 +141,9 @@ workbench-select {
 }
 
 .select-compact .select-option {
-  padding: var(--space-2) 10px;
+  padding: 7px 10px;
   font-size: var(--font-compact-size);
-  min-height: 36px;
+  min-height: 34px;
   line-height: var(--font-compact-line);
 }
 
@@ -157,5 +168,4 @@ workbench-select {
   outline: none;
 }
 
-/* Filters use container gap for spacing rather than form-field bottom margins. */
 .ui-filter-fields > .select-field { margin-bottom: 0; }

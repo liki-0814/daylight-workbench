@@ -1,4 +1,3 @@
-// Pure request rules shared by providers. Protocols still own wire field names.
 const kimiModels=new Set(['kimi-for-coding','kimi-for-coding-highspeed','k3','k3-256k']);
 export function omitKimiTemperature(input,model,observe=()=>{}) {
  if(kimiModels.has(model)&&Object.hasOwn(input,'temperature')){

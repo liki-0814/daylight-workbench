@@ -1,7 +1,3 @@
-"""Render the actual Launcher in an isolated AppKit app, with no task data or hotkey registration.
-Screenshots (when permission is already available) go to the supplied temporary directory.
-Usage: python3 test/quick-appearance-test.py /tmp/daylight-quick-review
-"""
 import functools
 import http.server
 import pathlib
@@ -32,7 +28,6 @@ try:
 import AppKit
 import WebKit
 
-// Only the endpoint is used by Launcher; never initialize the real task/proxy service.
 final class WorkbenchServer { let endpoint = CommandLine.arguments[1] }
 func expect(_ condition: Bool, _ message: String) {
     if !condition { fputs("FAIL: \(message)\n", stderr); exit(1) }
@@ -43,7 +38,6 @@ func webView(in view: NSView) -> WKWebView? {
 }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-// Deliberately simulate a dark desktop: the palette must remain light and legible.
 app.appearance = NSAppearance(named: .darkAqua)
 let launcher = Launcher(server: WorkbenchServer())
 var backdrop: NSWindow!

@@ -1,4 +1,3 @@
-"""The same extension contract against Node and the actual packaged Swift/helper runtime."""
 import json
 import os
 import pathlib
@@ -19,13 +18,20 @@ def run(command):
     with tempfile.TemporaryDirectory(prefix='daylight-extension-contract-') as temporary:
         directory = pathlib.Path(temporary).resolve()
         agents = directory / 'agents'
+        bin_dir = directory / 'bin'
+        bin_dir.mkdir()
+        for name in ['codex', 'qodercli', 'pi', 'contract-cli']:
+            command_file = bin_dir / name
+            command_file.write_text('#!/bin/sh\nexit 91\n')
+            command_file.chmod(0o700)
         clients = {name: str(directory / name) for name in ['codex', 'qoder', 'pi']}
         data = directory / 'data'; data.mkdir(); (data / 'agent-token').write_text('a' * 64)
         (data / 'qoder').mkdir(); (data / 'qoder/runtime.json').write_text(json.dumps({'nodePath': shutil.which('node')}))
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
         base = f'http://127.0.0.1:{port}'
-        environment = {**os.environ, 'PORT': str(port), 'WORKBENCH_DATA_DIR': str(data), 'WORKBENCH_AGENTS_ROOT': str(agents), 'WORKBENCH_EXTENSION_CLIENT_ROOTS': json.dumps(clients)}
+        environment = {**os.environ, 'HOME': str(directory), 'PATH': os.pathsep.join([str(bin_dir), '/usr/bin', '/bin']),
+                       'PORT': str(port), 'WORKBENCH_DATA_DIR': str(data), 'WORKBENCH_AGENTS_ROOT': str(agents), 'WORKBENCH_EXTENSION_CLIENT_ROOTS': json.dumps(clients)}
         process = subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         token = None
 
@@ -64,6 +70,8 @@ def run(command):
             assert next(client for client in state['clients'] if client['id'] == 'codex')['root'] == clients['codex']
             assert request('/api/v1/capabilities')[1]['extensions']['clients'] == ['codex', 'qoder', 'pi', 'grok', 'claude', 'hermes']
             assert not any(client.get('selected') for client in state['clients'])
+            assert {item['id']: item['executable'] for item in state['clients']} == {
+                'codex': str(bin_dir / 'codex'), 'qoder': str(bin_dir / 'qodercli'), 'pi': str(bin_dir / 'pi')}
             for client_id in ['codex', 'qoder', 'pi']:
                 apply({'type': 'client.select', 'clientId': client_id, 'selected': True})
             for asset in ['page.js', 'client.js', 'controller.js', 'review.js', 'extensions.css']:
@@ -78,11 +86,30 @@ def run(command):
             assert (pathlib.Path(clients['codex']) / 'skills/contract-skill').resolve() == agents / 'skills/contract-skill'
             apply({'type': 'binding.connect', 'id': skill_id, 'clientId': 'pi'})
             assert (pathlib.Path(clients['pi']) / 'agent/skills/contract-skill').resolve() == agents / 'skills/contract-skill'
-            custom = {'id': 'client_contract', 'name': '本地 CLI', 'command': shutil.which('node'), 'root': str(directory / '.custom'), 'skillsDirectory': 'skills', 'mcpFormat': 'json'}
+            executable = bin_dir / 'contract-cli'
+            custom = {'id': 'client_contract', 'name': '本地 CLI', 'command': str(executable), 'root': str(directory / '.custom'), 'skillsDirectory': 'skills', 'mcpFormat': 'json'}
+            executable.chmod(0o600)
+            code, invalid = request('/api/v1/extensions/prepare', {'action': {'type': 'client.save', 'client': custom}})
+            assert code == 400 and invalid['code'] == 'EXTENSIONS_COMMAND_NOT_FOUND'
+            executable.chmod(0o700)
             registered, _ = apply({'type': 'client.save', 'client': custom})
             assert request('/api/v1/extensions/objects/' + custom['id'])[1]['installed']
             apply({'type': 'binding.connect', 'id': skill_id, 'clientId': custom['id']})
-            assert (directory / '.custom/skills/contract-skill').resolve() == agents / 'skills/contract-skill'
+            custom_link = directory / '.custom/skills/contract-skill'
+            assert custom_link.resolve() == agents / 'skills/contract-skill'
+            registration = agents / 'daylight/clients.json'
+            original_registration = registration.read_bytes()
+            executable.chmod(0o600)
+            unavailable = request('/api/v1/extensions/refresh', {})[1]
+            assert all(item['id'] != custom['id'] for item in unavailable['clients'])
+            assert all(item['clientId'] != custom['id'] for item in unavailable['skills'][0]['bindings'])
+            assert request('/api/v1/extensions/objects/' + custom['id'])[0] == 404
+            assert request('/api/v1/extensions/prepare', {'action': {'type': 'mcp.generate', 'clientId': custom['id']}})[0] == 404
+            assert registration.read_bytes() == original_registration and custom_link.is_symlink()
+            executable.chmod(0o700)
+            reinstalled = request('/api/v1/extensions/refresh', {})[1]
+            assert next(item for item in reinstalled['clients'] if item['id'] == custom['id'])['selected']
+            assert next(item for item in reinstalled['skills'][0]['bindings'] if item['clientId'] == custom['id'])['state'] == 'managed'
             assert request('/api/v1/extensions/prepare', {'action': {'type': 'client.remove', 'clientId': custom['id']}})[1]['conflicts']
             assert request('/api/v1/extensions/prepare', {'action': {'type': 'operation.restore', 'operationId': registered['operationId']}})[1]['conflicts']
             apply({'type': 'binding.disconnect', 'id': skill_id, 'clientId': custom['id']})
@@ -124,7 +151,6 @@ def run(command):
             assert '# preserve comment' in native_file.read_text() and 'private-value' in native_file.read_text()
             toggled, _ = apply({'type': 'mcp.toggle', 'id': native_server['id'], 'enabled': False})
             assert not next(item for item in request('/api/v1/extensions/state')[1]['servers'] if item['id'] == native_server['id'])['enabled']
-            # Restore the toggle before restoring the edit, exercising guarded versions.
             apply({'type': 'operation.restore', 'operationId': toggled['operationId']})
             apply({'type': 'operation.restore', 'operationId': native_changed['operationId']})
             assert native_file.read_text() == original_native
@@ -145,7 +171,7 @@ def run(command):
             assert probe['status'] == 'succeeded' and probe['toolCount'] == 2, probe
             assert (directory / 'mcp-log').read_text() == 'tools/list\ntools/list\n'
             assert request('/api/state', auth='none')[1]['version'] == 0
-            assert request('/api/v1/focus/state')[1]['version'] == 0
+            assert request('/api/v1/focus/state')[0] == 404
             assert not (data / 'ai').exists(), 'extension browse/probe initialized AIStore'
             print('PASS: extension auth, lazy helper, packaged assets, primary directories, Skill links/existing-link removal/restore, MCP generation and real probe', command[0])
             return {'clients': [client['id'] for client in state['clients']], 'skillId': skill_id, 'probeTools': probe['toolCount']}
@@ -153,5 +179,5 @@ def run(command):
             process.terminate(); process.wait(timeout=10); process.stderr.close()
 
 
-assert run(['node', str(root / 'server.mjs')]) == run([str(binary), '--headless'])
+assert run([shutil.which('node'), str(root / 'server.mjs')]) == run([str(binary), '--headless'])
 print('PASS: identical Node/native extension contract')

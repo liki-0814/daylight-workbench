@@ -6,7 +6,6 @@ import path from 'node:path';
 import { createMediaJobs } from '../proxy/shared/media-jobs.js';
 
 const DAY = 24 * 60 * 60 * 1000;
-// writeJson replaces the file by rename, so a new inode means the file was rewritten.
 const identity = async file => { const info = await stat(file); return `${info.ino}:${info.mtimeMs}`; };
 
 test('polling a job never rewrites media-jobs.json unless a job expired or data changed', async t => {

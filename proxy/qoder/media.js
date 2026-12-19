@@ -5,8 +5,6 @@ import { bindMediaModelSettings, updateModelSetting } from '../shared/model-sett
 import { assertMediaOk, fail, imageResult, onlyKeys, readJsonLimited } from '../shared/media.js';
 import { encodeBody } from './body-codec.js';
 
-// Qoder 的媒体接口走 COSY 签名的 /algo/api/v2/service/pro，请求体用与聊天相同的 encodeBody。
-// 客户端 id 是对外名字，upstream 是探针里确认过的上游模型串。
 const IMAGE_PATH = '/algo/api/v2/service/pro/generateImage?Encode=1';
 const VIDEO_PATH = '/algo/api/v2/service/pro/videos';
 const VIDEO_SUBMIT_PATH = `${VIDEO_PATH}?Encode=1`;
@@ -19,7 +17,6 @@ const IMAGE_SIZES = new Set(['1024x1024', '1536x1024', '1024x1536', '768x1024', 
 const VIDEO_SIZES = new Set(['1280x720', '1920x1080', '720x1280', '1080x1920', '720P', '1080P']);
 const IMAGE_KEYS = new Set(['model', 'prompt', 'size', 'n', 'response_format']);
 const VIDEO_KEYS = new Set(['model', 'prompt', 'duration', 'size']);
-// 第一刀不做的视频模式与字段：显式 400，不删字段后继续发送。
 const VIDEO_LATER = ['image', 'images', 'mode', 'input_reference', 'first_frame', 'last_frame', 'references', 'media', 'reference_images', 'seconds', 'resolution', 'aspect_ratio', 'n', 'response_format'];
 const loginError = () => Object.assign(new Error('请在 Daylight 中登录 Qoder'), { status: 401, code: 'unauthenticated' });
 const upstreamOf = id => QODER_MEDIA.find(item => item.id === id)?.upstream;
@@ -47,7 +44,6 @@ export function attachQoderMedia(provider) {
 }
 
 
-// sessionId 必须是非空 UUID：空串会让视频提交返回 500。
 async function post(provider, pathname, inner, signal, observe) {
   const current = await provider.ready();
   const session = sessionFromAccount(provider.config, current);
@@ -79,7 +75,6 @@ function videoBody(body, model) {
   return { model: upstreamOf(model), prompt: body.prompt, seconds: String(duration), size };
 }
 
-// data URL 才是上游图像的形状；也容忍未来直接给 base64。https 地址不下载，也不假装成 b64。
 function imageItems(payload) {
   return (Array.isArray(payload.data) ? payload.data : []).map(item => {
     const match = typeof item?.url === 'string' ? /^data:image\/[a-z0-9.+-]+;base64,(.+)$/is.exec(item.url) : null;

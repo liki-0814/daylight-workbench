@@ -31,11 +31,10 @@ export function validate(state) {
   return state;
 }
 
-export function change(state, action, day = localDate()) {
+export function change(state, action) {
   const next = structuredClone(state);
   const task = next.tasks.find(t => t.id === action.id);
-  if (['toggle', 'start', 'plan', 'unplan', 'move', 'edit', 'task.delete'].includes(action.type) && !task) throw new Error('任务不存在');
-  const plan = () => next.plans[day] ||= [];
+  if (['toggle', 'edit', 'task.delete'].includes(action.type) && !task) throw new Error('任务不存在');
   switch (action.type) {
     case 'task.delete':
       next.tasks = next.tasks.filter(t => t.id !== action.id);
@@ -57,9 +56,8 @@ export function change(state, action, day = localDate()) {
       break;
     }
     case 'add':
+      if (action.today !== undefined || action.planDay !== undefined) throw new Error('任务不再支持日期计划参数');
       next.tasks.push({ id: action.id, title: action.title.trim(), projectId: action.projectId, notes: action.notes || '', status: 'todo', completedAt: null });
-      if (action.planDay !== undefined) (next.plans[action.planDay] ||= []).push(action.id);
-      else if (action.today) plan().push(action.id);
       break;
     case 'edit':
       Object.assign(task, { title: action.title.trim(), projectId: action.projectId, notes: action.notes });
@@ -71,34 +69,6 @@ export function change(state, action, day = localDate()) {
       task.status = task.status === 'done' ? 'todo' : 'done';
       task.completedAt = task.status === 'done' ? new Date().toISOString() : null;
       break;
-    case 'start':
-      if (task.status === 'done') throw new Error('请先恢复已完成的任务');
-      if (task.status === 'active') task.status = 'todo';
-      else {
-        next.tasks.forEach(t => { if (t.status === 'active') t.status = 'todo'; });
-        task.status = 'active';
-        if (!plan().includes(task.id)) plan().push(task.id);
-      }
-      break;
-    case 'plan':
-      if (task.status === 'done') throw new Error('请先恢复已完成的任务');
-      if (!plan().includes(task.id)) plan().push(task.id);
-      break;
-    case 'unplan':
-      next.plans[day] = plan().filter(id => id !== task.id);
-      if (task.status === 'active' && !action.preserveExecution) task.status = 'todo';
-      break;
-    case 'move': {
-      const ids = plan();
-      const activeIds = ids.filter(id => next.tasks.find(t => t.id === id).status !== 'done');
-      const position = activeIds.indexOf(task.id);
-      const otherId = activeIds[position + action.direction];
-      if (position !== -1 && otherId) {
-        const a = ids.indexOf(task.id), b = ids.indexOf(otherId);
-        [ids[a], ids[b]] = [ids[b], ids[a]];
-      }
-      break;
-    }
     default: throw new Error('未知操作');
   }
   return validate(next);

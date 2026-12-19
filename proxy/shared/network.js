@@ -1,16 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {EnvHttpProxyAgent,fetch as undiciFetch} from 'undici';
-// undici 8 notes:
-// - Dispatchers accept only the new handler API (onRequestStart...), while Node's
-//   bundled fetch still drives them with legacy handlers, so pair the dispatcher
-//   with the fetch from the same undici package.
-// - ProxyAgent no longer tunnels plain http:// targets by default (it forwards an
-//   absolute-form request). System/corporate proxies are configured for CONNECT,
-//   so keep tunnelling every proxied request with proxyTunnel:true.
 
-// Finder-launched apps have no shell proxy environment. The native parent passes
-// the macOS HTTP/HTTPS settings; explicit environment settings take precedence.
 export function proxyOptions(env=process.env){
  let system={};try{system=JSON.parse(env.DAYLIGHT_SYSTEM_PROXY||'{}');}catch{}
  const httpProxy=env.http_proxy??env.HTTP_PROXY??system.httpProxy??'';
@@ -19,7 +10,6 @@ export function proxyOptions(env=process.env){
  return{httpProxy,httpsProxy,noProxy};
 }
 
-// Read settings without restarting the sidecar. No request is replayed when they change.
 export async function readSystemProxy(){
  const {stdout}=await promisify(execFile)('/usr/sbin/scutil',['--proxy'],{timeout:2000,maxBuffer:65536});
  const field=name=>stdout.match(new RegExp('^\\s*'+name+'\\s*:\\s*(.+)$','m'))?.[1]?.trim();
@@ -37,7 +27,7 @@ export function createNetworkFetch({env=process.env,fetchImpl=undiciFetch,system
  async function current(){
   if(closed)throw Error('网络连接已关闭');
   if(systemProxy&&now()-checkedAt>=pollMs){
-   if(!checking)checking=(async()=>{try{system=JSON.stringify(await systemProxy());}catch{/* Keep the last known settings on a transient OS query failure. */}finally{checkedAt=now();}})().finally(()=>{checking=null;});
+   if(!checking)checking=(async()=>{try{system=JSON.stringify(await systemProxy());}catch{ }finally{checkedAt=now();}})().finally(()=>{checking=null;});
    await checking;
   }
   if(closed)throw Error('网络连接已关闭');

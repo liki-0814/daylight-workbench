@@ -1,4 +1,3 @@
-// Pure input resolution for the quick search palette; no DOM access so tests and the page share it.
 const schemePattern = /^https?:\/\/\S+$/i;
 const wwwPattern = /^www\.[^\s/]+/i;
 const localHostPattern = /^localhost(?::\d{2,5})?[/?#]?\S*$/i;
@@ -25,8 +24,6 @@ export function looksLikeURL(value) {
 export function resolveQuickInput(value) {
   const text = String(value ?? '').trim();
   if (!text) return { kind: 'search', url: '', query: '' };
-  // A plain /search link can render dark even when Chrome's own search is light.
-  // Request Google's light scheme without changing browser/account preferences.
   if (!looksLikeURL(text)) return { kind: 'search', url: `https://www.google.com/search?q=${encodeURIComponent(text)}&cs=0`, query: text };
   const scheme = schemePattern.test(text) ? '' : (localHostPattern.test(text) || ipv4Pattern.test(text)) ? 'http://' : 'https://';
   return { kind: 'url', url: scheme + text, query: text };

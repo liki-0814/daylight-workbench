@@ -41,7 +41,7 @@ export function attachAgyMedia(provider) {
     try {
       const found = agyMediaEntries(await provider.catalog(options?.refresh === true));
       if (found.length) entries = found;
-    } catch { /* 目录里没有图像模型时保留种子，请求仍接受新的 image id */ }
+    } catch {   }
     provider.mediaCatalogIds = new Set(entries.map(item => item.id));
     return entries.map(item => row(item.id, item.displayName));
   };

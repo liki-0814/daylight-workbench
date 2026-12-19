@@ -14,7 +14,6 @@ export function createCatalog({ root, clients, loadClients, environment = proces
     const registry = registration.clients;
     const connected = registry.filter(client => client.selected);
     if (!registration.valid) diagnostics.push({ code: 'CLIENTS_FORMAT', message: registration.message });
-    // A skill is one real directory. Links that resolve to it are bindings, not more skills.
     async function listEntries(base, client = null) {
       try {
         await safePath(client ? client.root : root, base);
@@ -60,7 +59,6 @@ export function createCatalog({ root, clients, loadClients, environment = proces
     for (const entry of discovered) {
       if (!entry.link || entry.real && claimed.has(entry.real)) continue;
       const recognized = !!entry.real && await hasSkillDocument(entry.real);
-      // Skill management only lists ~/.agents/skills. A CLI-only directory or link stays on disk and is not a problem.
       if (entry.client) continue;
       signatures.push([entry.sourcePath, entry.real, (await stat(entry.sourcePath))?.mtimeMs]);
       if (!entry.client && !recognized) { noteUnresolved(entry); continue; }
@@ -85,7 +83,7 @@ export function createCatalog({ root, clients, loadClients, environment = proces
     catch { diagnostics.push({ code: 'BINDINGS_FORMAT', message: '接入记录格式错误，接入写入已暂停' }); manifest = null; }
     const clientDocuments = await Promise.all(connected.map(readClientMcp));
     for (const document of clientDocuments) { signatures.push(['mcp', document.clientId, document.raw, document.valid]); if (!document.valid) diagnostics.push({ clientId: document.clientId, code: 'CLIENT_MCP_FORMAT', message: document.message }); }
-    const clientStates = await Promise.all(registry.map(async client => ({ id: client.id, name: client.name, command: client.command, root: client.root, skillsDirectory: client.skillsDirectory, custom: client.custom, registrationId: client.registrationId, discovered: !!client.discovered, selected: client.selected, adapter: client.adapter, mcpPath: client.mcpPath, mcpToggle: !!client.mcp?.toggle, mcpValid: clientDocuments.find(document => document.clientId === client.id)?.valid ?? null, mcpFormat: client.format || 'none', skillMode: client.skillMode, mcpMode: client.mcpMode, note: client.note, refresh: client.refresh, skillsRoot: client.skillsRoot, ...await client.detect() })));
+    const clientStates = await Promise.all(registry.map(async client => ({ id: client.id, name: client.name, command: client.command, root: client.root, skillsDirectory: client.skillsDirectory, custom: client.custom, registrationId: client.registrationId, discovered: !!client.discovered, selected: client.selected, adapter: client.adapter, mcpPath: client.mcpPath, mcpToggle: !!client.mcp?.toggle, mcpValid: clientDocuments.find(document => document.clientId === client.id)?.valid ?? null, mcpFormat: client.format || 'none', skillMode: client.skillMode, mcpMode: client.mcpMode, note: client.note, refresh: client.refresh, skillsRoot: client.skillsRoot, ...(client.detection ?? await client.detect()) })));
     for (const skill of skills) {
       skill.bindings = [];
       for (const client of connected) {
@@ -101,7 +99,7 @@ export function createCatalog({ root, clients, loadClients, environment = proces
     }
     for (const skill of skills) for (const id of skill.dependencies || []) if (!servers.some(server => server.id === id && server.enabled)) diagnostics.push({ id: skill.id, code: 'DEPENDENCY_UNAVAILABLE', message: '明确依赖的 MCP 不存在或主配置禁用：' + id });
     for (const server of servers) for (const ref of Object.values(server.envRefs || server.headerRefs || {})) if (!environment[ref]) diagnostics.push({ id: server.id, code: 'ENV_MISSING', message: '检测环境缺少变量：' + ref + '（客户端环境须另外核对）' });
-    const version = hash([signatures.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))), mcpRaw, manifest, registration.raw, clientStates.map(({ id, root, skillsDirectory, mcpFormat, selected }) => ({ id, root, skillsDirectory, mcpFormat, selected }))]);
+    const version = hash([signatures.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))), mcpRaw, manifest, registration.raw, clientStates.map(({ id, root, skillsDirectory, mcpFormat, selected, executable }) => ({ id, root, skillsDirectory, mcpFormat, selected, executable }))]);
     return { version, root, adapters: clientAdapters.map(({ id, name }) => ({ id, name })), skills, clientDocuments, servers: [...servers.map(server => ({ ...server, kind: 'mcp', scope: 'shared', revision: hash(server), dependencies: skills.filter(skill => skill.dependencies?.includes(server.id)).map(skill => ({ id: skill.id, name: skill.name })) })), ...clientDocuments.flatMap(document => document.servers)], clients: clientStates, diagnostics, mcpValid, bindingsValid: !!manifest, clientsValid: registration.valid, manifest, registry, clientConfig: registration.config };
   }
   async function state(force = false) {
@@ -115,8 +113,6 @@ export function createCatalog({ root, clients, loadClients, environment = proces
       scanning = entry;
     }
     const entry = scanning, value = await entry.promise;
-    // A write may complete while a previous read is scanning. Its result must
-    // never publish that obsolete scan or report its version as the new state.
     return entry.generation === generation ? value : state(force);
   }
   return { state, invalidate() { generation++; cache = null; scannedAt = 0; } };

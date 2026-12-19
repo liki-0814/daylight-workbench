@@ -1,22 +1,81 @@
-/* The update page reuses the settings panels in one column: status, then the
-   update mode, then the notes. Two columns split the action from the setting
-   that changes it, and leave the notes in a narrow side column. */
-.update-inline-actions { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap:wrap; margin-left:var(--space-2); vertical-align: middle; }
-.settings-facts dd a:not(.text-button) { color:var(--accent-ink); overflow-wrap:anywhere; }
-.update-live { min-height: 0; display: grid; gap: var(--space-2); margin:0; font-size: var(--font-caption-size); line-height: var(--font-caption-line); color: var(--muted); }
+.update-stack { container: updates / inline-size; overflow-wrap: anywhere; }
+.update-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.update-summary > div:first-of-type { flex: 1 1 14rem; min-width: 0; }
+.update-summary h2 {
+  margin: 0 0 var(--metadata-gap);
+  font-size: var(--font-prose-heading-size);
+  line-height: var(--font-prose-heading-line);
+  font-weight: 600;
+}
+.update-summary p { color: var(--muted); }
+.update-summary [data-state=current] { color: var(--success); }
+.update-summary :is([data-state=unavailable],[data-state=unrecognized]) { color: var(--warning); }
+.update-stack .app-update-actions { margin: 0; min-width: 0; }
+.update-stack .app-update-actions > :is(a,button), .update-notice > a { max-width: 100%; white-space: normal; }
+.update-stack .settings-facts {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: var(--space-2) var(--section-gap);
+}
+.update-stack .settings-facts > div {
+  grid-column: auto;
+  grid-template-columns: 6em minmax(0,1fr);
+  column-gap: var(--space-3);
+}
+.update-stack .settings-facts > div:last-child { grid-column: 1 / -1; }
+.update-stack .settings-facts dd { font-size: var(--font-body-size); }
+.update-inline-actions { display: inline-flex; vertical-align: middle; margin-inline-start: var(--space-2); }
+.update-stack a { color: var(--accent-ink); }
+.update-live, .update-empty, .update-mode-note, .update-inline-note, .update-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-caption-size);
+  line-height: var(--font-caption-line);
+}
+.update-live { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-2); }
 .update-live:empty { display: none; }
-.update-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin:0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--soft); color: var(--workbench-text); font-size: var(--font-caption-size); line-height: var(--font-caption-line); }
-.update-notice[data-tone="warn"] { border-color:var(--warning-border); background:var(--warning-background); color:var(--warning); }
-.update-notice[data-tone="ok"] { border-color:var(--success-border); background:var(--success-background); color:var(--success); }
-.update-notes { max-height: 360px; overflow: auto; margin:0; font-size: var(--font-body-size); line-height: var(--font-body-line); overflow-wrap: anywhere; }
+.update-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--feedback-inset);
+  border-radius: var(--radius-control);
+  background: var(--soft);
+  color: var(--workbench-text);
+}
+.update-notice > span { flex: 1 1 16rem; }
+.update-notice[data-tone="warn"] { background: var(--warning-background); color: var(--warning); }
+.update-notice[data-tone="ok"] { background: var(--success-background); color: var(--success); }
+.update-notes {
+  max-height: 55dvh;
+  overflow: auto;
+  margin: 0;
+  font-size: var(--font-reading-size);
+  line-height: var(--font-reading-line);
+}
 .update-notes > :first-child { margin-top: 0; }
-.update-notes h1, .update-notes h2, .update-notes h3, .update-notes h4 { font-size: var(--font-body-size); line-height: var(--font-body-line); margin: var(--space-4) 0 var(--space-2); }
-.update-notes pre { overflow: auto; padding: var(--space-3); border-radius:var(--radius-control); background:var(--soft); }
-.update-notes a { color: var(--accent-ink); }
-.update-empty, .update-mode-note, .update-inline-note { margin:0; color: var(--muted); font-size: var(--font-caption-size); line-height: var(--font-caption-line); }
-.update-mode { margin:0; }
-.update-confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-4); }
-@media (max-width: 650px) {
-  .update-notice { flex-direction: column; align-items: flex-start; }
-  .update-inline-actions { margin-left: 0; }
+.update-notes :is(h1,h2,h3,h4) {
+  font-size: var(--font-section-size);
+  line-height: var(--font-section-line);
+  margin: var(--space-5) 0 var(--space-2);
+}
+.update-notes :is(ol,ul) { padding-inline-start: var(--space-5); }
+.update-notes pre { overflow: auto; padding: var(--space-3); border-radius: var(--radius-control); background: var(--soft); }
+.update-notes code { font: var(--font-code-size)/var(--font-code-line) var(--font-mono); }
+.update-notes table { display: block; overflow-x: auto; }
+.update-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-4); }
+@container updates (max-width: 44rem) {
+  .update-stack .settings-facts { grid-template-columns: minmax(0,1fr); }
+  .update-stack .settings-facts > div { grid-template-columns: 6em minmax(0,1fr); align-items: baseline; }
+  .update-inline-actions { margin-inline-start: 0; }
+  .update-mode .ui-segmented { width: 100%; }
+  .update-mode .ui-segmented button { flex: 1 1 auto; }
 }

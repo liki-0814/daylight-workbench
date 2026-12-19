@@ -1,3 +1,4 @@
+import { applyAction } from '../agent-api.mjs';
 import { fixtureState } from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,32 +15,24 @@ test('first launch starts with no projects, tasks or plans', () => {
   assert.deepEqual(initialState(), { schema: 1, projects: [], tasks: [], plans: {} });
 });
 
-test('a real day: select, reorder, start, switch, finish, restore, unplan without deleting', () => {
+test('switching active tasks, completing and restoring preserve archived plan order', () => {
   let state = fixtureState();
-  for (const id of ['task-1', 'task-2', 'task-7', 'task-1']) state = change(state, { type: 'plan', id }, day);
-  assert.deepEqual(state.plans[day], ['task-1', 'task-2', 'task-7']);
-  state = change(state, { type: 'move', id: 'task-7', direction: -1 }, day);
-  assert.deepEqual(state.plans[day], ['task-1', 'task-7', 'task-2']);
-  state = change(state, { type: 'start', id: 'task-1' }, day);
-  state = change(state, { type: 'start', id: 'task-7' }, day);
+  const archive = ['task-1', 'task-2'];
+  state.plans[day] = [...archive];
+  for (const id of ['task-1', 'task-7']) state = applyAction(state, { type: 'task.status', id, status: 'active' });
   assert.deepEqual(state.tasks.filter(t => t.status === 'active').map(t => t.id), ['task-7']);
   state = change(state, { type: 'toggle', id: 'task-7' }, day);
   assert.equal(state.tasks[6].status, 'done');
   assert.ok(state.tasks[6].completedAt);
-  state = change(state, { type: 'move', id: 'task-2', direction: -1 }, day);
-  assert.deepEqual(state.plans[day].filter(id => id !== 'task-7'), ['task-2', 'task-1']);
+  assert.deepEqual(state.plans, { [day]: archive });
   state = change(state, { type: 'toggle', id: 'task-7' }, day);
   assert.equal(state.tasks[6].status, 'todo');
-  state = change(state, { type: 'unplan', id: 'task-1' }, day);
   assert.equal(state.tasks.length, 8);
-  assert.equal(state.plans[day].includes('task-1'), false);
-  const tomorrow = change(state, { type: 'plan', id: 'task-1' }, '2026-09-08');
-  assert.deepEqual(tomorrow.plans['2026-09-08'], ['task-1']);
-  assert.deepEqual(tomorrow.plans[day], state.plans[day]);
+  assert.deepEqual(state.plans, { [day]: archive });
 });
 
 test('creation, editing, project assignment and validation reject broken references', () => {
-  let state = change(fixtureState(), { type: 'add', id: 'custom', title: ' 临时任务 ', projectId: null, today: false }, day);
+  let state = change(fixtureState(), { type: 'add', id: 'custom', title: ' 临时任务 ', projectId: null }, day);
   assert.equal(state.tasks.at(-1).title, '临时任务');
   assert.equal(state.tasks.at(-1).projectId, null);
   state = change(state, { type: 'edit', id: 'custom', title: '已明确的任务', projectId: 'project-a', notes: '保留上下文' });
@@ -63,7 +56,8 @@ test('HTTP: durable writes, restart, conflict detection, unauthorized and invali
     let url = await boot();
     const initial = await (await fetch(`${url}/api/state`)).json();
     assert.deepEqual(initial.state, initialState());
-    const next = change(fixtureState(), { type: 'plan', id: 'task-1' }, day);
+    const next = fixtureState();
+    next.plans[day] = ['task-1'];
     const headers = { Origin: url, 'X-Workbench-Token': initial.token, 'If-Match': String(initial.version) };
     let response = await fetch(`${url}/api/state`, { method: 'PUT', headers, body: JSON.stringify(next) });
     assert.equal(response.status, 200);

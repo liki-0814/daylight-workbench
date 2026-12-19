@@ -1,8 +1,6 @@
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
-import {unlink} from 'node:fs/promises';
-import {readJson, writeJson, serial} from '../shared/store.js';
+import {FileAccountStore} from '../shared/credential-files.js';
 
-// Desktop OAuth client shipped in QwenWorkCN. This is not the Qoder CLI COSY transport.
 export const CLIENT_ID = 'e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb';
 const PKCE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
 const ACCOUNT_CONTEXT = '/api/v1/adapter/user/account-context';
@@ -10,7 +8,6 @@ const ACCOUNT_CONTEXT = '/api/v1/adapter/user/account-context';
 export const authError = (message, status = 401) => Object.assign(new Error(message), {status, code: 'authentication_error'});
 export const allowedAuthHost = host => host === 'gateway.qwenwork.cn' || host === 'qwenwork.cn' || host.endsWith('.qwenwork.cn');
 
-// Optional client factors stay absent unless the runtime actually has them.
 export function loginSecurityState({userAgent} = {}) {
   return Buffer.from(JSON.stringify({v: 1, ...(userAgent ? {user_agent: userAgent} : {})})).toString('base64url');
 }
@@ -79,7 +76,6 @@ export function refreshBody(credential) {
   return {refresh_token: credential.refresh, target: 'c'};
 }
 
-// Device-token expires_in is seconds. expires_at is an absolute timestamp string.
 export function expiresAt(data, now = Date.now) {
   if (typeof data.expires_at === 'string' && Number.isFinite(Date.parse(data.expires_at))) return Date.parse(data.expires_at);
   if (typeof data.expires_in === 'number' && data.expires_in > 0) return now() + data.expires_in * 1000;
@@ -143,25 +139,19 @@ export async function officeRequest(fetchImpl, config, path, {method = 'GET', to
   return response;
 }
 
-export class AccountStore {
-  constructor(file) { this.file = file; this.run = serial(); }
-  async load() {
-    const account = await readJson(this.file, null);
-    if (account && (!account.credential?.access || !account.credential?.refresh || !account.credential?.uid || !account.environment)) throw new Error('千问办公账号文件无效，请重新登录');
-    this.current = account;
-    return account;
+export class AccountStore extends FileAccountStore {
+  constructor(file) { super(file, 'qwenwork'); }
+  validAccount({id, environment, credential, serviceID, profile}, production) {
+    const {uid, access, refresh} = credential || {};
+    if (!production) return !!uid && !!access && !!refresh && !!environment;
+    if (![uid, access, refresh, environment].every(value => typeof value === 'string' && value.trim())) return false;
+    return typeof id === 'string' && !!id.trim() && serviceID === undefined && profile === undefined &&
+      httpsOrigin(environment, host => host.endsWith('.qwenwork.cn'), '办公网关') === environment;
   }
   async require() {
     const value = await this.load();
     if (!value) throw authError('请先登录千问办公');
     return value;
-  }
-  async save(account) { await writeJson(this.file, account); this.current = account; }
-  logout() {
-    return this.run(async () => {
-      await unlink(this.file).catch(error => { if (error.code !== 'ENOENT') throw error; });
-      this.current = null;
-    });
   }
 }
 

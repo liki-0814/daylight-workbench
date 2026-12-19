@@ -1,4 +1,3 @@
-"""Run the same observable HTTP contract against Node and the actual native binary."""
 import hashlib
 import json
 import os
@@ -17,7 +16,6 @@ legacy_raw = json.dumps(legacy, ensure_ascii=False, separators=(',', ':'))
 
 def normalized(value):
     if isinstance(value, dict):
-        # Runtime-specific auth messages and clock values are intentionally excluded.
         return {k: normalized(v) for k, v in value.items() if k not in ('error', 'token', 'localDate', 'completedAt')}
     if isinstance(value, list):
         return [normalized(v) for v in value]
@@ -31,7 +29,6 @@ def run(command):
         (directory / 'state.json').write_text(json.dumps(seed))
         (directory / 'agent-token').write_text('a' * 64)
         (directory / 'agent-token').chmod(0o600)
-        # Task contracts must work without Node sidecars; their lifecycle has its own suite.
         (directory / 'qoder').mkdir()
         (directory / 'qoder/runtime.json').write_text(json.dumps({'nodePath':'/missing/contract-node'}))
         with socket.socket() as sock:
@@ -55,7 +52,10 @@ def run(command):
                 return response.code, json.loads(content) if 'application/json' in response.headers.get('Content-Type', '') else len(content) > 0
         def boot():
             nonlocal process
-            process = subprocess.Popen(command, cwd=root, env={**os.environ, 'PORT': str(port), 'WORKBENCH_DATA_DIR': tmp}, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            process = subprocess.Popen(command, cwd=root, env={
+                **os.environ, 'PORT': str(port), 'HOME': tmp, 'WORKBENCH_DATA_DIR': tmp,
+                'WORKBENCH_AGENTS_ROOT': str(directory / 'agents'), 'WORKBENCH_EXTENSION_CLIENT_ROOTS': '{}',
+            }, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             for _ in range(200):
                 if process.poll() is not None: raise AssertionError(process.stderr.read().decode())
                 try:
@@ -80,6 +80,9 @@ def run(command):
             record = json.loads((directory / 'state.json').read_text())
             assert record['version'] == 5 and len(record['state']['projects']) == len(record['state']['tasks']) == 1
             assert record['state']['tasks'][0]['status'] == 'done'
+            assert record['state']['plans'] == {}
+            assert [r['requestId'] for r in record['receipts']] == [
+                'legacy-receipt-000', 'project-contract', 'task-contract', 'done-contract', 'delete-contract', 'undo-contract']
             results.append(normalized(record))
             return results
         finally: stop()

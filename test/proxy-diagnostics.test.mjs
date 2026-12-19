@@ -127,7 +127,6 @@ test('source snapshots separate configured catalogs from verification and invali
 });
 
 test('authenticated public diagnostics preserve wire responses and capture both execution paths', async t => {
-  // Cleanup is registered after the workbench teardown so the proxy stops writing first.
   const dir = await directory(t, { cleanup: false }); let discoveries = 0;
   const vault = new Map();
   const custom = new CustomSources({ dataDir: dir, secrets: { get: async id => vault.get(id), set: async (id, value) => vault.set(id, value), delete: async id => vault.delete(id) }, fetchImpl: async (_url, options) => {
@@ -182,7 +181,6 @@ test('authenticated public diagnostics preserve wire responses and capture both 
   assert.equal(customRows[0].httpStatus, 200); assert.equal(customRows[0].outcome, 'failed'); assert.equal(customRows[0].error.category, 'interrupted');
   const truncated = data.records.find(r => r.model === 'q');
   assert.equal(truncated.outcome, 'truncated'); assert.equal(truncated.usage.cacheWriteTokens, undefined);
-  // Records become visible in memory before the serialized disk writes finish.
   let persisted = '';
   for (let i = 0; i < 100 && !persisted.includes('"cancelled"'); i++) {
     persisted = await readFile(path.join(dir, 'qoder/usage.json'), 'utf8').catch(() => '');

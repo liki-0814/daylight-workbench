@@ -12,7 +12,6 @@ export function createMediaJobs(dataDir, { now = () => Date.now() } = {}) {
   const update = fn => queue(async () => {
     const stored = await readJson(file, []);
     const rows = Array.isArray(stored) ? stored : [];
-    // Polling reads through here too: compare with what was read so an unchanged list never rewrites the file.
     const before = JSON.stringify(stored);
     const clock = now();
     for (const row of rows) {

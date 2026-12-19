@@ -1,23 +1,25 @@
 # 反向代理
 
-Qoder CN 是独立来源，与国际版 Qoder 分别登录、保存模型设置和路由；国内版使用中国站账号。浏览器授权由用户完成，凭据由 Daylight 的钥匙串条目保存；首次登录可在代理运行时进行，更换或退出已有账号前需停止代理。国内版模型来自该账号的在线目录，当前未提供额度、图片或视频能力。来源使用 Qoder 客户端的专属上游协议，上游变更可能影响兼容性。
+Qoder CN 是独立来源，与国际版 Qoder 分别登录、保存模型设置和路由；国内版使用中国站账号。浏览器授权由用户完成，凭据保存在 Daylight 私有目录；首次登录可在代理运行时进行，更换或退出已有账号前需停止代理。国内版模型来自该账号的在线目录，额度按国内账号独立查询，暂不支持图片和视频。来源使用 Qoder 客户端的专属上游协议，上游变更可能影响兼容性。
 
 | Qoder CN 功能 | 服务入口 | Web API | Agent API | 外部 Skill 客户端 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | 登录、取消、刷新、退出 | `QoderCNProvider.auth` | `/api/proxy/sources/qoder-cn/auth/:operation` | `/api/v1/proxy/{prepare,apply,loginState}` | `proxy-prepare`、`proxy-apply`、`proxy-login-state` | 网页授权须人工完成；写操作经草稿审阅 |
+| 旧登录授权迁移 | `CNAuth.repair` | `POST /api/proxy/sources/qoder-cn/auth/repair` | 无 | 无 | 用户主动授权，见 `test/local-sessions.test.mjs` |
 | 模型目录和设置 | `listModels` / `setModel` | `/api/proxy/sources/qoder-cn/models`、`models/setting` | `/api/v1/proxy/{state,discover,prepare,apply}` | `proxy-state`、`proxy-discover`、`proxy-prepare`、`proxy-apply` | 目录依赖上游；设置隔离保存 |
 | 文本推理 | `execute` | 共享网关 `/v1` | 不属于管理 Agent API | 无专用命令 | 支持共享协议转换；真实能力以请求结果为准 |
-| 额度、媒体 | 未实现 | 未提供 | 未提供 | 未提供 | 不声明支持 |
+| 账户额度 | `QoderCNProvider.quota()` | `GET /api/proxy/sources/qoder-cn/quota` | `POST /api/v1/proxy/read` 的 `qoder-cn.quota` | `proxy-quota --source qoder-cn` | 见 `test/qoder-cn.test.mjs` |
+| 媒体 | 未实现 | 未提供 | 未提供 | 未提供 | 不声明支持 |
 
 来源隔离和模拟推理覆盖在 `test/qoder-cn.test.mjs`；其结果不能代替真实账号、工具调用或原生程序验收。
 
-侧栏“反向代理”包含 Qoder、Qoder CN、千问办公、WorkBuddy、AGY、Grok、Codex、Kimi、Copilot、自定义来源及模型路由标签，分别管理账号、模型与额度，共用一个服务开关、接入地址和 API Key；模型、额度、运行设置默认折叠。默认手动开启，可在停止状态下设置“随 Daylight 启动”。关闭窗口后继续运行，退出 App 时停止代理；有请求进行时，停止前需要确认中断。后端和前端的具体文件职责见 [中转架构](proxy-architecture.md)。
+侧栏“反向代理”包含 Qoder、Qoder CN、千问办公、WorkBuddy、AGY、Grok、Codex、Kimi、Copilot、自定义来源及模型路由标签，分别管理账号、模型与额度，共用一个服务开关、接入地址和 API Key；“账户额度”集中显示已登录或已配置来源返回的额度。默认手动开启，可在停止状态下设置“随 Daylight 启动”。关闭窗口后继续运行，退出 App 时停止代理；有请求进行时，停止前需要确认中断。后端和前端的具体文件职责见 [中转架构](proxy-architecture.md)。
 
 在标签栏右侧的“显示来源”中取消勾选并保存，该来源即停止接受新的代理请求，账号保持登录。隐藏“自定义”会同时停用所有自定义上游。其他可见来源仍提供的同名模型继续可用。重新勾选后沿用已保存的模型开关和路由顺序。设置保存在 `qoder/view.json`，升级和重启都会沿用原有选择，新增来源默认显示。
 
-Qoder、Qoder CN、AGY、Grok、Codex、Kimi、Copilot 和 WorkBuddy 都可直接在 Daylight 登录，无需安装对应 CLI。来源页复用同一账号栏：未登录时提供网页登录，登录后显示账号、刷新登录和退出账号；“刷新登录”续期当前凭据并重新检测目录。Qoder 和 Qoder CN 更换或退出已有账号前仍需停止代理。取消待完成的授权不删除已有账号，退出只清除 Daylight 保存的该来源凭据，不修改 CLI 登录文件。AGY、Kimi、Grok、Codex 和 Copilot 凭据保存在 macOS Keychain。
+Qoder、Qoder CN、AGY、Grok、Codex、Kimi、Copilot 和 WorkBuddy 都可直接在 Daylight 登录，无需安装对应 CLI。来源页复用同一账号栏：未登录时提供网页登录，登录后显示账号、刷新登录和退出账号；“刷新登录”续期当前凭据并重新检测目录。Qoder 和 Qoder CN 更换或退出已有账号前仍需停止代理。取消待完成的授权不删除已有账号，退出只清除 Daylight 保存的该来源凭据，不修改 CLI 登录文件。正式版默认把上述来源及千问办公的 Daylight 登录凭据保存在 `~/.daylight/credentials/`。文件为明文，同一用户运行的程序可以读取。[旧凭据迁移与备份](credential-recovery.md)说明了需要用户授权的情形。
 
-独立认证仅用于反向代理。AI 对话的 Codex / Qoder 执行后端继续使用各自 CLI；AI 管理工具可以为所有上述来源生成登录、取消、刷新及退出草稿，由用户审阅应用。
+反向代理与快捷问答使用独立的认证。外部 Agent 仍可通过授权接口管理内置来源。
 
 ## macOS 安装包的网络与证书
 
@@ -33,7 +35,7 @@ Qoder 在输出前收到排队业务码 `10605` 或临时错误 `10500` 时，�
 
 - 默认监听 `127.0.0.1:4319`，端口可配置。OpenAI Base URL 为 `http://127.0.0.1:4319/v1`，Anthropic Base URL 为 `http://127.0.0.1:4319`。
 - 提供 `/v1/models`、`/v1/chat/completions`、`/v1/responses`、`/v1/messages`，以及图像和视频的 `/v1/images/generations`、`/v1/images/edits`、`/v1/videos/generations`、`/v1/videos/{id}`。文本支持流式响应。客户端必须发送页面中的 API Key（Bearer 或 `x-api-key`）。图像和视频模型不出现在 `/v1/models`。 来源页的“图像与视频”支持逐个启用或停用，设置自动保存；停用后拒绝新的生成请求，已提交的视频任务仍可查询。公共“接入配置”默认折叠，展开后可复制地址、密钥与请求示例。
-- Qoder 使用 PKCE 浏览器授权，登录成功后自动保存并刷新令牌。AGY 通过 Google 官方 OAuth 网页独立登录，使用本机 `localhost:51121/oauth-callback` 回调、state 和 PKCE；回调服务只监听 `127.0.0.1`，取消、过期和关闭会释放端口。令牌存入 Daylight 自有的 `agy-oauth` Keychain 项，续期复用公共账号机制，不启动 CLI。
+- Qoder 使用 PKCE 浏览器授权，登录成功后自动保存并刷新令牌。AGY 通过 Google 官方 OAuth 网页独立登录，使用本机 `localhost:51121/oauth-callback` 回调、state 和 PKCE；回调服务只监听 `127.0.0.1`，取消、过期和关闭会释放端口。令牌存入 Daylight 私有凭据文件，续期复用公共账号机制，不启动 CLI。
 - AGY 登录及续期优先使用本机 OAuth 客户端配置，默认路径为 `~/.config/daylight/agy-oauth-clients.json`，可用 `DAYLIGHT_AGY_OAUTH_CLIENTS_FILE` 指定其他路径。默认文件不存在时，自动从 PATH、`~/.local/bin/agy`、Homebrew 路径或系统／用户 Applications 下的官方 Antigravity 安装中只读识别 consumer 客户端参数；仅接受已知公开客户端指纹对应的一对参数，不执行 CLI、不读取账号令牌、不写入原客户端配置。指纹不匹配时不会猜测其他 Google 客户端。手动文件按 `consumer` / `gcp` 保存 `client_id` 和 `client_secret`，建议权限为 `0600`；网页登录使用 `consumer`。显式指定但无效的配置仍报错，避免静默切换客户端。源码和安装包不包含这些参数；既无可识别安装也无配置时给出明确提示，原登录保留。
 - 兼容升级时，没有 Daylight 独立凭据才尝试一次导入旧 CLI 登录文件或旧版 Keychain。可读取且有效的账号复制到 Daylight；原记录不修改、不删除。旧凭据不可读取不阻止新网页登录。退出会阻止以后重新导入，避免已退出的账号自动恢复。此后续期仅更新 Daylight 凭据，CLI 切换账号不会自动替换 Daylight 登录。
 - Google 授权成功后还要通过 AGY 项目和模型目录检查。未开通、账号权限/资格失败与登录失效分别提示，不把目录成功当作真实推理成功。推理直接请求上游，不启动 Agent 对话；页面连接检查不发推理请求。
@@ -44,15 +46,26 @@ Qoder 在输出前收到排队业务码 `10605` 或临时错误 `10500` 时，�
 - Claude 支持 `thinking: {type: "adaptive"}`、`{type: "enabled", budget_tokens: 1024}`（预算至少 1024 且小于 `max_tokens`）和 `{type: "disabled"}`；OpenAI 协议可使用 `reasoning_effort: "none"` / `reasoning.effort: "none"` 关闭。手动预算不与 effort 混用。Messages 流式/非流式保留思考块签名，可用于下一轮。工具签名仍在当前进程内保存，重启后应开启新工具会话。
 - AGY 不把 `max/xhigh` 降级为 `high`；上游不接受的档位明确报错。显式 `cache_control`、缓存 TTL、上下文长度覆盖、结构化输出、服务端会话续接等未适配参数返回错误；不承诺完整 Anthropic/OpenAI API 等价。
 - 三种协议共用 token/cache usage 转换与请求记录。AGY 仅映射上游实际返回的缓存读取量，缺失计数不记为零；自动缓存由上游决定，显式缓存写入/TTL 未适配。不估算金额或 Credits，也不把账户共享配额当作单次请求费用。
-- 模型目录保留通用模型和企业模型，跳过团队自定义目录及名称标注“专属”的模型。Credits 用量图直接读取 Qoder 的个人额度和团队资源包，显示已用、剩余及总额度，包含其他客户端的使用；不以 Tokens 估算，也不将额度快照当作每日消费历史。
+- 模型目录保留通用模型和企业模型，跳过团队自定义目录及名称标注“专属”的模型。账户额度直接读取 Qoder 的个人额度、加购额度和团队资源包，显示已用、剩余及总额度，包含其他客户端的使用；不以 Tokens 估算，也不将额度快照当作每日消费历史。
 - App 自动检测 PATH、Homebrew、nvm、mise、fnm 和 Volta 中的 Node，也可手动指定绝对路径。使用标准 Node API，无额外 npm 运行依赖，不打包 Node。
-- 共用服务配置和请求用量沿用 Daylight 数据目录的 `qoder/`，AGY 模型设置单独存放在 `agy/`；文件权限为 0600。用量只记录来源、模型、结果、耗时、重试和 token 数，保留最近 1,000 次请求，不记录 prompt 或工具参数。AGY 令牌保存于 Keychain；`agy/auth.json` 只记录退出后禁止重新导入旧登录的标记。
+- 共用服务配置和请求用量沿用 Daylight 数据目录的 `qoder/`，AGY 模型设置单独存放在 `agy/`；文件权限为 0600。用量只记录来源、模型、结果、耗时、重试和 token 数，保留最近 1,000 次请求，不记录 prompt 或工具参数。AGY 令牌保存于私有目录；`agy/auth.json` 只记录退出后禁止重新导入旧登录的标记。
 - 原生任务服务保持独立；代理与 AI 分别使用按需启动的 Node 子进程。Node 不可用或代理配置损坏时，任务管理继续工作。退出父进程后子进程自动停止。
 
 
+## 账户额度
+
+进入“反向代理 → 账户额度”会向支持查询的服务商读取余额，页面可见时每分钟刷新一次。只展示已知的数值和单位。零总额不计算比例。读取失败时保留同一账户的上次成功结果并标记时间。更换账号后清除旧结果。额度包含同一账户在其他客户端的用量，和本机“使用统计”的估算费用分开显示。
+
+DeepSeek 自定义来源仅支持官方 HTTPS 根地址及 `/v1` 和 Bearer 认证。每个已启用的 Key 单独查询[账户余额](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/)，不同密钥可能属于同一账户，因此不相加。请求不带自定义请求头，不跟随重定向。其他自定义地址不探测余额。
+
+| 来源 | 服务和 Web API | Agent API 和 Skill | 回归 |
+| --- | --- | --- | --- |
+| Qoder 国际版 | `QoderProvider.quota()`、`GET /api/proxy/sources/qoder/quota` | `POST /api/v1/proxy/read` 使用原 `qoder.credits`，`proxy-quota --source qoder` | `test/credits.test.mjs` |
+| DeepSeek | `CustomProvider.quota()`、`GET /api/proxy/sources/custom:<id>/quota` | `POST /api/v1/proxy/read` 使用 `custom:<id>.quota`，`proxy-quota --source custom:<id>` | `test/custom-credentials.test.mjs` |
+
 ## WorkBuddy 国内版
 
-WorkBuddy 使用独立网页授权、模型目录和 Chat 上游，依赖非官方接口；服务变更可能使来源不可用。账号凭据使用 Daylight 的钥匙串受管理条目，不读取或刷新 WorkBuddy 桌面应用的凭据。登录、刷新、退出与模型目录状态分别显示；无已核实额度接口。上游只提供流式响应，非流式请求由网关聚合；其他协议使用既有转换，不支持无损转换的参数会报错。
+WorkBuddy 使用独立网页授权、模型目录和 Chat 上游，依赖非官方接口；服务变更可能使来源不可用。账号凭据使用 Daylight 的私有目录，不读取或刷新 WorkBuddy 桌面应用的凭据。登录、刷新、退出与模型目录状态分别显示。个人积分由国内版账户摘要返回，赠送积分不重复累计。上游未列出额度时显示未返回数据。上游只提供流式响应，非流式请求由网关聚合；其他协议使用既有转换，不支持无损转换的参数会报错。
 
 2026-11-13 在隔离原生开发 App 与独立账号上，使用 `hy4free` 验证了网页授权、钥匙串保存及进程重启后静默读回、刷新、目录读取；通过真实本地网关完成了 Responses 和 Messages 的多个工具调用及结果续接。其他模型、正式签名 App 的真实账号授权和所有参数组合尚未逐项验证。非官方接口不可用时检查登录和网络后重新尝试。
 
@@ -61,7 +74,7 @@ WorkBuddy 使用独立网页授权、模型目录和 Chat 上游，依赖非官�
 | 账号授权、刷新、退出 | `WorkBuddyAuth`；`/api/proxy/sources/workbuddy/auth/{login,poll,cancel,refresh,logout}` | `/api/v1/proxy/{prepare,apply,loginState}`；`proxy-prepare`、`proxy-apply`、`proxy-login-state` | 隔离测试；原生开发 App 的独立账号实测登录、重启静默读回和刷新 |
 | 模型目录与设置 | `WorkBuddyProvider.listModels/setModel`；来源 `models`、`models/setting` | `/api/v1/proxy/{state,discover,prepare,apply}`；对应 `proxy-*` 命令 | 隔离测试及真实目录检查 |
 | 模型调用 | `WorkBuddyProvider.execute`；网关 `/v1/chat/completions`、`/v1/responses`、`/v1/messages` | 下游通过网关调用；Agent 管理测试使用 `proxy-discover` | 模拟网关 Chat/Responses；真实 Chat、Responses、Messages 工具调用及续接 |
-| 额度 | 未实现 | 未实现 | 未支持 |
+| 个人积分 | `WorkBuddyProvider.quota()`、`GET /api/proxy/sources/workbuddy/quota` | `POST /api/v1/proxy/read` 的 `workbuddy.quota`、`proxy-quota --source workbuddy` | 非官方接口，见 `test/workbuddy.test.mjs` |
 
 
 ## 千问办公
@@ -70,7 +83,7 @@ WorkBuddy 使用独立网页授权、模型目录和 Chat 上游，依赖非官�
 
 | 服务入口 | Web API | Agent API 和工具 | Skill 命令 | 回归 |
 | --- | --- | --- | --- | --- |
-| `QwenWorkProvider.quota()` | `GET /api/proxy/sources/qwenwork/quota` | `POST /api/v1/proxy/read` 或 `daylight_get_configuration`，资源 `qwenwork.quota` | `proxy-quota --source qwenwork` | `test/qwenwork.test.mjs` |
+| `QwenWorkProvider.quota()` | `GET /api/proxy/sources/qwenwork/quota` | `POST /api/v1/proxy/read`，资源 `qwenwork.quota` | `proxy-quota --source qwenwork` | `test/qwenwork.test.mjs` |
 
 千问办公的 MaaS 系统 Chat 模式支持 `low / medium / high / xhigh / max`。目录中的 `is_reasoning: false` 不代表推理接口拒绝强度参数：2026-10-22 真实请求验证了六个系统模式接受这些档位、拒绝非法档位，并返回推理用量。适配仅对目录没有明确档位列表、直接使用 `mode-` 标识的系统 Chat 模式补全这些能力；BYOK、自定义上游和其他原生协议不套用此规则，后续明确提供的档位列表优先。
 
@@ -97,7 +110,7 @@ Grok 输出预算为可选项：请求未传且没有历史默认预算时，不
 
 ## Codex
 
-Codex 标签通过 [Sign in with ChatGPT 的开源客户端流程](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)独立授权。点击“Continue with ChatGPT”后打开登录链接，使用本机随机端口回调、PKCE、state、nonce 和签名校验；保留稳定 host ID 与授权返回的 client ID。访问、刷新和 ID 令牌保存在 Daylight 的 Keychain 项，不读取 `CODEX_HOME`，不启动 app-server。模型与推理直接调用 `https://api.openai.com/v1/models` 和 `/responses`，模型目录按账号缓存五分钟，401 最多续期重试一次。需要用户授权 `chatgpt.tokens.use.direct`，实际可用性受套餐及上游准入限制。
+Codex 标签通过 [Sign in with ChatGPT 的开源客户端流程](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)独立授权。点击“Continue with ChatGPT”后打开登录链接，使用本机随机端口回调、PKCE、state、nonce 和签名校验；保留稳定 host ID 与授权返回的 client ID。访问、刷新和 ID 令牌保存在 Daylight 的私有目录，不读取 `CODEX_HOME`，不启动 app-server。模型与推理直接调用 `https://api.openai.com/v1/models` 和 `/responses`，模型目录按账号缓存五分钟，401 最多续期重试一次。需要用户授权 `chatgpt.tokens.use.direct`，实际可用性受套餐及上游准入限制。
 
 此独立授权接口没有文档化的额度查询端点，额度区明确显示暂未提供；不会将未知额度显示成零。用量与授权可在 [ChatGPT 设置](https://chatgpt.com/settings/usage)核对。
 
@@ -110,11 +123,25 @@ Codex 标签通过 [Sign in with ChatGPT 的开源客户端流程](https://devel
 
 自定义标签支持多个上游，填写 Base URL、Key、上游协议与模型映射，保存后共用现有出口和 Key。默认在 URL 后追加 chat/completions、responses 或 messages；高级设置可指定相对端点、自定义请求头及模型容量/默认参数元数据。模型可发现或手填；同名模型汇集来源，通过模型路由管理，也可设置别名分别调用。每个上游支持多个 Key，分别发现模型权限；成功重新获取后覆盖目录。测试按钮会调用第一个启用模型并产生正常上游用量。
 
-自定义 Key 和额外请求头存入 macOS Keychain，由随 App 打包的凭据助手读写，不写入来源 JSON、不通过命令行参数传递。页面留空保留原密钥。相同协议保留调用方字段与原生响应；已确认支持的 Messages 通道在调用方未指定策略时补齐缓存控制，规则见下文。跨协议支持文本、图片和 function 工具的基本映射，拒绝不透明 reasoning、原生缓存控制、内置工具等无法无损转换的请求。Token 用量仅记录上游实际提供的字段，未知费用与缓存写入不伪造为零。
+自定义 API Key 和额外请求头在正式版默认以明文保存在 `~/.daylight/credentials/custom-proxy.json`，目录权限为 `0700`，凭据文件为 `0600`。同一系统用户运行的程序也能读取。请保护数据目录及其备份，分享配置时不要复制凭据文件。来源配置 `sources.json` 仅保存引用及配置。恢复数据时请同时恢复匹配的凭据文件。
+
+启动时会尝试静默迁移旧钥匙串条目。如果旧版 Key 无法读取，打开「反向代理 → 自定义」，编辑原上游。点击该 Key 旁的「授权迁移」，按 macOS 提示完成授权。每次只迁移选中的 Key，成功后可点「显示」查看。取消、超时或拒绝授权会保留旧引用。
+
+也可以直接补填受影响的 Key 后点「重新保存 Key」。其余 Key 留空即可保留，模型和路由无需重建。额外请求头在「高级设置」中补填后点「保存配置」。保存凭据和验证上游连接是两个独立操作。
+
+| 操作 | 服务入口 | Web | Agent | 客户端与 Skill | 回归与支持范围 |
+| --- | --- | --- | --- | --- | --- |
+| 保存上游 | `CustomSources.save` | `POST /api/proxy/custom/save` | `/api/v1/proxy/prepare` 与 `apply` 的 `source.save` | `proxy-prepare`、`proxy-apply` 仅提交配置动作，不提供独立的密钥输入参数 | `test/proxy-tools.test.mjs`，额外请求头在页面填写 |
+| 单独补填已有 Key | `resaveCredentials` | `POST /api/proxy/custom/credentials` | 无专用入口 | 无专用命令 | `test/credential-resave.test.mjs`，页面操作 |
+| 旧凭据迁移 | `migrateCredentials` | 无 | 无 | 自动执行 | `test/custom-credentials.test.mjs`，启动时静默尝试 |
+| 单个旧 Key 授权迁移 | `migrateKey` | `POST /api/proxy/custom/sources/migrate-key` | 无 | 仅用户在页面操作 | `test/custom-credentials.test.mjs`，单独授权后迁入私有目录 |
+| 旧凭据清理状态 | `hasCleanupPending` | `GET /api/proxy/status` 的 `credentialCleanupPending` | 无 | 无专用命令 | `scripts/verify-proxy-settings-browser.mjs`，在反向代理与设置中提示 |
+
+相同协议保留调用方字段与原生响应；已确认支持的 Messages 通道在调用方未指定策略时补齐缓存控制，规则见下文。跨协议支持文本、图片和 function 工具的基本映射，拒绝不透明 reasoning、原生缓存控制、内置工具等无法无损转换的请求。Token 用量仅记录上游实际提供的字段，未知费用与缓存写入不伪造为零。
 
 ## Kimi Code
 
-Kimi 标签直接使用官方设备 OAuth 端点。点击网页登录，在 Kimi 官方网页输入授权码；Daylight 按返回间隔轮询并处理等待、减速、拒绝、过期和取消，自动续期独立保存的凭据。无需本机 Kimi Code，不启动本地授权服务、不读取或修改 `~/.kimi-code`。推理和模型、额度仍直接访问 Coding API。设备 ID 保存在 Daylight 数据目录，令牌保存在 Keychain。
+Kimi 标签直接使用官方设备 OAuth 端点。点击网页登录，在 Kimi 官方网页输入授权码；Daylight 按返回间隔轮询并处理等待、减速、拒绝、过期和取消，自动续期独立保存的凭据。无需本机 Kimi Code，不启动本地授权服务、不读取或修改 `~/.kimi-code`。推理和模型、额度仍直接访问 Coding API。设备 ID 保存在 Daylight 数据目录，令牌保存在私有目录。
 
 模型列表读取真实上游目录，页面优先显示展示名称，并保留接口 ID。2026-10-01 的实测中，`kimi-for-coding` 对应 K2.8 Preview，另有 K2.7 Code Highspeed、K3、K3-256k；名称和可用性由上游更新。所有模型进入统一模型路由，原有自定义配置保留。
 
@@ -126,9 +153,9 @@ Kimi 与 Qoder、Codex、Grok、AGY、Copilot 使用同一 `public/proxy/source-
 
 ## GitHub Copilot
 
-Copilot 使用 GitHub 账号独立网页登录，无需安装、运行或读取本机 Copilot CLI。点击“网页登录”，打开 GitHub 官方链接并输入页面显示的用户码；Daylight 按 GitHub 返回的间隔轮询，处理等待、减速、拒绝、过期和取消。授权完成后自动读取模型目录，账号栏显示 GitHub 用户名。GitHub OAuth 凭据仅存入现有 macOS Keychain，短期 Copilot token 在内存缓存，过期前换取新 token；401 最多刷新重试一次，账号变化时不重放请求。退出账号删除 Daylight 保存的凭据。
+Copilot 使用 GitHub 账号独立网页登录，无需安装、运行或读取本机 Copilot CLI。点击“网页登录”，打开 GitHub 官方链接并输入页面显示的用户码；Daylight 按 GitHub 返回的间隔轮询，处理等待、减速、拒绝、过期和取消。授权完成后自动读取模型目录，账号栏显示 GitHub 用户名。GitHub OAuth 凭据存入 Daylight 私有目录，短期 Copilot token 在内存缓存，过期前换取新 token；401 最多刷新重试一次，账号变化时不重放请求。退出账号删除 Daylight 保存的凭据。
 
-模型、容量、视觉和工具能力读取上游目录，不按模型名称猜测；按模型声明选择 Chat Completions、Responses 或 Anthropic Messages 上游端点。客户端仍共用三个现有协议入口、模型路由、流式与工具转换、请求诊断及公共模型/额度组件。额度读取 Copilot 上游请求配额，缺失值保持未知，不以 token 数估算 Premium 请求或费用。Pi 接入复用现有全量同步、备份、恢复与默认值保护。建议使用 Responses 或 Chat Completions；选择 Pi Messages 时，仅原生声明 Messages 的模型可接入，以保留手动 thinking 预算、签名和缓存字段。Pi Messages 的 Base URL 使用服务根地址，避免 SDK 重复追加 `/v1`。AI 管理支持 `sourceId: copilot` 的登录/取消/退出、目录和模型设置；`daylight_get_configuration` 使用 `copilot.quota` 查询额度，写操作仍通过审阅草稿。
+模型、容量、视觉和工具能力读取上游目录，不按模型名称猜测；按模型声明选择 Chat Completions、Responses 或 Anthropic Messages 上游端点。客户端仍共用三个现有协议入口、模型路由、流式与工具转换、请求诊断及公共模型/额度组件。额度读取 Copilot 上游请求配额，缺失值保持未知，不以 token 数估算 Premium 请求或费用。Pi 接入复用现有全量同步、备份、恢复与默认值保护。建议使用 Responses 或 Chat Completions；选择 Pi Messages 时，仅原生声明 Messages 的模型可接入，以保留手动 thinking 预算、签名和缓存字段。Pi Messages 的 Base URL 使用服务根地址，避免 SDK 重复追加 `/v1`。外部 Agent 支持 `sourceId: copilot` 的登录/取消/退出、目录和模型设置；`POST /api/v1/proxy/read` 使用 `copilot.quota` 查询额度，写操作需预览并确认。
 
 协议调研参考 [copilot-api](https://github.com/ericc-ch/copilot-api/tree/0ea08febdd7e3e055b03dd298bf57e669500b5c1/src)（MIT）及 [GitHub device flow 文档](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)。Copilot token、目录及推理路径属于上游非公开兼容接口，实际账号的订阅和组织策略仍决定可用性。当前实现支持 github.com 账号；自建 GitHub Enterprise Server 登录域未接入。
 
@@ -166,7 +193,7 @@ Copilot Messages 和直接连接 `https://api.anthropic.com` 的自定义 Messag
 
 ## 模型路由与统一控件
 
-自定义编辑和模型路由调整共用浅绿色右侧抽屉；打开 220ms、关闭 160ms，系统减少动态效果时禁用动画。标题和操作区固定，内容独立滚动；未保存关闭会提示，保存失败保留内容。
+自定义编辑和模型路由调整共用侧边抽屉。标题和操作区固定，内容独立滚动；未保存关闭会提示，保存失败保留内容。
 
 模型路由的“全部模型”和“多个来源”仅显示已启用模型。启用状态与连接可用性分别记录；连接失败的已启用模型保留在列表中，显示失败标记与“重试”，重试仅检测该模型的失败来源，保留可用备用来源。
 

@@ -33,7 +33,7 @@ export function createExtensionsController({ client, storage = globalThis.localS
     finally { applying = false; emit(); }
   }
   return { subscribe(listener) { listeners.add(listener); emit(); return () => listeners.delete(listener); }, refresh, submit, retry, getSnapshot: () => snapshot,
-    getSubmission: () => submission, clearSubmission() { if (submission && ['submitted', 'unknown'].includes(submission.status)) throw new Error('请先核对结果未知的原请求'); submission = null; persist(); emit(); },
+    clearSubmission() { if (submission && ['submitted', 'unknown'].includes(submission.status)) throw new Error('请先核对结果未知的原请求'); submission = null; persist(); emit(); },
     drafts, setVisible(value) { visible = value; clearInterval(timer); if (!value) request?.abort(); else { void refresh(); timer = setInterval(() => { if (visible && !document.hidden) void refresh(true); }, 10000); } },
     dispose() { visible = false; clearInterval(timer); request?.abort(); listeners.clear(); } };
 }

@@ -30,7 +30,6 @@ export class GrokProvider {
   async call(endpoint, body, signal, credential, retried = false, observe = () => {}) {
     const a = credential || await this.auth.credential();
     const id = randomUUID();
-    // Timeout waiting for headers; streamed bodies use an idle deadline instead.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error('Grok 连接超时')), 300000);
     let response;

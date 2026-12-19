@@ -1,5 +1,3 @@
-// Verify the installed Pi adapter and agent event lifecycle with synthetic SSE.
-// No network, real accounts, or user configuration writes.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';

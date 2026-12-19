@@ -34,7 +34,6 @@ export async function atomicJSON(file, value) {
   try { await fs.writeFile(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, flag: 'wx' }); await fs.rename(tmp, file); }
   finally { await fs.rm(tmp, { force: true }); }
 }
-// Snapshots never follow links. They are also the recovery material, with bounded size.
 export async function snapshot(file, budget = { count: 0, bytes: 0 }) {
   if (++budget.count > 2500) throw error('操作包含过多文件，请缩小范围');
   const info = await stat(file);
@@ -67,7 +66,6 @@ export async function replace(file, next) {
   }
   try {
     await materialize(temp, next);
-    // File/link replacement uses rename; directory replacement is journaled, not globally atomic.
     if ((await stat(file))?.isDirectory()) await fs.rm(file, { recursive: true });
     await fs.rename(temp, file);
   } finally { await fs.rm(temp, { recursive: true, force: true }); }

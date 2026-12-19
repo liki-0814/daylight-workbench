@@ -1,15 +1,20 @@
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+import { esc as escape } from './html.js';
 export function linkURL(value) {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null; }
   catch { return null; }
 }
-// Keep ordinary notes as text; only named Markdown links become interactive.
+const namedLink = /\[((?:\\.|[^\]\\])+)\]\((<[^>\n]+>|https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)\)/g;
+const linkLabel = label => label.replace(/\\([\\\[\]])/g, '$1');
+export function notesSummary(text) {
+  return String(text || '').replace(namedLink, (raw, label, target) =>
+    linkURL(target.replace(/^<|>$/g, '')) ? linkLabel(label) : raw
+  ).replace(/\s+/g, ' ').trim();
+}
 export function notesHTML(text) {
-  const pattern = /\[((?:\\.|[^\]\\])+)\]\((<[^>\n]+>|https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)\)/g;
   let html = '', start = 0;
-  for (const match of String(text || '').matchAll(pattern)) {
+  for (const match of String(text || '').matchAll(namedLink)) {
     html += escape(text.slice(start, match.index));
-    const label = match[1].replace(/\\([\\[\]])/g, '$1');
+    const label = linkLabel(match[1]);
     const url = linkURL(match[2].replace(/^<|>$/g, ''));
     html += url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" contenteditable="false">${escape(label)}</a>` : escape(match[0]);
     start = match.index + match[0].length;
@@ -73,5 +78,4 @@ export function mountNotes(root) {
     const a = event.target.closest('a');
     if (a) { event.preventDefault(); const link = document.createElement('a'); link.href = a.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; document.body.append(link); link.click(); link.remove(); }
   });
-  // Preserve untouched existing notes byte for byte; synchronize only after editing.
 }

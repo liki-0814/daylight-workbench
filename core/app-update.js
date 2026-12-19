@@ -23,8 +23,6 @@ export function compareVersions(current, latest) {
   return 0;
 }
 
-// Release links stay on this repository's GitHub Releases. Other hosts are dropped.
-// Parsed without the URL constructor: the native JavaScriptCore has no URL global.
 function releaseLink(value) {
   if (typeof value !== 'string' || value.length > 2000 || /[\u0000-\u0020\\]/.test(value)) return null;
   const match = /^https:\/\/([^/?#@]+)(\/[^?#]*)(?:[?#].*)?$/.exec(value);
@@ -65,7 +63,6 @@ export function packageAssetName(version) {
   return `Daylight-${String(version).replace(/^v/, '')}-arm64.zip`;
 }
 
-// Everything the updater downloads must be an asset of this repository's release for exactly that tag.
 export function assetURL(version, name) {
   const parts = parseVersion(version);
   if (!parts || typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(name)) return null;
@@ -77,7 +74,6 @@ export function isTrustedAssetURL(value, version, name) {
   return expected != null && value === expected;
 }
 
-// Release assets are served from GitHub's own storage hosts after a redirect; nothing else is followed.
 export function isTrustedRedirectHost(host) {
   const name = String(host ?? '').toLowerCase();
   return name === 'github.com' || name === 'objects.githubusercontent.com' || name === 'release-assets.githubusercontent.com' || name === 'github-releases.githubusercontent.com';
@@ -107,7 +103,6 @@ function updateAssetOf(assets, version) {
 
 const manifestFailure = (code, message) => ({ ok: false, code, message });
 
-// The manifest is the signed document. Its fields are validated before any file is downloaded.
 export function parseUpdateManifest(text, expectedVersion) {
   let data;
   try { data = JSON.parse(String(text)); } catch { return manifestFailure('manifest-malformed', '更新清单不是有效的 JSON'); }
@@ -138,8 +133,6 @@ export function osAtLeast(os, minimum) {
   return true;
 }
 
-// Decides whether a verified manifest may replace the running version. `release` is the GitHub
-// asset record of the zip, whose digest (when GitHub supplies one) must agree with the manifest.
 export function decideUpdate({ current, manifest, release, os, allowDowngrade = false }) {
   const order = compareVersions(current, manifest?.version);
   if (order == null) return { ok: false, code: 'version-unrecognized', message: '版本号无法比较' };

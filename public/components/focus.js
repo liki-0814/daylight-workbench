@@ -1,4 +1,3 @@
-// Pointer interactions stay quiet; keyboard navigation keeps a visible focus cue.
 const root = document.documentElement;
 root.dataset.inputMode = 'pointer';
 document.addEventListener('pointerdown', () => { root.dataset.inputMode = 'pointer'; }, true);

@@ -11,7 +11,6 @@ import { closeWorkbench } from '../fixtures/workbench.mjs';
 import {renderQuota} from '../public/proxy/quota-panel.js';
 import {normalizeQuota} from '../proxy/shared/quota.js';
 test('Grok omitted zero usage after a weekly reset remains visible with its reset time',()=>{
- // Actual credits response shape: proto3 omits creditUsagePercent when it is zero.
  const currentPeriod={type:'USAGE_PERIOD_TYPE_WEEKLY',start:'2026-10-28T17:09:00.033593+00:00',end:'2026-11-04T17:09:00.033593+00:00'};
  const snapshot=grokQuota({config:{currentPeriod,onDemandCap:{val:0},onDemandUsed:{val:0},isUnifiedBillingUser:true,prepaidBalance:{val:0}}});
  assert.equal(snapshot.usedPercent,0);assert.equal(snapshot.buckets.length,1);

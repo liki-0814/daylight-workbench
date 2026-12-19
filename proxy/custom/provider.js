@@ -1,3 +1,4 @@
+import {readBalance,supportsBalance} from './quota.js';
 import {catalogModels} from './models.js';
 import {sourceSnapshot,modelCapabilities} from '../shared/contracts.js';
 import {omitKimiTemperature,isOfficialKimiUrl} from '../shared/request-parameters.js';
@@ -8,9 +9,11 @@ import {hasMessageCachePolicy} from '../shared/prompt-cache.js';
 const paths={chat:'chat/completions',responses:'responses',messages:'messages'};
 export class CustomProvider {
   async listModels(force=false){return modelCapabilities(await this.catalogModels(typeof force==='object'?force.refresh===true:force),['enabled', 'effort', 'maxTokens']);}
-  close(){}
+  lifetime = new AbortController();
+  close(){this.lifetime.abort();}
+  quota(){return readBalance(this.owner,this.source,AbortSignal.any([this.lifetime.signal,AbortSignal.timeout(15000)]));}
   async execute({raw,protocol},context){return{kind:'response',...await this.forward(raw,protocol,context)};}
-  snapshot(){return sourceSnapshot({id:'custom:'+this.source.id,name:this.source.name,identityKey:createHash('sha256').update(JSON.stringify(this.source)).digest('hex'),configured:this.source.auth==='none'||this.source.hasKey,connected:true,authentication:{mode:this.source.auth==='none'?'none':'key',operations:[]},capabilities:{quota:false,editableSource:true,pi:this.source.protocol==='messages'?{}:{'anthropic-messages':'此通道不能转换 Pi Messages 的缓存与思考字段，请选择 Responses 或 Chat Completions'}},nativeProtocols:[this.source.protocol]});}
+  snapshot(){return sourceSnapshot({id:'custom:'+this.source.id,name:this.source.name,identityKey:createHash('sha256').update(JSON.stringify(this.source)).digest('hex'),configured:this.source.auth==='none'||this.source.hasKey,connected:true,authentication:{mode:this.source.auth==='none'?'none':'key',operations:[]},capabilities:{quota:supportsBalance(this.source),editableSource:true,pi:this.source.protocol==='messages'?{}:{'anthropic-messages':'此通道不能转换 Pi Messages 的缓存与思考字段，请选择 Responses 或 Chat Completions'}},nativeProtocols:[this.source.protocol]});}
  constructor(owner,source){Object.assign(this,{owner,source});}
  async catalogModels(){return catalogModels(this.source);}
 
@@ -22,7 +25,6 @@ export class CustomProvider {
   const stateful=!!(raw.previous_response_id||raw.conversation);
   const affinityId=conversationId?`${s.id}:${createHash('sha256').update(conversationId).digest('hex')}`:null;
   const sticky=affinityId&&owner.affinities.get(affinityId),validSticky=sticky&&Date.now()-sticky.at<86400000,pinned=validSticky&&candidates.find(k=>k.id===sticky.keyId);
-  // A single-key source keeps its original continuation semantics.
   if(stateful&&s.keys.length>1&&!pinned)throw invalid('多 Key 上游续接需要稳定的对话标识及已绑定的 Key，请发送完整历史');
   if(stateful&&pinned)candidates=[pinned];
   else if(!stateful){const ready=candidates.filter(k=>(owner.cooldowns.get(`${s.id}:${k.id}`)||0)<=Date.now());if(ready.length)candidates=ready;
@@ -39,8 +41,6 @@ export class CustomProvider {
     else if(s.protocol==='responses'&&body.reasoning?.effort===undefined)body.reasoning={...body.reasoning,effort:m.effort};
     else if(s.protocol==='messages'&&body.output_config?.effort===undefined&&raw.thinking===undefined)body.output_config={...body.output_config,effort:m.effort};
    }
-   // The direct Anthropic API documents one-hour TTLs. Unknown compatible
-   // gateways keep their existing default; caller-supplied policies still pass.
    const adaptive=s.protocol==='messages'&&new URL(s.baseUrl).origin==='https://api.anthropic.com';
    observe({stage:'authentication'});let response;
    try{

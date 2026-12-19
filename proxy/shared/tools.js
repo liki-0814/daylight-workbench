@@ -10,7 +10,6 @@ const modelFields=['id','upstreamId','enabled','contextWindow','maxOutputTokens'
 const only=(value,keys)=>Object.fromEntries(Object.entries(value||{}).filter(([k])=>keys.includes(k)));
 const sourceURL = id => '/api/proxy/sources/' + encodeURIComponent(id);
 const customModels = source => source.models.map(m => ({ ...m, settingFields: source.settingFields || [] }));
-// Reauthorization URLs may contain an ID-token hint. Never expose it to AI history.
 function safeLogin(login){
  if(!login)return login;const result=only(login,['status','url','userCode','expiresAt','interval','authorized','error']);
  if(result.url){const url=new URL(result.url);url.searchParams.delete('id_token_hint');result.url=url.href;}
@@ -36,7 +35,6 @@ export function createProxyTools({call,custom,dataDir,discoverCustom=id=>custom.
   }
   async function prepare(input) {
     const a=input.action;if(!a||typeof a!=='object'||Array.isArray(a))fail('需要代理 action');
-    // Credentials and arbitrary headers never belong in model-visible arguments.
     const allowed={ 'source.save':['type','source'], 'source.enabled':['type','sourceId','enabled'], 'model.setting':['type','sourceId','id','field','value'], 'service.enabled':['type','enabled'], 'source.delete':['type','sourceId'], 'route.save':['type','id','order','excluded'], 'auth.login':['type','sourceId'], 'auth.cancel':['type','sourceId'], 'auth.refresh':['type','sourceId'], 'auth.logout':['type','sourceId'], 'service.settings':['type','port','autoStart'], 'pi.configuration':['type','options'], 'pi.apply':['type','options'], 'pi.automatic':['type','options'], 'pi.restore':['type','options'] };
     if(!allowed[a.type]||Object.keys(a).some(k=>!allowed[a.type].includes(k)))fail('代理操作或字段不支持');
     let action=structuredClone(a),requiresKey=false,requiresKeys=[],impact=[];
@@ -89,7 +87,6 @@ export function createProxyTools({call,custom,dataDir,discoverCustom=id=>custom.
     return call(sourceURL(sourceId)+'/models?refresh=1');
   }
   async function test({sourceId}) {
-    // Read-only connectivity test; no inference cost or user prompts sent upstream.
     const result=sourceId?await discover({sourceId}):await call('/api/proxy/check',{});
     return{ok:true,message:sourceId?`模型目录读取成功，共 ${result.models.length} 个模型；未发送推理请求，生成和工具能力尚未验证。`:result.message};
   }

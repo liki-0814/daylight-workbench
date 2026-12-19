@@ -9,7 +9,6 @@ import { assertImageUrl, assertMediaOk, fail, imageResult, onlyKeys, readJsonLim
 
 const ORIGIN = 'https://chatgpt.com/backend-api/codex';
 const CLIENT_VERSION = '0.161.0';
-// OpenAPI 生成的 ImageModel 枚举。ChatGPT 的 /v1/models 只返回对话模型。
 export const CODEX_IMAGE_CATALOG = 'https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/image_model.py';
 export const codexMediaIds = ['gpt-image-1.5', 'gpt-image-2', 'gpt-image-2-2026-04-21', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-sunburst-2026-09-08', 'gpt-image-2.5-flare', 'gpt-image-2.5-flare-2026-09-08', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-1-mini', 'chatgpt-image-latest'];
 const FLEX = { '1:1': [1024, 1024], '16:9': [1536, 864], '9:16': [864, 1536], '4:3': [1024, 768], '3:4': [768, 1024], '3:2': [1536, 1024], '2:3': [1024, 1536], '21:9': [1792, 768], '5:2': [1600, 640] };

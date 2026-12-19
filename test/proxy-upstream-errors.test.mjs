@@ -90,7 +90,6 @@ test('gateway returns the same safe diagnostic and trace ID that it records, wit
   assert.doesNotMatch(JSON.stringify({body,rows}),/PRIVATE|secret-key|Bearer|data:image/);
   assert.equal(active.size,0);
 
-  // Once SSE headers are sent, the error frame still correlates with the same trace.
   registry.execute=async()=>({kind:'response',protocol:'chat',model:'fixture',streaming:true,response:new Response([
     {choices:[{delta:{content:'started'}}]},
     {error:{code:'invalid_image',message:'PRIVATE image rejected',param:'messages'}},

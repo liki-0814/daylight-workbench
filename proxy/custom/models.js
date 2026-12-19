@@ -49,7 +49,6 @@ export function parseModels(data){
   });
 }
 
-// Saved models are a permission-conservative union, not a fresh discovery.
 export function catalogModels(source){
  return applyCapacitySettings(source.models).map(model=>({...model,provider:'custom:'+source.id,source:'custom:'+source.id,displayName:model.id,contextWindows:[],reasoningEfforts:model.reasoningEfforts||[],capabilities:{native_protocol:source.protocol}}));
 }

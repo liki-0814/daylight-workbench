@@ -27,15 +27,13 @@ test('desktop migration preserves tasks, token and original files, and never ove
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('menu bar tracks pending count, today order and next-day separation', () => {
+test('menu bar lists all pending tasks in task order, independent of archived plans', () => {
   const state = fixtureState();
   state.plans['2026-09-07'] = ['task-7', 'task-1'];
   state.tasks[0].status = 'done';
   state.tasks[6].status = 'active';
-  const tray = getTrayState(state, '2026-09-07');
+  const tray = getTrayState(state);
   assert.equal(tray.title, '待办 7');
-  assert.deepEqual(tray.today.map(t => t.id), ['task-7']);
-  assert.equal(tray.other.length, 6);
-  assert.equal(tray.active.id, 'task-7');
-  assert.equal(getTrayState(state, '2026-09-08').today.length, 0);
+  assert.deepEqual(tray.pending.map(t => t.id), state.tasks.slice(1).map(t => t.id));
+  assert.deepEqual(state.plans['2026-09-07'], ['task-7', 'task-1']);
 });

@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {AdaptivePromptCache} from '../proxy/shared/adaptive-prompt-cache.js';
 import {hasMessageCachePolicy} from '../proxy/shared/prompt-cache.js';
-import {CopilotProvider} from '../proxy/copilot/provider.js';
 import {fixture,catalog} from '../fixtures/copilot/upstream.mjs';
 import {CustomSources} from '../proxy/custom/sources.js';
 const minute=60000;
@@ -98,8 +97,6 @@ test('known direct Anthropic custom upstreams share learning, unknown compatible
 });
 
 test('fixed-prefix cost simulation keeps frequent traffic at 5m cost and avoids repeated long-gap writes',async()=>{
- // Illustrative token-price units, not Copilot billing. Identical fixed prefix,
- // successful hits refresh its lifetime; excludes output and growing new text.
  async function simulate(interval,mode){
   let now=1000000,expires=-1,cost=0;const policy=new AdaptivePromptCache({now:()=>now});
   for(let i=0;i<6;i++){

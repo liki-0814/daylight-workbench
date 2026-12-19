@@ -5,7 +5,6 @@ import {fillModelMetadata,stripModelMetadata,referenceTierSchedule} from '../../
 import {reasoningCapabilities} from '../../core/model-capabilities.js';
 export const pricingURL='https://liki-0814.github.io/llm-pricing/api/v1/models.json';
 const bad=message=>Object.assign(new Error(message),{status:400});
-// Compare complete names; keep version dots and variant suffixes significant.
 const modelName=value=>typeof value==='string'?value.toLowerCase().replace(/(\d)[_-](?=\d)/g,'$1.').replace(/[\s_-]+/g,''):'';
 const thinkingName=value=>typeof value==='string'?value.replace(/(?:[\s_-]+thinking|\s*\(\s*thinking\s*\))$/i,''):value;
 function automaticReference(model,catalog){
@@ -13,7 +12,6 @@ function automaticReference(model,catalog){
  const unique=matches=>matches.length===1?matches[0]:undefined;
  const complete=catalog.filter(m=>names.some(name=>modelName(name)&&[m.id,m.name].some(value=>modelName(value)===modelName(name))));
  if(complete.length)return unique(complete);
- // A mode suffix can refer to a toggleable reference only when both sources declare thinking support.
  if(reasoningCapabilities(original.isReasoning,original.reasoningEfforts,original.thinkingType).isReasoning!==true)return;
  const modes=names.filter(name=>thinkingName(name)!==name).map(thinkingName).map(modelName);
  return unique(catalog.filter(m=>m.reasoning_effort?.supported===true&&m.reasoning_effort?.can_disable===true&&m.reasoning_effort?.field_status?.supported==='verified'&&m.reasoning_effort?.field_status?.can_disable==='verified'&&[m.id,m.name].some(value=>modes.includes(modelName(value)))));

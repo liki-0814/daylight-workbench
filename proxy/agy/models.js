@@ -2,7 +2,6 @@ import {booleanCapability,reasoningCapabilities,mergeModelCapabilities} from '..
 import {isAgyMediaEntry} from '../shared/published-models.js';
 import {reasoningEfforts} from './protocol.js';
 
-// Discover concrete presets directly without starting CLI authentication.
 export function discoverModels(catalog){
  const entries=Object.entries(catalog.models||{});
  const preferred=[...new Set((catalog.agentModelSorts||[]).flatMap(sort=>(sort.groups||[]).flatMap(group=>group.modelIds||[])))];
@@ -18,7 +17,6 @@ export function discoverModels(catalog){
  return models;
 }
 
-// CLI aliases identify models; upstream catalog supplies capacities and effort routes.
 export function parseModels(discovered,catalog){
       const preferredIds = new Set((catalog.agentModelSorts || []).flatMap(sort => (sort.groups || []).flatMap(group => group.modelIds || [])));
       const label = value => String(value || '').trim().toLowerCase();
@@ -37,7 +35,6 @@ export function parseModels(discovered,catalog){
         Object.assign(model,reasoningCapabilities(m.supportsThinking,reasoningEfforts(model)));
         return model;
       });
-      // Merge reasoning presets from every AGY family by base ID.
       const groups = new Map();
       for (const model of models) {
         const match = /^(.+)-(low|medium|high|xhigh|max)$/.exec(model.id);

@@ -1,4 +1,3 @@
-"""Integration checks against the actual packaged native HTTP/JavaScriptCore runtime."""
 import json
 import os
 import pathlib
@@ -78,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-test-') as tmp:
         assert post({'type': 'task.delete', 'id': 'task-1'}, 0, request_id)[0] == 409
         stop(); boot()
         assert post(action, 0, request_id)[1]['replayed']
-        assert post({'type': 'batch', 'actions': [action, {'type': 'plan.add', 'id': 'missing'}]}, 1)[0] == 400
+        assert post({'type': 'batch', 'actions': [action, {'type': 'task.delete', 'id': 'missing'}]}, 1)[0] == 400
         assert request('/api/v1/state', headers=headers)[1]['version'] == 1
         assert len(post({'type': 'undo'}, 1)[1]['state']['tasks']) == 8
         batch = {'type': 'batch', 'actions': [
@@ -87,9 +86,6 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-test-') as tmp:
             {'type': 'task.create', 'id': 't', 'title': '临时任务', 'projectId': 'p'},
             {'type': 'task.update', 'id': 't', 'notes': '备注'},
             {'type': 'task.status', 'id': 't', 'status': 'active'},
-            {'type': 'plan.set', 'ids': ['t', 'task-1']},
-            {'type': 'plan.move', 'id': 't', 'direction': 1},
-            {'type': 'plan.remove', 'id': 't'},
             {'type': 'task.status', 'id': 't', 'status': 'done'},
             {'type': 'task.delete', 'id': 't'},
             {'type': 'project.delete', 'id': 'p'}]}
@@ -102,7 +98,6 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-test-') as tmp:
         client = root / 'skills/daylight-workbench/scripts/workbench.py'
         result = subprocess.check_output(['python3', str(client), '--url', url, '--data-dir', tmp, 'state', '--view', 'all'])
         assert len(json.loads(result)['state']['tasks']) == 8
-        # Existing Node receipts must still replay after switching to the native runtime.
         stop()
         seed = "import {createWorkbench} from './server.mjs'; const s=await createWorkbench({dataDir:process.env.WORKBENCH_DATA_DIR}); await new Promise(r=>s.listen(0,'127.0.0.1',r)); const fs=await import('node:fs/promises');const t=await fs.readFile(process.env.WORKBENCH_DATA_DIR+'/agent-token','utf8');const b=JSON.parse(process.env.TEST_REQUEST); const r=await fetch('http://127.0.0.1:'+s.address().port+'/api/v1/actions',{method:'POST',headers:{Authorization:'Bearer '+t},body:JSON.stringify(b)});if(!r.ok)throw Error(await r.text());await new Promise(r=>s.close(r));"
         node_body = {'expectedVersion': 4, 'requestId': str(uuid.uuid4()), 'action': {'type': 'task.create', 'title': '跨运行时重试'}}

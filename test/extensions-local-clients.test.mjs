@@ -1,3 +1,4 @@
+import { commandEnvironment } from '../fixtures/extensions/commands.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -12,10 +13,11 @@ async function fixture(t, extra = {}) {
   const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'daylight-local-clients-')));
   const agentsRoot = path.join(home, '.agents');
   if (extra.selectClients !== false) await write(path.join(agentsRoot, 'daylight/clients.json'), JSON.stringify({ schemaVersion: 1, clients: [], selectedClients: ['codex', 'qoder', 'pi', 'grok', 'claude'] }));
-  const service = await createExtensionsService({ home, agentsRoot, environment: { PATH: path.join(home, 'bin') }, cacheMs: 0, ...extra });
+  const environment = await commandEnvironment(home, ['codex', 'qodercli', 'pi', 'grok', 'claude', 'hermes']);
+  const service = await createExtensionsService({ home, agentsRoot, environment, cacheMs: 0, ...extra });
   t.after(async () => { await service.close(); await fs.rm(home, { recursive: true, force: true }); });
   const apply = async action => { const plan = await service.prepare(action); return service.apply({ requestId: randomUUID(), expectedVersion: plan.expectedVersion, planId: plan.planId, action: plan.normalizedAction }); };
-  return { home, agentsRoot, service, apply };
+  return { home, agentsRoot, environment, service, apply };
 }
 async function write(file, text) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); }
 
@@ -65,7 +67,7 @@ test('discovery never opts clients in; selection gates reads and mutations and s
   assert.equal(state.clients.filter(client => client.selected).length, 0); assert.deepEqual(state.skills[0].bindings, []); assert.deepEqual(state.servers, []);
   assert.equal(await fs.readFile(file, 'utf8'), original); assert.equal(await fs.realpath(target), shared.sourcePath);
   await f.apply({ type: 'operation.restore', operationId: deselected.operationId }); assert.equal((await f.service.state(true)).clients.find(client => client.id === 'grok').selected, true);
-  const restarted = await createExtensionsService({ home: f.home, agentsRoot: f.agentsRoot, environment: { PATH: '' }, cacheMs: 0 });
+  const restarted = await createExtensionsService({ home: f.home, agentsRoot: f.agentsRoot, environment: f.environment, cacheMs: 0 });
   try { assert.equal((await restarted.state(true)).clients.find(client => client.id === 'grok').selected, true); } finally { await restarted.close(); }
 });
 
@@ -194,4 +196,108 @@ test('native server keys retain CLI naming rules without colliding with catalog 
   }
   const text = patchConfig('env = { REF = "${OLD}" }\n', 'toml', [[['env', '__proto__', 'secret'], 'opaque']]);
   assert.equal(configDocument(text, 'toml').data.env.__proto__.secret, 'opaque'); assert.equal(Object.prototype.secret, undefined);
+});
+
+test('registration requires the exact executable, including when an adapter or matching built-in is installed', async t => {
+  const f = await fixture(t, { selectClients: false });
+  const command = path.join(f.home, 'bin/local-wrapper');
+  const client = { id: 'client_local', name: 'Local', command, root: path.join(f.home, '.local-wrapper'), adapter: 'codex' };
+  const missing = { status: 400, code: 'EXTENSIONS_COMMAND_NOT_FOUND' };
+  const save = profile => f.service.prepare({ type: 'client.save', client: profile });
+  await assert.rejects(save(client), missing);
+  await assert.rejects(save({ ...client, command: 'daylight-test-absent-' + randomUUID() }), missing);
+  await assert.rejects(save({ ...client, root: path.join(f.home, '.codex') }), missing);
+  await assert.rejects(save({ ...client, command: f.environment.PATH }), missing);
+  await fs.symlink(command + '.missing', command);
+  await assert.rejects(save(client), missing);
+  await fs.unlink(command);
+  await fs.writeFile(command, '#!/bin/sh\nexit 1\n', { mode: 0o600 });
+  await assert.rejects(save(client), missing);
+  await fs.chmod(command, 0o700);
+  const plan = await save(client);
+  await fs.chmod(command, 0o600);
+  await assert.rejects(f.service.apply({
+    requestId: randomUUID(), expectedVersion: plan.expectedVersion, planId: plan.planId, action: plan.normalizedAction,
+  }), missing);
+  await assert.rejects(fs.stat(path.join(f.agentsRoot, 'daylight/clients.json')), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(client.root), { code: 'ENOENT' });
+});
+
+test('a missing selected CLI loses its Skill and MCP targets but retains its registration, links and files across other changes', async t => {
+  const f = await fixture(t, { selectClients: false });
+  const clientId = 'client_private', root = path.join(f.home, '.private'), command = path.join(f.home, 'bin/private');
+  const registry = path.join(f.agentsRoot, 'daylight/clients.json'), manifest = path.join(f.agentsRoot, 'daylight/bindings.json');
+  const config = path.join(root, 'config.toml'), link = path.join(root, 'skills/example');
+  await fs.writeFile(command, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  await f.apply({ type: 'client.save', client: { id: clientId, name: 'Private', root, command, adapter: 'codex' } });
+  await f.apply({ type: 'skill.create', directory: 'example', content: skill('example') });
+  const id = (await f.service.state(true)).skills[0].id;
+  await f.apply({ type: 'binding.connect', id, clientId });
+  await f.apply({ type: 'mcp.save', server: { id: 'shared', name: 'shared', transport: 'stdio', command: 'node' } });
+  await write(config, '[mcp_servers.private]\ncommand = "node"\n');
+  const before = await f.service.state(true);
+  const localId = before.servers.find(server => server.clientId === clientId).id;
+  assert.equal((await f.service.detail(clientId)).executable, command);
+  assert.equal(before.skills[0].bindings[0].state, 'managed');
+  const files = [registry, manifest, config];
+  const originals = await Promise.all(files.map(file => fs.readFile(file)));
+  const target = await fs.readlink(link);
+  const disconnect = { type: 'binding.disconnect', clientId, id };
+  const plan = await f.service.prepare(disconnect);
+  await fs.unlink(command);
+  const missing = { status: 404, code: 'EXTENSIONS_OBJECT_MISSING' };
+  await assert.rejects(f.service.apply({
+    requestId: randomUUID(), expectedVersion: plan.expectedVersion, planId: plan.planId, action: plan.normalizedAction,
+  }), missing);
+  const absent = await f.service.state(true);
+  assert.notEqual(absent.version, before.version);
+  assert.equal(absent.clientsValid, true);
+  assert.ok(!absent.clients.some(client => client.id === clientId));
+  assert.deepEqual(absent.skills[0].bindings, []);
+  assert.deepEqual((await f.service.detail(id)).bindings, []);
+  assert.deepEqual(absent.servers.map(server => server.id), ['shared']);
+  for (const item of [clientId, localId]) await assert.rejects(f.service.detail(item), missing);
+  for (const action of [
+    disconnect, { type: 'binding.connect', clientId, id },
+    { type: 'client.select', clientId, selected: true }, { type: 'client.remove', clientId },
+    { type: 'skill.create', clientId, directory: 'blocked', content: skill('blocked') },
+    { type: 'mcp.install', clientId, id: 'shared' }, { type: 'mcp.generate', clientId },
+  ]) await assert.rejects(f.service.prepare(action), missing);
+  assert.deepEqual(await Promise.all(files.map(file => fs.readFile(file))), originals);
+  await f.apply({ type: 'client.select', clientId: 'codex', selected: true });
+  const saved = JSON.parse(await fs.readFile(registry));
+  assert.ok(saved.selectedClients.includes(clientId));
+  assert.deepEqual(saved.clients, JSON.parse(originals[0]).clients);
+  await fs.writeFile(command, '', { mode: 0o700 });
+  const restored = await f.service.state(true);
+  assert.equal(restored.clients.find(client => client.id === clientId).selected, true);
+  assert.equal(restored.skills[0].bindings.find(item => item.clientId === clientId).state, 'managed');
+  assert.equal((await f.service.detail(localId)).clientId, clientId);
+  assert.equal(await fs.readlink(link), target);
+  assert.deepEqual(await fs.readFile(manifest), originals[1]);
+  assert.deepEqual(await fs.readFile(config), originals[2]);
+  const moved = command + '-moved';
+  await fs.rename(command, moved);
+  const repair = { type: 'client.save', client: { ...saved.clients[0], command: moved } };
+  assert.ok((await f.service.prepare({ ...repair, client: { ...repair.client, root: root + '-other' } })).conflicts.length);
+  await f.apply(repair);
+  assert.equal((await f.service.detail(clientId)).executable, moved);
+  assert.equal(await fs.readlink(link), target);
+  assert.deepEqual(await fs.readFile(manifest), originals[1]);
+});
+
+test('a different executable winning PATH invalidates an earlier selection preview', async t => {
+  const f = await fixture(t, { selectClients: false });
+  const first = path.join(f.home, 'first'), second = f.environment.PATH;
+  await fs.mkdir(first);
+  f.environment.PATH = [first, second].join(path.delimiter);
+  const action = { type: 'client.select', clientId: 'qoder', selected: true };
+  const plan = await f.service.prepare(action);
+  assert.equal((await f.service.detail('qoder')).executable, path.join(second, 'qodercli'));
+  await fs.symlink(path.join(second, 'qodercli'), path.join(first, 'qodercli'));
+  await assert.rejects(f.service.apply({
+    requestId: randomUUID(), expectedVersion: plan.expectedVersion, planId: plan.planId, action,
+  }), { code: 'EXTENSIONS_VERSION_CONFLICT', status: 409 });
+  assert.equal((await f.service.detail('qoder')).executable, path.join(first, 'qodercli'));
+  await assert.rejects(fs.stat(path.join(f.agentsRoot, 'daylight/clients.json')), { code: 'ENOENT' });
 });

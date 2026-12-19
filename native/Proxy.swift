@@ -1,7 +1,6 @@
 import Foundation
 import CFNetwork
 
-/// Owns a Node helper (proxy or AI). Task persistence remains in WorkbenchServer.
 final class ProxyRuntime {
     let resources: URL
     let directory: URL
@@ -23,7 +22,6 @@ final class ProxyRuntime {
     }()
     init(resources: URL, directory: URL, helper: String = "qoder", workbenchURL: String? = nil) { self.resources = resources; self.directory = directory; self.helper = helper; self.workbenchURL = workbenchURL }
     private var configFile: URL { directory.appendingPathComponent("qoder/runtime.json") }
-    /// True once the helper process is running; asking its status never boots it.
     var isReady: Bool { queue.sync { controlPort != nil } }
     func start() { queue.async { self.boot() } }
     func shutdown() { queue.sync { self.stop() } }
@@ -57,8 +55,6 @@ final class ProxyRuntime {
         return text
     }
     private func nodeArguments(_ entry: String) -> [String] {
-        // Homebrew Node can default to an OpenSSL CA file that no longer exists.
-        // Always retain Node's public roots, plus macOS trust on supported versions.
         let parts = version.dropFirst().split(separator: ".").compactMap { Int($0) }
         let supportsSystemCA = parts.count >= 2 && (parts[0] >= 24 || (parts[0] == 23 && parts[1] >= 9) || (parts[0] == 22 && parts[1] >= 19))
         return ["--use-bundled-ca"] + (supportsSystemCA ? ["--use-system-ca"] : []) + [entry]
@@ -101,7 +97,6 @@ final class ProxyRuntime {
             env["DAYLIGHT_SYSTEM_PROXY"] = systemProxySettings()
             if let workbenchURL, let components = URLComponents(string: workbenchURL), let port = components.port {
                 env["DAYLIGHT_WORKBENCH_PORT"] = String(port)
-                if helper == "ai" { env["DAYLIGHT_WORKBENCH_URL"] = workbenchURL }
             }
             env.removeValue(forKey: "NODE_OPTIONS"); env.removeValue(forKey: "NODE_PATH")
             task.environment = env; task.standardInput = pipe; task.standardOutput = output; task.standardError = FileHandle.nullDevice

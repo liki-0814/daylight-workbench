@@ -34,6 +34,7 @@ export function normalizeClientConfig(input, home = os.homedir()) {
 }
 export async function validateClientRegistry(root, config, options = {}) {
   const clients = clientRegistry({ ...options, profiles: config.clients, selectedClients: config.selectedClients ?? [...config.clients.map(client => client.id), ...(options.legacySelectedClients || [])] });
+  await Promise.all(clients.map(async client => { client.detection = await client.detect(); }));
   for (const client of clients) {
     const oldRoot = client.root;
     let ancestor = client.root; const missing = [];
@@ -49,34 +50,38 @@ export async function validateClientRegistry(root, config, options = {}) {
   }
   for (const registered of clients.filter(client => client.custom)) {
     const detected = clients.find(client => !client.custom && client.definition?.id === registered.definition?.id && client.skillsRoot === registered.skillsRoot);
-    if (detected) { detected.registrationId = registered.id; detected.aliases = [registered.id]; detected.selected ||= registered.selected; clients.splice(clients.indexOf(registered), 1); }
+    if (detected) {
+      detected.registrationId = registered.id;
+      detected.aliases = [registered.id];
+      detected.selected ||= registered.selected;
+      detected.registrationInstalled = registered.detection.installed;
+      if (!detected.detection.installed && registered.detection.installed) {
+        detected.command = registered.command;
+        detected.detection = registered.detection;
+      }
+      clients.splice(clients.indexOf(registered), 1);
+    }
   }
   if (new Set(clients.map(client => client.skillsRoot)).size !== clients.length || new Set(clients.map(client => client.name.toLowerCase())).size !== clients.length) throw error('软件名称或 Skills 接入目录与已登记软件重复');
-  return (await Promise.all(clients.map(async client => {
-    if (!client.discovered) return client;
-    const detection = await client.detect();
-    return client.selected || client.registrationId || detection.installed || await stat(client.root) || client.mcpPath && await stat(client.mcpPath) ? client : null;
-  }))).filter(Boolean);
+  return clients;
 }
 export async function readClientRegistry(root, options = {}) {
   let raw = null;
   try {
     raw = await readText(await safePath(root, clientsFile(root)), 262144);
     const config = normalizeClientConfig(raw === null ? { schemaVersion: 1, clients: [] } : JSON.parse(raw), options.home);
-    // Existing managed records are evidence of a prior user choice, unlike
-    // arbitrary CLI folders or pre-existing links. Explicit selections win.
     let legacySelectedClients = [];
     if (!Object.hasOwn(config, 'selectedClients')) {
       try { const file = await safePath(root, path.join(root, 'daylight', 'bindings.json')); const manifest = await readJSON(file, null); if (manifest?.schemaVersion === 1 && Array.isArray(manifest.bindings)) legacySelectedClients = manifest.bindings.map(binding => binding.clientId); } catch {}
     }
     const clients = await validateClientRegistry(root, config, { ...options, legacySelectedClients });
-    return { clients, config, raw, valid: true };
+    config.selectedClients = clients.filter(client => client.selected).map(client => client.id);
+    return { clients: clients.filter(client => client.detection.installed), config, raw, valid: true };
   } catch (failure) {
-    return { clients: clientRegistry(options), config: null, raw, valid: false, message: 'CLI 登记配置无效，原文件已保留：' + failure.message };
+    return { clients: [], config: null, raw, valid: false, message: 'CLI 登记配置无效，原文件已保留：' + failure.message };
   }
 }
 
-// Registered clients and discovered clients use the same definitions and path policy.
 export function clientRegistry({ clientRoots = {}, environment = process.env, home = os.homedir(), profiles = [], selectedClients = [] } = {}) {
   const configured = profiles.map(profile => ({ ...profile, custom: true, definition: profile.adapter === 'manual' ? null : adapterFor(profile.command, profile.adapter === 'auto' ? undefined : profile.adapter) }));
   const defaults = clientAdapters.filter(adapter => !Object.keys(clientRoots).length || ['codex', 'qoder', 'pi'].includes(adapter.id) || clientRoots[adapter.id]).map(definition => ({
@@ -87,7 +92,6 @@ export function clientRegistry({ clientRoots = {}, environment = process.env, ho
   }));
   return [...defaults, ...configured].map(client => {
     const mcp = client.definition?.mcp;
-    // Claude's user MCP file sits beside its default config directory.
     const mcpPath = mcp ? client.definition.id === 'claude' && client.root !== path.join(home, '.claude') ? path.join(client.root, '.claude.json') : path.resolve(client.root, mcp.file) : null;
     const format = mcp?.format || (client.mcpFormat === 'none' ? null : client.mcpFormat);
     return { skillMode: 'symlink', skillsDirectory: 'skills', custom: false, ...client,
@@ -97,7 +101,7 @@ export function clientRegistry({ clientRoots = {}, environment = process.env, ho
       refresh: '在该 CLI 中刷新或新建会话后读取变更；项目、插件或兼容来源可能覆盖用户配置。',
       skillsRoot: path.join(client.root, client.skillsDirectory),
       async detect() {
-        const commands = path.isAbsolute(client.command) ? [client.command] : [...new Set([client.command, ...(client.definition?.commands || [])])];
+        const commands = client.custom || path.isAbsolute(client.command) ? [client.command] : [...new Set([client.command, ...(client.definition?.commands || [])])];
         for (const command of commands) for (const executable of executableCandidates(command, { environment, home, custom: path.isAbsolute(command) ? command : '' })) {
           try { await access(executable, constants.X_OK); if (!(await fileInfo(executable)).isFile()) continue; return { installed: true, executable, version: '未执行版本检测', runtimeVerified: false }; } catch {}
         }

@@ -17,22 +17,15 @@ export function usageDay(time,timeZone){
 }
 export const usageModel=row=>String(row.sourceModel||row.upstreamModel||row.model||'unknown');
 const add=(target,row)=>{for(const key of fields)target[key]+=row[key];return target;};
-// Reference amounts are bounds: equal when every covered request has a known tier, otherwise a range.
-// Short fingerprints keep the replay guard small. A collision only leaves one request in the estimated remainder.
 const tag=id=>createHash('sha256').update(id).digest('hex').slice(0,12);
 const summarize=rows=>rows.reduce((sum,row)=>{add(sum,row);sum.referenceCostMinUsd+=row.referenceCostMinUsd??0;sum.referenceCostMaxUsd+=row.referenceCostMaxUsd??0;sum.pricedRequests+=row.pricedRequests||0;sum.estimatedRequests+=row.estimatedRequests||0;return sum;},{...empty(),referenceCostMinUsd:0,referenceCostMaxUsd:0,pricedRequests:0,estimatedRequests:0});
 const decorate=row=>({...row,referenceCostMinUsd:row.pricedRequests?row.referenceCostMinUsd:null,referenceCostMaxUsd:row.pricedRequests?row.referenceCostMaxUsd:null,referenceCostUsd:row.pricedRequests&&!row.estimatedRequests?row.referenceCostMinUsd:null,totalTokens:row.tokenRequests?row.inputTokens+row.outputTokens:null,successRate:row.succeeded+row.failed+row.timedOut?row.succeeded/(row.succeeded+row.failed+row.timedOut):null,cacheHitRate:row.cacheInputTokens>0?row.cacheReadTokens/row.cacheInputTokens:null});
 
-// Daily numeric aggregates have a separate lifetime from the bounded diagnostic log.
-// The last 2000 IDs make replay of the latest 1000 records idempotent after a crash.
-// State is mutated in place: buckets are indexed by day/source/model so a request touches one bucket and the ID window,
-// and disk writes are coalesced (see `flushDelayMs`). Replay of the retained log recovers anything a crash left unwritten.
 const idWindow=2000;
 const bucketKey=(day,source,model)=>JSON.stringify([day,source,model]);
 const live=new Set();let hooked=false;
 function hookProcess(){
  if(hooked)return;hooked=true;
- // Fires for process.exit() and for a natural end alike, where only a synchronous atomic write can still finish.
  process.on('exit',()=>{for(const history of live)history.flushSync();});
 }
 function pushCapped(list,ids,limit,onDrop){
@@ -45,7 +38,6 @@ export class UsageHistory{
   this.dirty=false;this.writing=false;this.timer=null;this.writes=serial();this.snapshotRows=null;this.state=state;
  }
  get state(){return this._state;}
- // Assigning a whole state rebuilds the indexes; per-request updates never do.
  set state(state){
   this._state=state;this.edgeCache=null;
   this.buckets=new Map();this.seen=new Set(state?.seenIds||[]);
@@ -62,7 +54,6 @@ export class UsageHistory{
     new Intl.DateTimeFormat('en',{timeZone:state.timeZone}).format(now);
     if(state.tieredIds!==undefined&&(!Array.isArray(state.tieredIds)||state.tieredIds.some(id=>typeof id!=='string')))throw Error('Invalid history');
     if(state.buckets.some(b=>!isCivilDate(b.day)||typeof b.source!=='string'||typeof b.model!=='string'||fields.some(k=>!valid(b[k])))||state.seenIds.some(id=>typeof id!=='string'))throw Error('Invalid history buckets');
-    // Optional pricing detail never makes the permanent totals unreadable; unusable detail is dropped and re-estimated.
     state={...state,buckets:state.buckets.map(b=>b.tiers===undefined||validBins(b.tiers)?b:Object.fromEntries(Object.entries(b).filter(([key])=>key!=='tiers')))};
    }else state={schemaVersion:1,timeZone:options.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone,startedAt:now.toISOString(),importedRequests:0,buckets:[],seenIds:[]};
    history=new UsageHistory(file,state,options);
@@ -76,8 +67,6 @@ export class UsageHistory{
   }
   return history;
  }
- // Rows already in the totals but not yet in the pricing histogram get their real input length from the retained log.
- // `tieredIds` records each row once, so repeated startups and replays never add a request twice.
  backfillTiers(rows){
   const state=this.state,done=new Set(state.tieredIds||[]),edges=this.edges(),ids=[];let recovered=0;
   for(const row of rows){
@@ -94,7 +83,6 @@ export class UsageHistory{
   state.tierBackfilledRequests=(state.tierBackfilledRequests||0)+recovered;
   return true;
  }
- // Counts one request in place; returns whether it was new. Persisting is the caller's decision (see touch).
  next(row){
   const state=this.state;
   if(row.origin==='test')return false;
@@ -139,14 +127,12 @@ export class UsageHistory{
   const exact=catalog.find(row=>row.id===id);if(exact)return exact.id;
   const matches=catalog.filter(row=>row.aliases.includes(id));return matches.length===1?matches[0].id:model;
  }
- // Marks unwritten changes and arms one timer; every change inside the window shares a single whole-file write.
  touch(){
   this.dirty=true;
   if(this.disabled||this.timer)return;
   this.timer=setTimeout(()=>{this.timer=null;void this.flush();},this.flushDelayMs);this.timer.unref?.();
   hookProcess();live.add(this);
  }
- // Atomic write of the current state; resolves after every earlier flush. A failed write stays dirty and is retried by the next change.
  flush(){
   if(this.timer){clearTimeout(this.timer);this.timer=null;}
   return this.writes(async()=>{
@@ -157,7 +143,6 @@ export class UsageHistory{
    finally{this.writing=false;}
   });
  }
- // Last-chance write when the process ends without an orderly close. Never creates the data directory.
  flushSync(){
   if(this.disabled||!(this.dirty||this.writing))return;
   try{this.stamp();writeJsonSync(this.file,this.state);this.dirty=false;}catch{}
@@ -166,7 +151,6 @@ export class UsageHistory{
   try{await this.flush();}finally{live.delete(this);}
  }
  stamp(){if(this.snapshotRows)this.state.recentSnapshotHash=snapshotHash(this.snapshotRows);}
- // The hash of the retained log is only needed on disk, so it is computed when writing rather than per request.
  checkpoint(rows){if(!this.disabled)this.snapshotRows=rows;}
  append(row){
   if(this.disabled)return;

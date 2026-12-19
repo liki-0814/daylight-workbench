@@ -91,7 +91,6 @@ test('Copilot sends complete parallel image batches with agent and vision header
   assert.equal(output.response.status,200);await output.response.body.cancel();
   assert.equal(sent[0].headers['X-Initiator'],'agent');assert.equal(sent[0].headers['copilot-vision-request'],'true');
   assert.equal(sent[0].body.parallel_tool_calls,true);
-  // An interrupted call never reaches the upstream as a bare tool_use; it gets an explicit missing result.
   const repaired=await provider.execute({raw:request([call('A')]),protocol:'responses'},{});
   assert.equal(repaired.response.status,200);await repaired.response.body.cancel();
   assert.equal(sent.length,2);
@@ -128,7 +127,6 @@ test('conversion repairs incomplete, duplicate, orphaned and interrupted tool ba
   ];
   for(const input of cases)for(const target of ['chat','messages']) {
     const out=convertRequest(request(input),'responses',target);
-    // Whatever we send upstream must be a structurally valid batch.
     toolTurns(decodeRequest(out,target).messages,target==='responses'?'input':'messages');
   }
   const interrupted=convertRequest(request([call('A'),call('B'),result('A'),{role:'user',content:'interrupted'},result('B')]),'responses','chat');
@@ -139,14 +137,11 @@ test('conversion repairs incomplete, duplicate, orphaned and interrupted tool ba
   const duplicate=convertRequest(request([call('A'),call('A'),result('A')]),'responses','chat');
   assert.deepEqual(duplicate.messages[0].tool_calls.map(c=>c.id),['A']);
   assert.deepEqual(duplicate.messages.slice(1).map(m=>m.tool_call_id),['A']);
-  // A lone orphan result has nothing to attach to; drop it and keep the rest of the conversation.
   const badChat={model:'fixture',max_tokens:64,messages:[{role:'user',content:'hi'},{role:'tool',tool_call_id:'missing',content:'orphan'}]};
   const orphanFree=convertRequest(badChat,'chat','responses');
   toolTurns(decodeRequest(orphanFree,'responses').messages,'input');
   assert.deepEqual(orphanFree.input,[{role:'user',content:[{type:'input_text',text:'hi'}]}]);
-  // A lone orphan has nothing to attach to; it is dropped, leaving the same empty history the client sent.
   const loneOrphan=convertRequest({...badChat,messages:[{role:'tool',tool_call_id:'missing',content:'orphan'}]},'chat','responses');
   assert.deepEqual(loneOrphan.input,[]);
-  // Native protocols retain opaque state/continuation semantics.
   assert.deepEqual(convertRequest(request([result('upstream-state')]),'responses','responses'),request([result('upstream-state')]));
 });

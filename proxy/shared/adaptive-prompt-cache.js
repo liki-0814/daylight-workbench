@@ -9,9 +9,6 @@ const parts=value=>typeof value==='string'?[{type:'text',text:value}]:value?.map
 const userTurns=body=>(body.messages||[]).filter(m=>m.role==='user'&&
   (typeof m.content==='string'||m.content?.some(b=>['text','image','document'].includes(b.type))));
 
-// Only hashed identities, timestamps and cadence are retained. No prompts or IDs.
-// One long reuse gap promotes; three short NEW user turns demote. Tool loops keep
-// the learned TTL. We cannot recover an entry that expired before the first gap.
 export class AdaptivePromptCache {
   constructor({file,now=Date.now}={}){Object.assign(this,{file,now});this.write=serial();this.rows=new Map();}
   async load(){
@@ -19,7 +16,7 @@ export class AdaptivePromptCache {
       if(!this.file)return;
       try{
         const saved=await readJson(this.file,{schema:2,rows:[]});
-        if(saved.schema===1)return; // Reset the superseded content-inferred learning format.
+        if(saved.schema===1)return;
         if(saved.schema!==2||!Array.isArray(saved.rows))throw Error('Invalid cadence history');
         for(const row of saved.rows.slice(-limit))if(/^[a-f0-9]{64}$/.test(row.key)&&
           Number.isFinite(row.at)&&row.at>=0&&row.at<=this.now()&&['5m','1h'].includes(row.ttl)&&
@@ -28,7 +25,7 @@ export class AdaptivePromptCache {
           const {key,at,turn,ttl,shortTurns,disabledUntil}=row;
           this.rows.set(key,{key,at,turn,ttl,shortTurns,...(disabledUntil?{disabledUntil}:{})});
         }
-      }catch{this.persistenceFailed=true;} // Preserve damaged files; inference stays available.
+      }catch{this.persistenceFailed=true;}
     })();
     await this.loading;
   }
@@ -52,7 +49,6 @@ export class AdaptivePromptCache {
     }else reason='frequent';
     applyMessageCachePolicy(body,ttl);
     const decision={ttl,reason,commit:()=>this.write(async()=>{
-      // An earlier slow/concurrent request must not overwrite a newer sample.
       if((this.rows.get(key)?.at??-Infinity)>at)return;
       this.rows.delete(key);this.rows.set(key,{key,at,turn,ttl:decision.ttl,shortTurns,
         ...(disabledUntil>at?{disabledUntil}:{})});

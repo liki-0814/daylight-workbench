@@ -3,7 +3,6 @@ import {operationError} from './operation-error.js';
 import {randomBytes} from 'node:crypto';
 import {OAuthAccount,oauthError} from './oauth-account.js';
 
-// Browser OAuth providers share callback validation, expiry and cancellation ownership.
 export class LoopbackOAuthAccount extends OAuthAccount {
  beginBrowserLogin(){return Object.assign(this.beginLogin(),{state:randomBytes(32).toString('base64url'),nonce:randomBytes(32).toString('base64url'),verifier:randomBytes(32).toString('base64url'),expiresAt:this.now()+300000});}
  publicLogin(){const p=this.pending;return p?{status:p.result?.status||'pending',url:p.url,expiresAt:p.expiresAt,interval:3,...(p.result||{})}:null;}

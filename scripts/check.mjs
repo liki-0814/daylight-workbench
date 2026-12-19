@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Syntax-check every tracked and untracked (non-ignored) JS/MJS source file, then run the domain contract checks.
-// Files are discovered from git, so new modules are covered automatically.
 import { existsSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
@@ -8,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Vendored third-party bundles are not ours to lint.
 const vendored = new Set(['public/components/purify.js', 'public/components/marked.js']);
 const excludedDirs = ['node_modules/', 'dist/', 'build/', '.local/', 'coverage/'];
 
@@ -37,7 +34,7 @@ async function pool(items, limit, worker) {
 
 const syntax = await pool(files, availableParallelism(), file => run(['--check', file], file));
 const contracts = [];
-for (const script of ['scripts/check-runtime.mjs', 'scripts/check-proxy.mjs', 'scripts/check-ai.mjs', 'scripts/check-focus.mjs', 'scripts/check-extensions.mjs']) contracts.push(await run([script], script));
+for (const script of ['scripts/check-runtime.mjs', 'scripts/check-proxy.mjs', 'scripts/check-ai.mjs', 'scripts/check-extensions.mjs']) contracts.push(await run([script], script));
 
 const failed = [...syntax, ...contracts].filter(result => result.code !== 0);
 for (const { label, stderr } of failed) process.stderr.write(`✗ ${label}\n${stderr}\n`);

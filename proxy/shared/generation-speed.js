@@ -1,6 +1,5 @@
 import {StreamingUsage} from './llm/streaming-usage.js';
 
-// Only numeric measurements survive the request. Never retain generated text.
 export class GenerationSpeed {
   constructor(now, calibration) {
     this.now = now;
@@ -21,14 +20,10 @@ export class GenerationSpeed {
     const actual = row.usage?.outputTokens, estimated = !Number.isFinite(actual) || this.usageChunks < this.chunks;
     const tokens = estimated ? Math.ceil(this.counter.weight * this.counter.factor) : actual;
     if (!(tokens >= 20)) return;
-    // Hidden reasoning belongs to output_tokens but precedes the visible stream.
-    // For it (and JSON responses), only the upstream request window is observable.
     const requestWindow = row.usage?.outputDetails?.reasoning_tokens > 0 || !this.chunks;
     if (estimated && row.usage?.outputDetails?.reasoning_tokens > 0) return;
     const durationMs = requestWindow ? (this.ended ?? finished) - upstreamStarted : this.last - this.first;
     if (!Number.isFinite(durationMs) || durationMs < 250 || !requestWindow && this.chunks < 2) return;
-    // SSE chunks contain multiple tokens. Exclude the first chunk proportionally
-    // instead of pretending a network chunk is one token.
     const measuredTokens = requestWindow ? tokens : tokens * (1 - this.firstWeight / this.counter.weight);
     if (!(measuredTokens > 0)) return;
     return {tokensPerSecond:measuredTokens * 1000 / durationMs, outputTokens:tokens, durationMs,

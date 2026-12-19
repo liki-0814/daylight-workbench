@@ -80,7 +80,6 @@ for (const protocol of ['responses','chat']) test(`native ${protocol} adds displ
   let upstream = response;
   if (protocol === 'chat') {
     const body = await response.text();
-    // Chat has a separate terminal sentinel.
     upstream = new Response(body + 'data: [DONE]\n\n');
   }
   const observed = []; let wire = '';
@@ -115,7 +114,7 @@ test('Pi bridge updates the shared live usage before delta handlers and leaves f
   extension({on:(name,handler) => handlers[name] = handler});
   const raw = usage => handlers.provider_stream_event({provider:'daylight',api:'openai-responses',data:{type:'response.output_text.delta',usage}});
   handlers.before_provider_request();
-  raw({output_tokens:3,estimated:true}); // May arrive before message_start is delivered.
+  raw({output_tokens:3,estimated:true});
   const partial = {role:'assistant',provider:'daylight',api:'openai-responses',usage:{input:0,output:0,cacheRead:0,cacheWrite:0}};
   handlers.message_start({message:{...partial}});
   assert.equal(partial.usage.output,3);
@@ -123,7 +122,7 @@ test('Pi bridge updates the shared live usage before delta handlers and leaves f
   assert.equal(partial.usage.output,5);
   assert.equal(partial.usage.input,40);
   assert.equal(partial.usage.cacheRead,60);
-  partial.usage = {input:40,output:2,cacheRead:60,totalTokens:102}; // Built-in finalization replaces usage.
+  partial.usage = {input:40,output:2,cacheRead:60,totalTokens:102};
   handlers.message_end({message:partial});
   assert.deepEqual(partial.usage,{input:40,output:2,cacheRead:60,totalTokens:102});
   handlers.before_provider_request();

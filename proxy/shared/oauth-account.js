@@ -1,9 +1,6 @@
 import {createHash} from 'node:crypto';
-import os from 'node:os';
-import path from 'node:path';
 import {operationError} from './operation-error.js';
 import {CredentialSessions} from './credential-sessions.js';
-import {Secrets} from './secrets.js';
 import {serial} from './store.js';
 
 export const oauthError=message=>Object.assign(new Error(message),{status:401,code:'source_auth_required'});
@@ -12,9 +9,21 @@ export function trustedURL(value,domains){
  if(url.protocol!=='https:'||url.username||url.password||url.port||!domains.some(host=>url.hostname===host||url.hostname.endsWith('.'+host)))throw Error('授权服务返回了不可信地址');
  return url.href;
 }
-// Daylight owns these credentials. Never read, rotate or delete a CLI's token file.
+const reference=Symbol('session reference');
+const text=value=>typeof value==='string'&&!!value.trim();
 export class OAuthAccount {
- constructor({id,name,fetchImpl=fetch,secrets, dataDir,now=Date.now}){Object.assign(this,{id,name,fetchImpl,secrets,now});this.secrets=secrets||new Secrets();this.key=id+'-oauth';this.sessions=new CredentialSessions({secrets:this.secrets,key:this.key,dataDir:dataDir||(!secrets?(process.env.WORKBENCH_DATA_DIR||path.join(os.homedir(),'Library/Application Support/Daylight')):undefined)});this.epoch=0;this.silentRecoveryAttempts=0;this.mutate=serial();this.lifetime=new AbortController();}
+ constructor({id,name,fetchImpl=fetch,secrets,dataDir,now=Date.now}){
+  Object.assign(this,{id,name,fetchImpl,now});
+  this.sessions=new CredentialSessions({secrets,key:id+'-oauth',dataDir,validate:session=>this.validSession(session)});
+  this.epoch=0;this.silentRecoveryAttempts=0;this.mutate=serial();
+  this.lifetime=new AbortController();this.reads=new AbortController();
+ }
+ validSession(session){
+  const id=session?.account?.id;
+  return text(this.accessToken(session))&&(text(id)||Number.isSafeInteger(id)&&id>0)
+   &&(session.refresh_token==null||typeof session.refresh_token==='string')
+   &&(session.expiresAt==null||Number.isFinite(session.expiresAt));
+ }
  requestSignal(signal){return AbortSignal.any([this.lifetime.signal,AbortSignal.timeout(30000),...(signal?[signal]:[])]);}
  accessToken(session){return session?.access_token;}
  sessionIdentity(session){return createHash('sha256').update(JSON.stringify([this.id,session.account.id,session.clientId])).digest('hex');}
@@ -36,13 +45,30 @@ export class OAuthAccount {
   this.silentRecoveryTimer.unref?.();
  }
  clearSilentRecovery(){clearTimeout(this.silentRecoveryTimer);this.silentRecoveryTimer=null;this.silentRecoveryAttempts=0;}
+ async migrateSavedCredentials(){
+  if(this.closed||this.pending)return;
+  const signal=AbortSignal.any([this.reads.signal,AbortSignal.timeout(30000)]);
+  await this.sessions.get({explicitLegacyOnly:true,interactive:false,signal});
+ }
  async readSession({signal,automaticRecovery=false}={}){
   if(this.closed)throw oauthError(`${this.name} 来源已关闭`);
   if(!automaticRecovery&&this.recovery?.code?.startsWith('EKEYCHAIN'))throw Object.assign(new Error(this.recovery.message),{code:this.recovery.code});
-  const epoch=this.epoch;let raw;try{raw=await this.sessions.get({signal:signal?AbortSignal.any([this.lifetime.signal,signal]):this.lifetime.signal});}catch(error){if(epoch===this.epoch&&error.code!=='EKEYCHAIN_CANCELLED'){this.recovery={code:error.code,message:operationError(error),stage:'storage'};if(['EKEYCHAIN_AUTH_FAILED','EKEYCHAIN_INTERACTION_REQUIRED'].includes(error.code))this.scheduleSilentRecovery(epoch);}throw error;}if(epoch!==this.epoch)throw oauthError('登录状态已变化，请重新请求');
-  let session;try{session=JSON.parse(raw);}catch{}
-  this.account=session?.account;this.identity=session?.account?.id?this.sessionIdentity(session):undefined;
-  if(!this.accessToken(session)||!session.account?.id)throw oauthError(`请在 Daylight 中网页登录 ${this.name}`);
+  const epoch=this.epoch;
+  const readSignal=AbortSignal.any([this.reads.signal,AbortSignal.timeout(30000),...(signal?[signal]:[])]);
+  let saved;
+  try{saved=await this.sessions.read({signal:readSignal});}
+  catch(error){
+   if(epoch===this.epoch&&error.code!=='EKEYCHAIN_CANCELLED'){
+    this.recovery={code:error.code,message:operationError(error),stage:'storage'};
+    if(['EKEYCHAIN_AUTH_FAILED','EKEYCHAIN_INTERACTION_REQUIRED'].includes(error.code))this.scheduleSilentRecovery(epoch);
+   }
+   throw error;
+  }
+  if(epoch!==this.epoch)throw oauthError('登录状态已变化，请重新请求');
+  let session;try{session=JSON.parse(saved.value);}catch{}
+  if(!this.validSession(session)){this.account=null;this.identity=null;throw oauthError(`请在 Daylight 中网页登录 ${this.name}`);}
+  session[reference]=saved.current;
+  this.account=session.account;this.identity=this.sessionIdentity(session);
   if(this.recovery){this.recovery=null;this.clearSilentRecovery();this.accountChanged();}
   return session;
  }
@@ -50,11 +76,22 @@ export class OAuthAccount {
   if(typeof data.access_token!=='string'||!data.access_token||!Number.isFinite(data.expires_in)||data.expires_in<=0)throw oauthError(`${this.name} 未返回有效令牌`);
   return{...previous,access_token:data.access_token,refresh_token:data.refresh_token||previous.refresh_token,id_token:data.id_token||previous.id_token,expiresAt:this.now()+data.expires_in*1000,scope:data.scope??previous.scope};
  }
- async commit(session,epoch){return this.mutate(async()=>{
+ async commit(session,epoch,expectedCurrent=session[reference]){return this.mutate(async()=>{
   if(epoch!==this.epoch)throw oauthError('登录状态已变化，请重新请求');
   session.identity=this.sessionIdentity(session);
-  try{await this.sessions.replace(JSON.stringify(session),{interactive:this.pending?.epoch===epoch,signal:AbortSignal.any([this.lifetime.signal,AbortSignal.timeout(180000),...(this.pending?[this.pending.controller.signal]:[])]),valid:()=>epoch===this.epoch&&!this.closed,committed:()=>{this.recovery=null;this.clearSilentRecovery();this.account=session.account;this.identity=session.identity;if(this.pending?.epoch===epoch)this.pending.credentialCommitted=true;}});}
-  catch(error){if(epoch===this.epoch&&error.code!=='AUTH_CANCELLED')this.recovery={code:error.code,message:operationError(error,'凭证保存失败，请重新登录'),stage:'storage'};throw error;}
+  const login=this.pending?.epoch===epoch&&expectedCurrent===undefined?this.pending:null;
+  const signal=AbortSignal.any([this.lifetime.signal,AbortSignal.timeout(180000),...(login?[login.controller.signal]:[])]);
+  const valid=()=>epoch===this.epoch&&!this.closed&&(!login||login===this.pending&&(!login.expiresAt||this.now()<login.expiresAt));
+  try{
+   await this.sessions.replace(JSON.stringify(session),{interactive:!!login,signal,expectedCurrent,valid,committed:()=>{
+     this.recovery=null;this.clearSilentRecovery();this.account=session.account;this.identity=session.identity;
+     if(login)login.credentialCommitted=true;
+    }});
+  }catch(error){
+   if(error.code==='AUTH_SUPERSEDED')throw oauthError('登录状态已变化，请重新请求');
+   if(epoch===this.epoch&&error.code!=='AUTH_CANCELLED')this.recovery={code:error.code,message:operationError(error,'凭证保存失败，请重新登录'),stage:'storage'};
+   throw error;
+  }
   return session;
  });}
  async getSession(force=false){
@@ -70,7 +107,7 @@ export class OAuthAccount {
   })();this.refreshing={epoch,identity:saved.identity,task};
   try{return await task;}finally{if(this.refreshing?.task===task)this.refreshing=null;}
  }
- cancelPending(){this.epoch++;this.clearSilentRecovery();this.pending?.controller.abort();this.repairController?.abort();this.pending=null;this.polling=null;this.stopListener?.();}
+ cancelPending(){this.epoch++;this.reads.abort();this.reads=new AbortController();this.clearSilentRecovery();this.pending?.controller.abort();this.repairController?.abort();this.pending=null;this.polling=null;this.stopListener?.();}
  async cancel(){if(this.pending?.credentialCommitted)return{status:'authenticated',authorized:true};this.cancelPending();return{status:'cancelled'};}
  async refresh(){await this.getSession(true);return{ok:true};}
  async repair(){
@@ -82,16 +119,9 @@ export class OAuthAccount {
   const task=this.mutate(async()=>{
    try{
     if(!valid())throw oauthError('凭证操作已取消');
-    const value=await this.sessions.get({interactive:true,signal});
+    const {session}=await this.sessions.repair({signal,valid});
     if(!valid())throw oauthError('凭证操作已取消');
-    let session;try{session=JSON.parse(value);}catch{}
-    if(!this.accessToken(session)||!session?.account?.id)throw oauthError('没有可恢复的有效凭证，请重新登录');
-    session.identity=this.sessionIdentity(session);
-    // A one-time system grant can read an old item without fixing its ACL.
-    // Move to a new owned item and require a silent read before publication.
-    await this.sessions.replace(JSON.stringify(session),{interactive:true,verifyInteractive:false,signal,valid,committed:()=>{
-     this.recovery=null;this.clearSilentRecovery();this.account=session.account;this.identity=session.identity;
-    }});
+    this.recovery=null;this.clearSilentRecovery();this.account=session.account;this.identity=this.sessionIdentity(session);
     this.accountChanged();return{ok:true,credentialRepaired:true};
    }catch(error){
     if(signal.aborted&&signal.reason?.name==='TimeoutError')error=Object.assign(new Error('凭证修复超时，未继续更改登录状态，请重试或重新登录'),{code:'EKEYCHAIN_TIMEOUT'});

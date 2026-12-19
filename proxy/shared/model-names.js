@@ -4,8 +4,6 @@ import {parseModelRef} from './llm/models.js';
 const tiers = {'旗舰': 'flagship', '高级': 'advanced', '基础': 'basic'};
 const slug = name => name.normalize('NFKC').toLowerCase().trim().replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '');
 
-// Public names belong at the provider boundary. Native catalogs, settings and
-// metadata bindings retain their original keys, including route-specific IDs.
 export function namedModels(source, models) {
   const names = models.map(model => {
     const name = typeof model.displayName === 'string' && model.displayName.trim() || model.id;
@@ -42,8 +40,6 @@ export function withModelNames(source, provider, { preserveIdSuffix = false } = 
     const result = await provider.setModel({...input, id: found?.model.id || input.id});
     return namedModels(source, result);
   };
-  // Bind native methods to the native provider: its internal discovery and wire
-  // validation must not accidentally consume the public renamed catalog.
   return new Proxy(provider, {get(target, key) {
     if (key === 'listModels') return listModels;
     if (key === 'execute') return execute;

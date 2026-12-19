@@ -1,4 +1,3 @@
-"""Packaged native routing, AI sidecar and installed-format Skill deletion, without inference."""
 import json, os, pathlib, socket, subprocess, tempfile, time, uuid, urllib.request, urllib.error
 root = pathlib.Path(__file__).resolve().parent.parent
 binary = root / 'dist/native/Daylight.app/Contents/MacOS/Daylight'
@@ -31,15 +30,21 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-conversations-') as tmp
         assert request('/api/v1/ai/state')[0]==401
         bearer={'Authorization':'Bearer '+(directory/'agent-token').read_text().strip()}
         assert request('/api/v1/ai/state',{**bearer,'Origin':'https://example.com'})[0]==401
-        assert cli('capabilities')['aiConversations']['operations']==['ai.conversation.delete']
-        snapshot=cli('conversations'); assert snapshot['conversations'][0]['id']==cid
-        assert request('/api/ai/state',{'X-Workbench-Token':web['token']})[1]['version']==snapshot['version']
-        args=['delete-conversation','--id',cid,'--updated-at',updated,'--expected-version',snapshot['version'],'--request-id',str(uuid.uuid4())]
-        assert cli(*args)['ok']
-        assert not (records/(cid+'.json')).exists()
-        assert cli('conversations')['conversations']==[]
-        assert cli('state')['state']==before['state']
-        stop(); boot()
-        assert cli(*args)['ok']; assert cli('conversations')['conversations']==[]
-        print('PASS: native AI routing, Bearer/Origin auth, Skill deletion, unchanged tasks, restart replay')
+        capabilities = cli('capabilities')
+        assert not {'aiConversations','focus','taskPlanning','calendarQuery'}.intersection(capabilities)
+        original=(records/(cid+'.json')).read_bytes()
+        focus=directory/'focus.json'
+        focus.write_bytes(b'{"archived":true}')
+        for _ in range(2):
+            headers={'X-Workbench-Token':web['token']}
+            for route in ['/api/v1/ai/state','/api/v1/focus/state','/api/v1/calendar']:
+                assert request(route,bearer)[0]==404
+            for route in ['/api/ai/state','/api/ai/conversations','/api/focus/state','/api/calendar','/internal/quick-activity','/ai.js']:
+                assert request(route,headers)[0]==404
+            assert request('/api/ai/settings',headers)[0]==200
+            assert (records/(cid+'.json')).read_bytes()==original
+            assert focus.read_bytes()==b'{"archived":true}'
+            assert cli('state')['state']==before['state']
+            if _==0: stop(); web=boot()
+        print('PASS: retired routes rejected, quick settings reachable, historical files intact after restart')
     finally: stop()

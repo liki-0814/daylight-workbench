@@ -40,7 +40,6 @@ export const sourceDescription = {
 };
 
 export class QwenWorkProvider {
-  // The office gateway reports zero as an actual credit allocation.
   quotaOptions = {allowZeroLimit: true};
   constructor({dataDir, fetchImpl = fetch, now = Date.now, config = loadConfig(dataDir), auth, credentials} = {}) {
     this.fetchImpl = fetchImpl;

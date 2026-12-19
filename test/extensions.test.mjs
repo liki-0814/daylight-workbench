@@ -1,3 +1,4 @@
+import { commandEnvironment } from '../fixtures/extensions/commands.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -14,10 +15,11 @@ async function fixture(t, options = {}) {
   const temp = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'daylight-extensions-')));
   const agentsRoot = path.join(temp, 'agents'), clientRoots = Object.fromEntries(['codex', 'qoder', 'pi'].map(id => [id, path.join(temp, id)]));
   if (options.selectClients !== false) { await fs.mkdir(path.join(agentsRoot, 'daylight'), { recursive: true }); await fs.writeFile(path.join(agentsRoot, 'daylight/clients.json'), JSON.stringify({ schemaVersion: 1, clients: [], selectedClients: ['codex', 'qoder', 'pi'] })); }
-  const service = await createExtensionsService({ agentsRoot, clientRoots, environment: { PATH: '' }, cacheMs: 0, ...options });
+  const environment = await commandEnvironment(temp, ['codex', 'qodercli', 'pi', 'localcli']);
+  const service = await createExtensionsService({ agentsRoot, clientRoots, home: temp, environment, cacheMs: 0, ...options });
   t.after(async () => { await service.close(); await fs.rm(temp, { recursive: true, force: true }); });
   const apply = async (action, requestId = randomUUID()) => { const plan = await service.prepare(action); return service.apply({ requestId, expectedVersion: plan.expectedVersion, planId: plan.planId, action: plan.normalizedAction }); };
-  return { temp, agentsRoot, clientRoots, service, apply };
+  return { temp, agentsRoot, clientRoots, environment, service, apply };
 }
 
 test('listing missing canonical root and prepare are read only; standard YAML and unknown metadata survive edits', async t => {
@@ -176,7 +178,7 @@ test('idempotent receipts survive service restart, changed action/preview/extern
   const request = { requestId: 'repeat-request-id', expectedVersion: plan.expectedVersion, planId: plan.planId, action: plan.normalizedAction };
   const applied = await f.service.apply(request); assert.deepEqual(await f.service.apply(request), applied);
   assert.deepEqual(await f.service.apply({ action: { content: request.action.content, directory: request.action.directory, type: request.action.type }, planId: request.planId, expectedVersion: request.expectedVersion, requestId: request.requestId }), applied);
-  const second = await createExtensionsService({ agentsRoot: f.agentsRoot, clientRoots: f.clientRoots, environment: { PATH: '' } }); t.after(() => second.close()); assert.deepEqual(await second.apply(request), applied);
+  const second = await createExtensionsService({ agentsRoot: f.agentsRoot, clientRoots: f.clientRoots, home: f.temp, environment: f.environment }); t.after(() => second.close()); assert.deepEqual(await second.apply(request), applied);
   await assert.rejects(second.apply({ ...request, action: { ...action, content: content('example', 'different') } }), /其他变更/);
   const skill = (await f.service.state(true)).skills[0], edit = await f.service.prepare({ type: 'skill.update', id: skill.id, content: content('example', 'proposal') });
   await fs.writeFile(path.join(f.agentsRoot, 'skills', 'example', 'SKILL.md'), content('example', 'external'));
@@ -238,7 +240,7 @@ test('CLI registration is read-only until applied, persists on restart and joins
   await assert.rejects(fs.stat(f.agentsRoot), { code: 'ENOENT' }); await assert.rejects(fs.stat(client.root), { code: 'ENOENT' });
   const registered = await f.apply(action); assert.deepEqual(registered.changedIds, [client.id]);
   assert.equal((await fs.stat(path.join(f.agentsRoot, 'daylight/clients.json'))).mode & 0o777, 0o600);
-  const second = await createExtensionsService({ agentsRoot: f.agentsRoot, clientRoots: f.clientRoots, environment: { PATH: '' } }); t.after(() => second.close());
+  const second = await createExtensionsService({ agentsRoot: f.agentsRoot, clientRoots: f.clientRoots, home: f.temp, environment: f.environment }); t.after(() => second.close());
   const installed = (await second.state(true)).clients.find(item => item.id === client.id); assert.equal(installed.custom, true); assert.equal(installed.installed, true); assert.equal(installed.skillsRoot, path.join(client.root, client.skillsDirectory));
   assert.equal((await second.detail(client.id)).kind, 'client');
   await f.apply({ type: 'skill.create', directory: 'example', content: content() }); const skill = (await second.state(true)).skills[0];
@@ -274,11 +276,17 @@ test('CLI registration refuses duplicate destinations, master aliases, traversal
 
 test('invalid CLI files are preserved and block registration/link writes while other sources remain manageable', async t => {
   const f = await fixture(t), file = path.join(f.agentsRoot, 'daylight/clients.json'); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, 'invalid-preserved');
-  const state = await f.service.state(true); assert.equal(state.clientsValid, false); assert.ok(state.diagnostics.some(issue => issue.code === 'CLIENTS_FORMAT')); assert.equal(state.clients.length, 3);
+  const state = await f.service.state(true); assert.equal(state.clientsValid, false); assert.ok(state.diagnostics.some(issue => issue.code === 'CLIENTS_FORMAT')); assert.deepEqual(state.clients, []);
+  await assert.rejects(f.service.detail('codex'), { status: 404 });
   await f.apply({ type: 'skill.create', directory: 'example', content: content() }); const skill = (await f.service.state(true)).skills[0];
   await assert.rejects(f.service.prepare({ type: 'binding.connect', id: skill.id, clientId: 'codex' }), /登记配置/);
   await assert.rejects(f.service.prepare({ type: 'client.save', client: {} }), /修复 CLI/); assert.equal(await fs.readFile(file, 'utf8'), 'invalid-preserved');
   await assert.rejects(fs.stat(f.clientRoots.codex), { code: 'ENOENT' }); assert.equal((await f.service.detail(skill.id)).content, content());
+  await fs.writeFile(file, JSON.stringify({ schemaVersion: 1, clients: [], selectedClients: ['codex'] }));
+  const recovered = await f.service.state(true);
+  assert.equal(recovered.clientsValid, true);
+  assert.deepEqual(recovered.clients.map(client => client.id), ['codex', 'qoder', 'pi']);
+  assert.deepEqual(recovered.skills[0].bindings.map(binding => binding.clientId), ['codex']);
 });
 
 test('CLI unregister preserves existing unowned links and safely removes missing owned records', async t => {

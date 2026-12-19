@@ -9,7 +9,6 @@ import {upstreamError} from './upstream-error.js';
 import {applyMessageCachePolicy} from './prompt-cache.js';
 export const invalid=(message,param)=>Object.assign(new Error(message),{status:400,code:'invalid_request',param});
 const decoders={chat:decodeChatRequest,messages:decodeMessagesRequest,responses:decodeResponsesRequest};
-// Decode only when an event adapter needs canonical messages; native relays retain raw fields.
 export function decodeRequest(raw,protocol){
  try{return {...decoders[protocol](protocol==='responses'?normalizeResponsesHints(raw):raw),raw};}
  catch{throw invalid('请求格式不正确，请检查消息与工具字段');}
@@ -17,11 +16,9 @@ export function decodeRequest(raw,protocol){
 const allowed={chat:'model messages tools tool_choice stream stream_options max_tokens max_completion_tokens reasoning_effort service_tier parallel_tool_calls store prompt_cache_key prompt_cache_retention',responses:'model input instructions tools tool_choice stream max_output_tokens reasoning service_tier parallel_tool_calls store prompt_cache_retention',messages:'model messages system tools tool_choice stream max_tokens thinking output_config'};
 function normalizeResponsesHints(raw){
   raw=structuredClone(raw);
-  // These are optional output/cache hints, not resumable upstream state.
   if(raw.prompt_cache_key!==undefined){if(raw.prompt_cache_key!==null&&typeof raw.prompt_cache_key!=='string')throw invalid('prompt_cache_key 需为字符串');delete raw.prompt_cache_key;}
   if(raw.include!==undefined){if(!Array.isArray(raw.include)||raw.include.some(v=>v!=='reasoning.encrypted_content'))throw invalid('跨协议仅支持默认推理输出提示');delete raw.include;}
   if(raw.reasoning?.summary==='auto'){delete raw.reasoning.summary;}
-  // Daylight's translated summaries are display text, never opaque reasoning state.
   if(Array.isArray(raw.input))raw.input=raw.input.filter(item=>!(item.type==='reasoning'&&item.id?.startsWith('rs_daylight-')&&!Object.hasOwn(item,'encrypted_content')&&Object.keys(item).every(k=>['type','id','summary'].includes(k))&&Array.isArray(item.summary)&&item.summary.every(p=>p.type==='summary_text'&&typeof p.text==='string')));
  return raw;
 }
@@ -54,11 +51,8 @@ export function convertRequest(raw,from,to){
  if(raw.output_config&&Object.keys(raw.output_config).some(k=>k!=='effort'))throw invalid('该 output_config 需使用原生协议');
  if(Array.isArray(seq)&&seq.some(m=>m.reasoning_content||Array.isArray(m.content)&&m.content.some(b=>b.type==='tool_result')&&m.content.some(b=>b.type!=='tool_result')))throw invalid('混合工具结果或推理历史需使用原生协议');
  const c=decoders[from](raw),out={model:raw.model,stream:true};
- // Incoming histories come from clients that can crash mid-turn; repair the batch structure rather
- // than stranding the conversation. The re-decode below still asserts what we actually send.
  const param=from==='responses'?'input':'messages';
  const {turns,repair}=repairToolTurns(c.messages);
- // An all-orphan history leaves nothing to ask; say so instead of sending an empty request upstream.
  if(!turns.length&&repair)throw invalid(`工具历史不完整，修复后已无可发送消息（丢弃 ${repair.dropped.length} 个孤立结果）`,param);
  const max=outputBudget(raw);
  const effort=reasoningEffort(raw);
@@ -66,10 +60,7 @@ export function convertRequest(raw,from,to){
  const texts=x=>typeof x==='string'?[{type:'text',text:x}]:x||[];
  const image=(url,target)=>{if(target==='messages'){const m=/^data:([^;]+);base64,(.*)$/s.exec(url);return{type:'image',source:m?{type:'base64',media_type:m[1],data:m[2]}:{type:'url',url}};}return target==='chat'?{type:'image_url',image_url:{url}}:{type:'input_image',image_url:url};};
  const content=(x,role)=>texts(x).map(p=>p.type==='image'?image(p.url,to):{type:to==='responses'?(role==='assistant'?'output_text':'input_text'):'text',text:p.text}).filter(p=>['image','image_url','input_image'].includes(p.type)||typeof p.text==='string'&&p.text.length>0);
- // Chat-completions upstreams expect assistant history as a plain string; block arrays leak into replies.
  const chatContent=(x,role)=>{const parts=content(x,role);if(parts.every(p=>p.type==='text'))return parts.map(p=>p.text).join('');return parts;};
- // Tool results follow each protocol's wire shape: Chat is text-only (images move to their own user
- // turn), Messages keeps native image blocks inside tool_result, Responses uses input_* part arrays.
  const toolParts=x=>texts(x),toolImages=x=>toolParts(x).filter(p=>p.type==='image'&&p.url);
  const toolText=x=>{const parts=toolParts(x),text=parts.filter(p=>p.type==='text'&&p.text).map(p=>p.text).join('\n');return text||(toolImages(x).length?'(see attached image)':'(no tool output)');};
  const toolOutput=x=>{const images=toolImages(x),text=toolText(x);return images.length?[{type:'input_text',text},...images.map(p=>({type:'input_image',detail:'auto',image_url:p.url}))]:text;};
@@ -83,7 +74,6 @@ export function convertRequest(raw,from,to){
   out.input=turns.flatMap(({message:m,results})=>[...(texts(m.content).length?[{role:m.role,content:content(m.content,m.role)}]:[]),...(m.toolCalls||[]).map(t=>({type:'function_call',call_id:t.id,name:t.name,arguments:t.arguments})),...results.map(r=>({type:'function_call_output',call_id:r.toolCallId,output:toolOutput(r.content)}))]);
   if(max!==undefined)out.max_output_tokens=max;if(effort)out.reasoning={effort};
  }else if(to==='chat'){
-  // Chat upstreams usually omit final counters unless explicitly requested.
   out.stream_options={include_usage:true};
   out.messages=[...(c.system?[{role:'system',content:c.system}]:[]),...turns.flatMap(({message:m,results})=>[
    {role:m.role,content:m.role==='assistant'?chatContent(m.content,m.role):content(m.content,m.role),...(m.toolCalls?.length?{tool_calls:m.toolCalls.map(t=>({id:t.id,type:'function',function:{name:t.name,arguments:t.arguments}}))}:{})},
@@ -109,9 +99,7 @@ export function convertRequest(raw,from,to){
  if(raw.parallel_tool_calls!==undefined){if(to==='messages')out.tool_choice={...(out.tool_choice||{type:'auto'}),disable_parallel_tool_use:!raw.parallel_tool_calls};else out.parallel_tool_calls=raw.parallel_tool_calls;}
  if(raw.tool_choice?.disable_parallel_tool_use!==undefined&&to!=='messages')out.parallel_tool_calls=!raw.tool_choice.disable_parallel_tool_use;
  if(raw.service_tier!==undefined)out.service_tier=raw.service_tier;
- // OpenAI protocols share cache hints. Never invent an Anthropic TTL from them.
  if(to!=='messages')Object.assign(out,cacheHints);
- // Re-decode the generated wire shape to catch any converter that breaks batch structure.
  toolTurns(decoders[to](out).messages,to==='responses'?'input':'messages');
  return out;
 }

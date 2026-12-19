@@ -1,21 +1,14 @@
-// Keep source module locations intact (import.meta.url is part of the runtime
-// contract), while using esbuild's dependency graph to remove unreachable files.
 import { transform } from 'esbuild';
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {browserRuntime,dependencyFiles,htmlEntries} from './runtime-graph.mjs';
 
-// Browser windows, native JavaScriptCore and spawned helper processes have
-// independent entry points. Dynamic MCP startup must be retained explicitly.
 const nativeAssets = ['native-core.js'];
-const nodeEntries = ['proxy/sidecar.mjs', 'ai/sidecar.mjs', 'ai/mcp-server.mjs', 'ai/adapters/pi-extension.mjs', 'agent-api.mjs', 'tray-model.mjs'];
+const nodeEntries = ['proxy/sidecar.mjs', 'ai/sidecar.mjs', 'agent-api.mjs', 'tray-model.mjs'];
 
 async function minimizeWeb(publicDir, files) {
   const report = { files: [], beforeBytes: 0, afterBytes: 0 };
-  // Keep shared task modules in source form for package inspection. Native
-  // consumers use native-core.js; other web modules retain URLs and public
-  // exports, so no caller or relative resource path changes.
   const nativeScripts = new Set(['model.js', 'task-view.js']);
   for (const file of files) {
     const relative = path.relative(publicDir, file);
@@ -40,7 +33,6 @@ export async function trimRuntime(resources) {
   for(const file of nativeAssets)assets.add(path.join(resources,file));
   const helpers=await dependencyFiles(resources,nodeEntries,'node');
   const keep=new Set([...assets,...web,...helpers]);
-  // The compiled SDK emits a legal-comment companion next to its module.
   for (const file of helpers) {
     const notice = file + '.LEGAL.txt';
     try { await readFile(notice); keep.add(notice); }

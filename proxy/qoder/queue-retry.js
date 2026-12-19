@@ -1,7 +1,5 @@
 import {setTimeout as sleep} from 'node:timers/promises';
 
-// Reserve separate retry slots for callers sharing an account and model.
-// Only rejected, pre-output requests enter this queue; successful streams do not.
 export class QueueRetry {
   constructor({now = Date.now, wait = sleep} = {}) {
     this.now = now;

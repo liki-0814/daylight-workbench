@@ -5,11 +5,15 @@ import {RequestTrace} from './shared/request-records.js';
 import {events,observeResponse} from './shared/protocol.js';
 import {normalizeQuota} from './shared/quota.js';
 
-export const legacyReadResources={'pi.state':'/api/cli/pi/state','qoder.credits':'/api/qoder/credits','agy.quota':'/api/agy/quota','grok.quota':'/api/grok/quota','kimi.quota':'/api/kimi-proxy/quota','codex.quota':'/api/codex-proxy/quota','copilot.quota':'/api/proxy/sources/copilot/quota','qwenwork.quota':'/api/proxy/sources/qwenwork/quota','qoder.login':'/api/proxy/status'};
+export const legacyReadResources={'pi.state':'/api/cli/pi/state','qoder.credits':'/api/qoder/credits','qoder-cn.quota':'/api/proxy/sources/qoder-cn/quota','workbuddy.quota':'/api/proxy/sources/workbuddy/quota','agy.quota':'/api/agy/quota','grok.quota':'/api/grok/quota','kimi.quota':'/api/kimi-proxy/quota','codex.quota':'/api/codex-proxy/quota','copilot.quota':'/api/proxy/sources/copilot/quota','qwenwork.quota':'/api/proxy/sources/qwenwork/quota','qoder.login':'/api/proxy/status'};
 export function createLegacyReader(call) {
  return async(resource,options={})=>{
   if(resource==='pi.prepare')return call('/api/cli/pi/prepare',options);
-  const route=legacyReadResources[resource];if(!route)fail('读取资源不存在');
+  if(typeof resource!=='string')fail('读取资源不存在');
+  const custom=/^(custom:[a-zA-Z0-9_-]{1,100})\.quota$/.exec(resource);
+  if(custom)return call('/api/proxy/sources/'+encodeURIComponent(custom[1])+'/quota');
+  if(!Object.hasOwn(legacyReadResources,resource))fail('读取资源不存在');
+  const route=legacyReadResources[resource];
   if(resource==='pi.state'&&Object.keys(options).some(k=>!['api','refresh'].includes(k)))fail('Pi 参数无效');
   const query=resource==='pi.state'?new URLSearchParams({...options.api?{api:options.api}:{},...options.refresh?{refresh:'1'}:{}}).toString():'';
   let result=await call(route+(query?'?'+query:''));
@@ -23,7 +27,6 @@ export function createLegacyReader(call) {
 
 const legacy={qoder:'qoder',agy:'agy',grok:'grok','codex-proxy':'codex','kimi-proxy':'kimi'};
 
-// Direct operations and HTTP routes share this boundary. No fake req/res for tools.
 export function createManagement({registry,router,sourceState,records,viewSettings,status,sources,service,pi,metadata,jobs,getTools}){
  const {providers,custom}=registry;
  async function syncPiAfterChange(result){
@@ -45,9 +48,10 @@ export function createManagement({registry,router,sourceState,records,viewSettin
   const models=await source.setModel(input);router.setCatalog(id,models,undefined,source);
   return input.field==='enabled'?syncPiAfterChange({models}):{models};
  }
- async function syncSources(){
+ async function syncSources({refreshCatalogs=true}={}){
   const {next,removed}=await registry.sync();
   for(const id of removed)router.invalidateSource(id);
+  if(!refreshCatalogs)return;
   for(const [id,p] of Object.entries(next))if(registry.isVisible(id))router.setCatalog(id,await p.listModels(),undefined,p);
  }
  async function discoverCustom(input,{withKeys=false}={}){
@@ -75,8 +79,6 @@ export function createManagement({registry,router,sourceState,records,viewSettin
    await p.auth.repair();sourceState.invalidate(id);router.invalidateSource(id);
    const recovery=p.auth.recovery;
    if(recovery?.code?.startsWith('EKEYCHAIN'))return{ok:false,credentialRepaired:false,connected:false,code:recovery.code,error:recovery.message};
-   // Repair verifies keychain access only. Provider discovery can refresh tokens
-   // and outlive this operation's authorization budget; run it separately.
    return{ok:true,credentialRepaired:true,connectionChecked:false};
   }
   if(operation==='refresh'){const result=await p.auth?.refresh?.();return result?.url?result:catalogStatus(id,true);}
@@ -112,7 +114,10 @@ export function createManagement({registry,router,sourceState,records,viewSettin
  }
  async function customOperation(operation,input){
   if(!custom)fail('自定义上游未启用',404);
-  if(operation==='sources'){await metadata?.refresh();const sources=await custom.list();return{sources:metadata?sources.map(s=>({...s,models:metadata.enrich('custom:'+s.id,s.models),keys:s.keys?.map(k=>({...k,models:metadata.enrich('custom:'+s.id,k.models)}))})):sources,conflicts:router.conflicts};}
+  if(operation==='sources'){
+   const sources=await custom.list({migrationStatus:true});
+   return{sources:metadata?sources.map(s=>({...s,models:metadata.enrich('custom:'+s.id,s.models),keys:s.keys?.map(k=>({...k,models:metadata.enrich('custom:'+s.id,k.models)}))})):sources,conflicts:router.conflicts};
+  }
   if(operation==='key')return{apiKey:await custom.readKey(input.id,input.keyId)};
   if(operation==='save'){const source=await custom.save(input);sourceState.invalidate('custom:'+source.id);await syncSources();return syncPiAfterChange({source});}
   if(operation==='credentials'){const source=await custom.resaveCredentials(input);sourceState.invalidate('custom:'+source.id);await syncSources();return{source};}
@@ -195,15 +200,34 @@ export function createManagement({registry,router,sourceState,records,viewSettin
    if(op==='models/setting')return updateModel(id,input);
   }else{
    requireMethod(op==='models/setting'||op==='test'||op==='auth/login'||op==='auth/cancel'?'POST':'GET');
-   if(op==='quota')return providers[id].quota(); // Original shapes stay intact.
+   if(op==='quota')return providers[id].quota();
    if(op==='test'&&id==='kimi'){const result=await inferenceCheck(id);return{...result,message:'Kimi 推理请求成功；流式与工具调用需分别验证。'};}
    if(op==='models'&&['agy','grok'].includes(id)){const result=await sourceOperation(id,op,input,query);return{...result,discoveredAt:new Date(registry.snapshot(id).checkedAt).toISOString()};}
    return sourceOperation(id,op,input,query);
   }
   fail('接口不存在',404);
  }
+ async function migrateKey(req,res){
+  if(req.method!=='POST'||!custom)fail('接口不存在',404);
+  const input=await readBody(req,4096);
+  if(res.destroyed)return;
+  const controller=new AbortController(),cancel=()=>controller.abort();
+  res.once('close',cancel);
+  try{
+   const result=await custom.migrateKey(input,{signal:controller.signal});
+   sourceState.invalidate('custom:'+input.id);
+   try{await syncSources({refreshCatalogs:false});}
+   catch{fail('Key 已迁移，但代理未能加载新配置，请重新加载来源',500);}
+   send(res,200,{migrated:result.migrated,revision:result.revision});
+  }finally{res.off('close',cancel);}
+ }
  async function handle(req,res){
-  try{const input=req.method==='GET'?undefined:await readBody(req);if(input!==undefined&&(!input||typeof input!=='object'||Array.isArray(input)))fail('请求格式不正确');send(res,200,await call(req.url,input,req.method));}
+  try{
+   if(req.url==='/api/proxy/custom/sources/migrate-key')return await migrateKey(req,res);
+   const input=req.method==='GET'?undefined:await readBody(req);
+   if(input!==undefined&&(!input||typeof input!=='object'||Array.isArray(input)))fail('请求格式不正确');
+   send(res,200,await call(req.url,input,req.method));
+  }
   catch(error){send(res,error.status||502,{error:operationError(error)});}
  }
  return{handle,call,listModels,discoverCustom,testCustom:(id,model)=>inferenceCheck('custom:'+id,model),syncSources};

@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import { buildNativeCore } from '../scripts/build-native-core.mjs';
-import { resolveRoute, webAssets } from '../core/contracts.js';
+import { capabilities, resolveRoute, webAssets } from '../core/contracts.js';
 
 test('the generated native entry loads without Node or source-text rewriting', async () => {
   const context = vm.createContext({ randomUUID, structuredClone, console });
@@ -14,7 +14,34 @@ test('the generated native entry loads without Node or source-text rewriting', a
   const next = core.applyAction(state, { type: 'task.create', title: 'native UUID' }, '2026-10-04');
   assert.match(next.tasks[0].id, /^[a-f0-9-]{36}$/);
   assert.equal(core.taskQuery(next, 1, {status:'open'}).tasks.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(core.resolveRoute('/api/v1/ai/actions','POST'))), resolveRoute('/api/v1/ai/actions','POST'));
+  for (const route of [resolveRoute, core.resolveRoute]) {
+    for (const [endpoint, method] of [['calendar', 'GET'], ['focus/state', 'GET'], ['focus/actions', 'POST'], ['ai/state', 'GET'], ['ai/actions', 'POST']]) {
+      const result = route('/api/v1/' + endpoint, method);
+      assert.equal(result.auth, 'agent');
+      assert.equal(result.handler, 'missing');
+    }
+    assert.equal(route('/api/ai/quick', 'POST').handler, 'ai');
+    assert.equal(route('/api/v1/actions', 'POST').handler, 'actions');
+  }
+  const caps = JSON.parse(JSON.stringify(core.capabilities()));
+  assert.deepEqual(caps, capabilities());
+  assert.deepEqual(caps.taskQuery.scope, ['all']);
+  for (const key of ['focus', 'calendarQuery', 'taskPlanning', 'aiConversations']) assert.ok(!Object.hasOwn(caps, key));
+  assert.ok(caps.proxy && caps.extensions);
+  assert.ok(!Object.keys(caps.operations).some(key => key.startsWith('plan.')));
+  assert.doesNotMatch(caps.operations['task.create'], /today|planDay/);
+  assert.throws(() => core.taskQuery(next, 1, {scope:'today'}), error => error.status === 400);
+  assert.throws(() => core.applyAction(next, {type:'task.create', title:'旧请求', today:true}, '2026-10-04'));
+  const migrate = '/api/proxy/custom/sources/migrate-key';
+  for (const route of [resolveRoute, core.resolveRoute]) {
+    assert.deepEqual({ ...route(migrate, 'POST') }, { auth: 'webOrigin', handler: 'proxy', target: migrate });
+    for (const method of ['GET', 'PUT', 'DELETE']) assert.equal(route(migrate, method).handler, 'missing');
+    for (const path of ['/api/v1/proxy/custom/sources/migrate-key', '/api/proxy-tools/migrate-key',
+      '/api/proxy/./custom/sources/migrate-key', '/api/v1/proxy/../proxy/custom/sources/migrate-key',
+      '/api/v1/proxy/%2e%2e/proxy/custom/sources/migrate-key', migrate + '#fragment']) {
+      assert.equal(route(path, 'POST').handler, 'missing');
+    }
+  }
   assert.equal(core.capabilities().taskQuery.path, '/api/v1/tasks');
   assert.equal(core.latestReleaseURL(), 'https://api.github.com/repos/liki-0814/daylight-workbench/releases/latest');
   assert.equal(core.interpretRelease('0.5.1', 404, null).status, 'none');

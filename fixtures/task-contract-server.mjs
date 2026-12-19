@@ -1,5 +1,3 @@
-// Exercise the real HTTP server with isolated model/extension dependencies.
-// CLI startup and shutdown remain covered by test/web.test.mjs.
 import {createTaskWorkbench,closeWorkbench} from './workbench.mjs';
 if(!process.env.WORKBENCH_DATA_DIR||!process.env.PORT)throw Error('Task contract server requires an isolated directory and port');
 const server=await createTaskWorkbench(process.env.WORKBENCH_DATA_DIR);

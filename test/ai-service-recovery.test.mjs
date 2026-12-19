@@ -13,5 +13,5 @@ test('failed lazy AI initialization can retry after configuration is repaired',a
  const read=()=>fetch(base+'/api/ai/settings',{headers:{'x-workbench-token':state.token}});
  assert.equal((await read()).status,500);
  await writeFile(path.join(dataDir,'ai/settings.json'),JSON.stringify({backend:'codex',codex:{path:'',model:'',effort:'',contextWindow:null},qoder:{path:'',model:'',effort:'',contextWindow:null}}));
- const response=await read();assert.equal(response.status,200);assert.equal((await response.json()).settings.backend,'codex');
+ const response=await read();assert.equal(response.status,200);assert.equal((await response.json()).settings.backend,'pi');
 });

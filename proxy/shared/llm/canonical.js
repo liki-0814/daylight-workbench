@@ -12,8 +12,6 @@ export function normalizeEffort(value) {
     if (v === "disabled" || v === "off") return "none";
     return REASONING_EFFORTS.includes(v) ? v : undefined;
 }
-// Canonical requests carry instructions separately from user/assistant/tool history.
-// OpenAI system and developer roles are instruction aliases at this boundary.
 export function normalizeInstructions(messages, instructions) {
     const texts = instructions ? [instructions] : [];
     const history = [];

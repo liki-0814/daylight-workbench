@@ -31,7 +31,6 @@ function wrapperError(json) {
   if (json.error != null) return typeof json.error === 'string' ? json.error : json.error.message ?? json.message ?? 'upstream error';
 }
 
-// Unwrap Qoder's SSE envelope, then use the common Chat stream parser.
 export class QoderDeframer {
   sse = new SseParser();
   chat = new OpenAiChatStreamParser();

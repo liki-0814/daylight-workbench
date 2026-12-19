@@ -1,4 +1,3 @@
-// Optional UI acceptance: node scripts/check-copilot-browser.mjs /path/to/playwright [output]
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import os from 'node:os';

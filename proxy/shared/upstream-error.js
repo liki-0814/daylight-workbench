@@ -1,5 +1,3 @@
-// Upstreams may echo prompts, credentials or image data in their error messages.
-// Only allowlisted metadata and locally generated summaries may leave this module.
 const summaries = {
   tool_result_sequence: '工具调用与结果顺序不匹配，请检查完整工具批次和历史',
   context_length: '请求超过上游上下文限制，请缩减历史或附件',
@@ -30,14 +28,12 @@ export function upstreamError(body, status, headers) {
   else if (/unsupported_parameter|unknown parameter|unrecognized.{0,20}(parameter|argument)/i.test(text)) reason = 'unsupported_parameter';
   const details = safeErrorDetails({param:detail?.param,reason,
     upstreamRequestId: token(headers?.get('x-request-id')) ?? token(headers?.get('request-id')) ?? token(root?.request_id) ?? token(body?.request_id),
-    // Authentication may be recovered by a different configured source/key.
     retryable: !reason && ([401,403,404,408,429].includes(status) || status >= 500),
   });
   return Object.assign(new Error(`上游请求失败（${status}）${details.summary ? '：' + details.summary : ''}`), {status,code,...details});
 }
 
 export async function readUpstreamError(response) {
-  // One total deadline and a hard byte limit; neither slow reads nor cancellation may block errors.
   let reader, timer, body;
   try {
     reader = response.body?.getReader();
@@ -53,7 +49,7 @@ export async function readUpstreamError(response) {
         chunks.push(Buffer.from(part.value));
       }
     }
-  } catch { /* Malformed and unreadable bodies still preserve the HTTP status and headers. */ }
+  } catch {   }
   finally {
     clearTimeout(timer);
     if (reader) { void reader.cancel().catch(() => {}); reader.releaseLock(); }

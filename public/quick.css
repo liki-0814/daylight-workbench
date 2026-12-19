@@ -2,15 +2,13 @@
   color-scheme: light;
   font-family: var(--font-ui);
   font-synthesis: none;
-  --ink:var(--workbench-text);
-  --secondary:var(--muted);
+  --ink: var(--workbench-text);
+  --secondary: var(--muted);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; background: transparent; }
 body { display: grid; place-items: center; color: var(--ink); }
 
-/* Only the standalone preview supplies a backdrop. The AppKit panel supplies
-   the real behind-window material; never paint an opaque WebKit rectangle. */
 html:not(.embedded) body { padding: 20px; background: var(--workbench-background); }
 .quick-shell {
   display: flex;
@@ -18,23 +16,41 @@ html:not(.embedded) body { padding: 20px; background: var(--workbench-background
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius:var(--radius-overlay);
-  background: rgba(255, 255, 255, .26);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55);
+  border-radius: var(--radius-overlay);
+  background: rgba(250, 249, 245, .56);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .72);
   -webkit-user-select: none;
   user-select: none;
 }
 html:not(.embedded) .quick-shell {
   max-width: var(--quick-panel-width);
   height: var(--quick-height, 110px);
-  background: var(--paper);
-  box-shadow:var(--shadow-overlay);
+  background: rgba(250, 249, 245, .94);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-overlay);
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
 }
-.quick-form { display: flex; align-items: center; gap: 14px; flex: 0 0 66px; min-height: 66px; padding: 0 22px; margin: 0; }
-.quick-glyph { display: flex; flex: 0 0 auto; color: var(--accent); }
-.quick-glyph svg { width: 21px; height: 21px; }
+.quick-form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 64px;
+  min-height: 64px;
+  padding: 0 20px;
+  margin: 0;
+}
+.quick-glyph {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--selection-background);
+  color: var(--accent);
+}
+.quick-glyph svg { width: 17px; height: 17px; }
 .quick-input {
   flex: 1;
   min-width: 0;
@@ -45,72 +61,116 @@ html:not(.embedded) .quick-shell {
   background: transparent;
   color: var(--ink);
   caret-color: var(--accent);
-  font: 400 var(--font-capture-size)/var(--font-capture-line) var(--font-ui);
+  font: 450 var(--font-capture-size)/var(--font-capture-line) var(--font-ui);
+  letter-spacing: -0.01em;
   -webkit-user-select: text;
   user-select: text;
 }
-/* The palette uses its caret for input focus; the shared form ring is redundant here. */
 .quick-shell .quick-input:focus-visible { outline: none; }
-.quick-input::placeholder { color: var(--secondary); opacity: 1; }
+.quick-input::placeholder { color: var(--secondary); font-weight: 400; opacity: 1; }
 .quick-input::selection { background: var(--selection-background); color: var(--ink); }
 .quick-close {
   display: grid;
   place-items: center;
-  flex: 0 0 32px;
-  height: 28px;
-  padding: 0;
-  border:1px solid var(--control-border);
-  background: rgba(255, 255, 255, .35);
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 36px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--soft);
   color: var(--secondary);
-  font: 400 var(--font-meta-size)/var(--font-meta-line) var(--font-ui);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
   cursor: pointer;
 }
-.quick-close:hover { background:var(--paper); color:var(--ink); }
-.quick-close:active { background: var(--selection-background); }
-.quick-close:focus-visible { outline:2px solid var(--focus-ring); outline-offset:3px; }
+.quick-close:hover { background: var(--paper); color: var(--ink); border-color: var(--control-border-hover); }
+.quick-close:active { background: var(--selection-background); color: var(--accent-ink); }
+.quick-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .quick-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex: 0 0 44px;
-  gap: 16px;
-  margin: 0 22px;
-  padding-bottom: 3px;
-  border-top:1px solid var(--line);
-  font-size: var(--font-caption-size);
-  line-height: var(--font-caption-line);
+  flex: 0 0 46px;
+  gap: 14px;
+  padding: 0 20px;
+  border-top: 1px solid var(--line);
+  font-size: var(--font-meta-size);
+  line-height: var(--font-meta-line);
   color: var(--secondary);
 }
-.quick-action { display: inline-flex; align-items: center; gap: 6px; }
-.keycap { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
-.keycap svg { width: 13px; height: 13px; }
+.quick-action { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+.keycap svg { width: 12px; height: 12px; }
 @media (max-width: 420px) {
   html:not(.embedded) body { padding: 12px; }
-  .quick-form { padding: 0 16px; gap: 10px; }
+  .quick-form { padding: 0 14px; gap: 10px; }
   .quick-input { font-size: var(--font-capture-size); }
-  .quick-footer { margin: 0 16px; }
+  .quick-footer { padding: 0 14px; gap: 8px; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .quick-shell, html:not(.embedded) .quick-shell { background: #f5f7fa; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .quick-shell, html:not(.embedded) .quick-shell {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .quick-shell [hidden] { display: none !important; }
-html:not(.embedded) .quick-shell:has(.quick-result:not([hidden])) { height: min(var(--quick-height, 480px), calc(100dvh - 40px)); }
-.quick-result { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 22px 16px; gap: 10px; }
-.quick-result-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; color: var(--secondary); font-size: var(--font-caption-size); }
+html:not(.embedded) .quick-shell:has(.quick-result:not([hidden])) {
+  height: min(var(--quick-height, 480px), calc(100dvh - 40px));
+}
+.quick-result {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 20px 14px;
+  gap: 8px;
+}
+.quick-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  color: var(--secondary);
+  font-size: var(--font-meta-size);
+}
 #quick-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #quick-buttons { flex-shrink: 0; }
 .quick-status { color: var(--secondary); font-size: var(--font-caption-size); }
-.quick-answer { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; font-size: var(--font-body-size); line-height: var(--font-body-line); }
-.quick-answer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.quick-answer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+  font-size: var(--font-body-size);
+  line-height: var(--font-body-line);
+}
+.quick-answer:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
 .quick-answer pre { white-space: pre-wrap; }
 #quick-mode { flex-shrink: 0; }
 .quick-footer .ui-segmented { --compact-control-height: 30px; }
-.quick-images { height: 80px; padding: 0 22px 12px; }
+.quick-images { height: 80px; padding: 0 20px 12px; }
 @media (max-width: 420px) {
-  .quick-images { padding-inline: 16px; }
-  .quick-result { padding-inline: 16px; }
-  .quick-footer { gap: 8px; }
+  .quick-images { padding-inline: 14px; }
+  .quick-result { padding-inline: 14px; }
   .quick-action { min-width: 0; }
   #quick-action { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 }

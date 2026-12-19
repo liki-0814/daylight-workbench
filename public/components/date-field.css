@@ -5,6 +5,7 @@
   gap: var(--field-label-gap);
   color: var(--muted);
   font-size: var(--font-label-size);
+  font-weight: 500;
   line-height: var(--font-label-line);
 }
 
@@ -15,13 +16,19 @@
   height: var(--form-control-height);
   min-height: var(--form-control-height);
   padding: var(--form-control-padding);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: var(--button-radius);
-  background: var(--paper);
-  color: var(--workbench-text);
+  background: var(--control-background);
+  color: var(--control-text);
   font: inherit;
+  font-weight: 400;
   font-size: var(--font-control-size);
   line-height: var(--font-control-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-date-field input:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
 }
 
 .ui-date-field-compact input {

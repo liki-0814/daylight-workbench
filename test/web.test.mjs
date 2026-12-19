@@ -12,7 +12,6 @@ const entry = fileURLToPath(new URL('../server.mjs', import.meta.url));
 async function fixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), 'daylight-web-')), bin = path.join(root, 'bin'), data = path.join(root, 'data'), browserLog = path.join(root, 'browser.json');
   await mkdir(bin);
-  // Web lifecycle tests must not use a developer's real account or external catalogs.
   const preload=path.join(root,'isolated-runtime.mjs');
   await writeFile(preload,`import {Secrets} from ${JSON.stringify(new URL('../proxy/shared/secrets.js',import.meta.url).href)};
 Secrets.prototype.run=async action=>{if(action==='get')return{};throw Error('Web fixture cannot change Keychain');};
@@ -94,4 +93,30 @@ test('invalid Web port fails before initialization', async t => {
     assert.equal((await run.exit).code, 1); assert.match(run.errors, /PORT 必须/);
     await assert.rejects(access(f.data));
   }
+});
+
+test('retired management routes cannot read or change history, quick answer is still isolated', async t => {
+  const { createTaskWorkbench, closeWorkbench } = await import('../fixtures/workbench.mjs');
+  const dir = await mkdtemp(path.join(tmpdir(), 'daylight-retired-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  await mkdir(path.join(dir, 'ai/conversations'), {recursive:true});
+  const history = ['ai/conversations/fixture.json', 'focus.json'];
+  for (const file of history) await writeFile(path.join(dir, file), 'opaque archived data');
+  const server = await createTaskWorkbench(dir, { aiAdapters: {} });
+  t.after(() => closeWorkbench(server));
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const state = await (await fetch(origin+'/api/state')).json();
+  const headers = {Origin:origin, 'X-Workbench-Token':state.token};
+  const bearer = {Authorization:'Bearer '+(await readFile(path.join(dir, 'agent-token'),'utf8')).trim()};
+  for (const route of ['/api/v1/calendar','/api/v1/focus/actions','/api/v1/ai/actions','/api/ai/conversations','/api/ai/state','/api/focus/state','/api/calendar','/internal/quick-activity']) {
+    const agent = route.startsWith('/api/v1/');
+    const method = route.endsWith('/actions') || route.endsWith('/conversations') ? 'POST' : 'GET';
+    if (agent) assert.equal((await fetch(origin+route, {method})).status,401);
+    assert.equal((await fetch(origin+route,{method,headers:agent?bearer:headers})).status,404,route);
+  }
+  assert.equal((await fetch(origin+'/api/ai/settings',{headers})).status,200);
+  assert.equal((await fetch(origin+'/api/ai/quick',{headers})).status,404);
+  for (const file of history) assert.equal(await readFile(path.join(dir,file),'utf8'),'opaque archived data');
+  assert.deepEqual(await (await fetch(origin+'/api/state')).json(),state);
 });

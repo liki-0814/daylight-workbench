@@ -6,30 +6,28 @@ import { icon } from './components/icons.js';
 import { actionButton } from './components/button.js';
 import { sidebarContent, revealNavigationItem } from './components/sidebar.js';
 import { disclosureSection } from './components/section.js';
-import { settingsPage, mountSettingsPreferences } from './components/settings-page.js';
+import { settingsPage } from './components/settings-page.js';
 import { mountAISettings } from './ai-settings.js';
 import { notesField, mountNotes } from './components/task-notes.js';
 import { createTaskClient } from './task-client.js';
 import { taskRow as renderTaskRow } from './components/task-row.js';
-import { pageViews, isPage, sectionFor, esc, empty } from './app-helpers.js';
+import { esc } from './components/html.js';
+import { pageViews, isPage, sectionFor, empty } from './app-helpers.js';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 let heldTaskFocus = null;
 let state, version, token, busy = false;
-let view = 'all', query = '', doneExpanded = false, doneCollapseForQuery = null, modal = null, toastTimer;
-let refreshing = false, taskReturn = null, aiActivity = '';
+let view = 'all', query = '', quickDraft = '', doneExpanded = false, doneCollapseForQuery = null, modal = null, toastTimer;
+let refreshing = false, taskReturn = null;
 const formDrafts = new Map();
-let aiPage;
 const taskClient = createTaskClient({ getSnapshot: () => ({state, version}), getToken: () => token, onBusy(value) { if (value) heldTaskFocus = taskFocusTarget(); busy = value; render(); if (!value) heldTaskFocus = null; dialog.querySelectorAll('button[type=submit]').forEach(button => button.disabled = value || Boolean(modal?.needsRefresh)); }, onCommitted(result) { state = result.state; version = result.version; if (result.token) token = result.token; render(); if (!taskClient.getUndo()) toast.querySelector('[data-action=undo]')?.remove(); }, onConflict() { if (modal && modal.type !== 'choose') modal.needsRefresh = true; } });
 let cliPage, extensionsPage;
 let sidebarCollapsed = true;
 try { sidebarCollapsed = localStorage.getItem('daylight-sidebar-expanded') !== 'true'; } catch {}
-let showDoneEntry = true;
-try { showDoneEntry = localStorage.getItem('daylight-task-done-entry') !== 'false'; } catch {}
 let sidebarRoot, taskRoot, proxyPage, settingsRoot, updatePage, updaterReady = false, appRelease, releaseCheck, lastTaskView = 'all', sidebarMarkup = '';
-const scrollPositions = { task: 0, proxy: 0, settings: 0, update: 0, ai: 0, cli: 0, extensions: 0 };
+const scrollPositions = { task: 0, proxy: 0, settings: 0, update: 0, cli: 0, extensions: 0 };
 const pageLoads = new Map();
 function ensurePage(key, load) {
   if (!pageLoads.has(key)) pageLoads.set(key, load().catch(error => { pageLoads.delete(key); throw error; }));
@@ -59,15 +57,8 @@ function ensureCLI() {
 function ensureExtensions() {
   return ensurePage('extensions', async () => {
     const { createExtensionsPage } = await import('./extensions/page.js');
-    extensionsPage = createExtensionsPage({ getToken: () => token, onDiscuss(options) { navigate('ai'); void ensureAI().then(() => aiPage.openExtension(options)); } });
+    extensionsPage = createExtensionsPage({ getToken: () => token });
     app.append(extensionsPage.element);
-  });
-}
-function ensureAI() {
-  return ensurePage('ai', async () => {
-    const { createAIPage } = await import('./ai.js');
-    aiPage = createAIPage({ getToken: () => token, onChanged: change => change?.kind === 'extensions' ? extensionsPage?.controller.refresh(true) : refreshExternal() });
-    app.append(aiPage.element);
   });
 }
 function opening(message) {
@@ -86,7 +77,7 @@ function writeTaskURL(replace = false) {
   if (!isPage(view)) history[replace ? 'replaceState' : 'pushState'](null, '', '/' + taskRoute(view, doneExpanded ? 'done' : 'all', query));
 }
 function navigate(next, updateURL = true) {
-  if (['today','calendar','focus'].includes(next)) next = 'all';
+  if (['today', 'calendar', 'focus', 'ai'].includes(next)) next = 'all';
   if (busy || dialog.open) return;
   const previousSection = sectionFor(view), nextSection = sectionFor(next);
   if (previousSection !== nextSection) scrollPositions[previousSection] = window.scrollY;
@@ -110,7 +101,6 @@ function selection(status = 'open') {
   return { scope: 'all', status, query, ...(view === 'inbox' ? { unassigned: true } : state.projects.some(p => p.id === viewProjectId(view)) ? { projectId: viewProjectId(view) } : {}) };
 }
 function captureTaskDraft() { if (modal?.type === 'task' && modal.id && !modal.saved) { const form=dialog.querySelector('#task-form'); if (form) formDrafts.set(modal.id,{fields:[...new FormData(form)],version:formDrafts.get(modal.id)?.version ?? version}); } }
-const project = task => state.projects.find(p => p.id === task.projectId);
 const button = (action, label, symbol, extra = '', style = 'icon-button') => actionButton({label,symbol,variant:'icon',iconOnly:true,className:style,attrs:{'data-action':action,disabled:busy},extra});
 
 function notify(message, undo = false) {
@@ -130,7 +120,7 @@ async function save(next, message, allowUndo = true) {
   if (busy) return false;
   dialog.querySelector('.dialog-error')?.remove();
   try {
-    const result = await taskClient.saveState(next, {allowUndo});
+    await taskClient.saveState(next, {allowUndo});
     notify(message, Boolean(taskClient.getUndo()));
     return true;
   } catch (error) {
@@ -150,7 +140,7 @@ async function mutate(action, message) {
   catch (error) { notify(error.message); return false; }
 }
 
-function sidebarOptions() { return { collapsed: sidebarCollapsed, state, view, busy, aiActivity, updateAvailable: appRelease?.status === 'available' || updaterReady }; }
+function sidebarOptions() { return { collapsed: sidebarCollapsed, state, view, busy, updateAvailable: appRelease?.status === 'available' || updaterReady }; }
 
 function render() {
   if (!state) return;
@@ -180,13 +170,13 @@ function render() {
   extensionsPage?.setVisible(view === 'extensions');
   proxyPage?.setSettingsVisible(view === 'settings');
   if (view === 'extensions') {
-    proxyPage?.setVisible(false); aiPage?.setVisible(false); if (settingsRoot) settingsRoot.hidden = true;
+    proxyPage?.setVisible(false); if (settingsRoot) settingsRoot.hidden = true;
     if (!extensionsPage) { opening('正在打开扩展管理…'); void ensureExtensions().then(() => { if (view === 'extensions') render(); }).catch(error => { notify(error.message); loadFailed(error.message, () => render()); }); return; }
     extensionsPage.updateRoute(parseRoute(location.hash, state)); extensionsPage.setVisible(true);
     document.title = 'Daylight · 扩展管理'; return;
   }
   if (view === 'update') {
-    proxyPage?.setVisible(false); aiPage?.setVisible(false); if (settingsRoot) settingsRoot.hidden = true;
+    proxyPage?.setVisible(false); if (settingsRoot) settingsRoot.hidden = true;
     if (!updatePage) { opening('正在打开更新…'); void ensureUpdate().then(() => { if (view === 'update') render(); }).catch(error => { notify(error.message); loadFailed(error.message, () => render()); }); return; }
     updatePage.setVisible(true);
     document.title = 'Daylight · 更新';
@@ -194,20 +184,12 @@ function render() {
   }
   if (view === 'cli') {
     proxyPage?.setVisible(false);
-    aiPage?.setVisible(false);
     if (settingsRoot) settingsRoot.hidden = true;
     if (!cliPage) { opening('正在打开 CLI 配置…'); void ensureCLI().then(() => { if (view === 'cli') render(); }).catch(error => { notify(error.message); loadFailed(error.message, () => render()); }); return; }
     cliPage.setVisible(true);
     document.title = 'Daylight · CLI 配置';
     return;
   }
-  if (view === 'ai') {
-    proxyPage?.setVisible(false);
-    if (settingsRoot) settingsRoot.hidden = true;
-    if (!aiPage) { opening('正在打开 AI 对话…'); void ensureAI().then(() => { if (view === 'ai') render(); }).catch(error => { notify(error.message); loadFailed(error.message, () => render()); }); return; }
-    aiPage.setVisible(true); document.title = 'Daylight · AI 对话'; return;
-  }
-  aiPage?.setVisible(false);
   if (view === 'proxy') {
     if (settingsRoot) settingsRoot.hidden = true;
     if (!proxyPage) { opening('正在打开反向代理…'); void ensureProxy().then(() => { if (view === 'proxy') render(); }).catch(error => { notify(error.message); loadFailed(error.message, () => render()); }); return; }
@@ -222,14 +204,6 @@ function render() {
       settingsRoot = document.createElement('main'); settingsRoot.id = 'settings-page'; settingsRoot.className = 'settings-page';
       settingsRoot.innerHTML = settingsPage; app.append(settingsRoot);
       mountAISettings(settingsRoot, () => token);
-      mountSettingsPreferences(settingsRoot, {
-        isDoneEntryVisible: () => showDoneEntry,
-        onDoneEntryChange(value) {
-          showDoneEntry = value;
-          try { localStorage.setItem('daylight-task-done-entry', String(value)); } catch {}
-          render();
-        },
-      });
       settingsRoot.querySelector('.ui-panel-stack').prepend(proxyPage.settingsElement);
     }
     settingsRoot.hidden = false;
@@ -259,20 +233,24 @@ function render() {
     const unassigned = tasks.filter(task => task.projectId === null);
     if (unassigned.length) groups.push({ project: null, items: unassigned, showHeading: true });
   }
-  const taskList = groups.map(group => `${group.showHeading ? `<h2 class="task-group-heading"><i class="dot ${esc(group.project?.color || 'neutral')}"></i><span>${esc(group.project?.name || '未归类')}</span><span data-count>${group.items.length} 项待办</span></h2>` : ''}${group.items.map(task => renderTaskRow(task, { busy })).join('')}`).join('');
+  const taskList = groups.map(group => `${group.showHeading ? `<h2 class="task-group-heading"><i class="dot ${esc(group.project?.color || 'neutral')}"></i><span>${esc(group.project?.name || '未归类')}</span><span data-count>${group.items.length} 项</span></h2>` : ''}${group.items.map(task => renderTaskRow(task, { busy })).join('')}`).join('');
   const doneOpen = doneExpanded || (Boolean(query) && doneCount > 0 && doneCollapseForQuery !== query);
-  const doneDisclosure = showDoneEntry && doneCount ? disclosureSection({ id: 'task-done', title: `已完成 (${doneCount})`, className: 'task-done-disclosure', content: doneTasks.map(task => renderTaskRow(task, { busy })).join('') }) : '';
+  const doneDisclosure = doneCount ? disclosureSection({ id: 'task-done', title: `已完成（${doneCount}）`, className: 'task-done-disclosure', content: doneTasks.map(task => renderTaskRow(task, { busy })).join('') }) : '';
+  const summaryParts = query ? `找到 ${openCount} 项待办` : `${openCount} 项待办${!singleScope && groups.length > 1 ? `，分布在 ${groups.length} 个分组` : ''}`;
   const focusTarget = taskFocusTarget() || heldTaskFocus;
+  const quickDestination = currentProject?.name || '未归类';
+  const quickFocused = document.activeElement?.id === 'quick-task-input';
+  const quickSelection = quickFocused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   taskRoot.innerHTML = `
-    <header class="topbar"><span>我的工作空间 <span class="slash">/</span> 任务${currentProject ? ' / ' + esc(currentProject.name) : ''}</span><label class="search">${icon('search')}<input id="search" placeholder="搜索${esc(rangeLabel)}…" aria-label="搜索${esc(rangeLabel)}中的任务" value="${esc(query)}" autocomplete="off"><kbd>/</kbd></label></header>
+    <header class="topbar"><span>工作空间<span class="slash">/</span>任务${currentProject ? '<span class="slash">/</span>' + esc(currentProject.name) : view === 'inbox' ? '<span class="slash">/</span>未归类' : ''}</span><label class="search">${icon('search')}<input id="search" placeholder="搜索${esc(rangeLabel)}…" aria-label="搜索${esc(rangeLabel)}中的任务" value="${esc(query)}" autocomplete="off"><kbd>/</kbd></label></header>
     <div class="workspace task-workspace">
-      <section class="page-heading"><div><h1>${esc(heading)}</h1><p>${openCount} 项待办${!singleScope && groups.length > 1 ? ` · ${groups.length} 个分组` : ''}${query ? ' · 搜索结果' : ''}</p></div>${actionButton({variant:'primary',symbol:'plus',label:'新建任务',attrs:{'data-action':'new'}})}</section>
+      <section class="page-heading"><div><h1>${esc(heading)}</h1><p>${summaryParts}</p></div>${actionButton({variant:'primary',symbol:'plus',label:'新建任务',attrs:{'data-action':'new'}})}</section>
 
       <div class="task-view-controls">
         ${selectField({ id: 'task-project-filter', name: 'task-filter', label: '项目筛选', hideLabel:true, value: view === 'all' ? '' : view === 'inbox' ? 'unassigned' : view, options: [{value:'',label:'全部项目'},{value:'unassigned',label:'未归类'},...state.projects.map(p=>({value:'project:'+p.id,label:p.name}))], compact:true })}
-        ${actionButton({variant:'text',symbol:'plus',label:'新建项目',attrs:{'data-action':'new-project'}})}
+        <div class="task-filter-actions">${query ? actionButton({variant:'text',label:'搜索全部任务',attrs:{'data-action':'search-all'}}) : ''}${actionButton({variant:'text',symbol:'plus',label:'新建项目',attrs:{'data-action':'new-project'}})}</div>
       </div>
-      ${query ? actionButton({variant:'text',label:'搜索全部任务',attrs:{'data-action':'search-all'}}) : ''}
+      <form id="quick-task-form" class="task-quick-add" autocomplete="off">${icon('plus')}<input id="quick-task-input" name="title" maxlength="300" placeholder="添加任务到${esc(quickDestination)}…" aria-label="快速添加任务到${esc(quickDestination)}" value="${esc(quickDraft)}" ${busy ? 'disabled' : ''}><span class="task-quick-hint" aria-hidden="true">Enter</span>${actionButton({label:'添加',className:'small-button task-quick-submit',attrs:{type:'submit',disabled:busy || !quickDraft.trim()}})}</form>
       <section class="task-list-section" aria-label="任务列表">${tasks.length ? taskList : empty(query ? 'search' : view === 'inbox' ? 'inbox' : 'project')}</section>${doneDisclosure}
     </div>`;
   const doneDetails = taskRoot.querySelector('#task-done');
@@ -285,13 +263,17 @@ function render() {
       writeTaskURL(true);
     });
   }
+  if (quickSelection) {
+    const quickInput = taskRoot.querySelector('#quick-task-input');
+    quickInput?.focus({ preventScroll: true });
+    quickInput?.setSelectionRange(quickSelection[0], quickSelection[1]);
+  }
   restoreTaskFocus(focusTarget);
 }
 
-// The task view is rebuilt after every action; keep keyboard focus on the control that was used instead of dropping it to <body>.
 function taskFocusTarget() {
   const element = document.activeElement;
-  if (!element || element === document.body || !taskRoot.contains(element) || element.id === 'search') return null;
+  if (!element || element === document.body || !taskRoot.contains(element) || element.id === 'search' || element.id === 'quick-task-input') return null;
   const select = element.closest('workbench-select');
   if(select) return {selector:`#${CSS.escape(select.id)} .select-trigger`};
   const attributes = ['data-action', 'data-id', 'data-tab', 'data-view', 'data-project', 'data-range', 'data-segment-value', 'data-done-toggle'].filter(name => element.hasAttribute(name));
@@ -322,7 +304,7 @@ function renderDialog() {
     const t = savedTask && draft ? { ...savedTask, ...Object.fromEntries(draft.fields), projectId: Object.fromEntries(draft.fields).projectId || null } : savedTask;
     const taskView = isPage(view) ? lastTaskView : view;
     const projectId = t ? t.projectId : (modal.projectId || (state.projects.some(p => p.id === viewProjectId(taskView)) ? viewProjectId(taskView) : null));
-    dialog.innerHTML = `<form id="task-form"><div class="dialog-header"><div><h2 id="dialog-title">${t ? '编辑任务' : '新建任务'}</h2></div>${button('close', '关闭', 'close')}</div><div class="form-body"><label>任务名称<input name="title" required maxlength="300" value="${esc(t?.title || '')}" placeholder="输入任务名称" autofocus></label>${selectField({ name: 'projectId', label: '所属项目', value: projectId || '', options: [{ value: '', label: '未归类 · 暂不归类' }, ...state.projects.map(p => ({ value: p.id, label: p.name }))] })}${notesField(t?.notes || '')}</div><div class="dialog-footer">${actionButton({label:'取消',attrs:{'data-action':'close'}})}<div class="footer-actions">${t ? actionButton({variant:'text',className:'danger-link',label:'删除任务',attrs:{'data-action':'delete-task','data-id':t.id}}) : ''}${actionButton({variant:'primary',label:t?'保存修改':'创建任务',attrs:{type:'submit'}})}</div></div></form>`;
+    dialog.innerHTML = `<form id="task-form"><div class="dialog-header"><div><h2 id="dialog-title">${t ? '编辑任务' : '新建任务'}</h2></div>${button('close', '关闭', 'close')}</div><div class="form-body"><label>任务名称<input name="title" required maxlength="300" value="${esc(t?.title || '')}" placeholder="输入任务名称" autofocus></label>${selectField({ name: 'projectId', label: '所属项目', value: projectId || '', options: [{ value: '', label: '未归类' }, ...state.projects.map(p => ({ value: p.id, label: p.name }))] })}${notesField(t?.notes || '')}</div><div class="dialog-footer">${t ? actionButton({variant:'text',className:'danger-link',label:'删除任务',attrs:{'data-action':'delete-task','data-id':t.id}}) : ''}<div class="footer-actions">${actionButton({label:'取消',attrs:{'data-action':'close'}})}${actionButton({variant:'primary',label:t?'保存修改':'创建任务',attrs:{type:'submit'}})}</div></div></form>`;
   }
   const retained = formDrafts.get(modal.id);
   if (modal.type === 'task' && retained && retained.version !== version) {
@@ -351,8 +333,6 @@ document.addEventListener('click', async event => {
   if (action === 'toggle-sidebar') {
     sidebarCollapsed = !sidebarCollapsed;
     try { localStorage.setItem('daylight-sidebar-expanded', String(!sidebarCollapsed)); } catch {}
-    // Pointer toggles reveal the drawer; keyboard navigation remains immediate.
-    app.classList.toggle('sidebar-motion', event.detail > 0);
     app.classList.toggle('sidebar-collapsed', sidebarCollapsed);
     const label = sidebarCollapsed ? '展开导航' : '收起导航';
     target.setAttribute('aria-expanded', String(!sidebarCollapsed));
@@ -381,6 +361,19 @@ document.addEventListener('click', async event => {
 });
 
 document.addEventListener('submit', async event => {
+  if (event.target.id === 'quick-task-form') {
+    event.preventDefault();
+    if (busy) return;
+    const title = quickDraft.trim();
+    if (!title) return;
+    const projectId = state.projects.some(p => p.id === viewProjectId(view)) ? viewProjectId(view) : null;
+    if (await mutate({ type: 'add', id: crypto.randomUUID(), title, projectId, notes: '' }, '任务已创建')) {
+      quickDraft = '';
+      render();
+      taskRoot?.querySelector('#quick-task-input')?.focus({ preventScroll: true });
+    }
+    return;
+  }
   if (!['task-form', 'project-form', 'delete-form'].includes(event.target.id)) return;
   event.preventDefault();
   if (busy || modal?.needsRefresh) return;
@@ -400,6 +393,12 @@ document.addEventListener('submit', async event => {
 
 document.addEventListener('input', event => {
   event.target.setCustomValidity?.('');
+  if (event.target.id === 'quick-task-input') {
+    quickDraft = event.target.value;
+    const submit = event.target.form?.querySelector('.task-quick-submit');
+    if (submit) submit.disabled = busy || !quickDraft.trim();
+    return;
+  }
   if (event.target.id !== 'search') return;
   const position = event.target.selectionStart;
   query = event.target.value;
@@ -423,8 +422,6 @@ document.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && event.code === 'Comma') { event.preventDefault(); navigate('settings'); }
   if (event.key === '/' && !isPage(view) && !document.querySelector('dialog[open]') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) { event.preventDefault(); document.querySelector('#search')?.focus(); }
 });
-// Keep external skill writes visible without replacing an in-progress form.
-const releaseIntervalMs = 6 * 60 * 60 * 1000;
 function syncUpdateBadge() {
   const button = sidebarRoot?.querySelector('[data-view="update"]');
   if (!button) return;
@@ -453,7 +450,6 @@ async function refreshAppRelease(force = false) {
   })();
   return releaseCheck;
 }
-// The native updater checks in the background; reading the server's cached report is cheap and picks that up.
 setInterval(() => { if (!document.hidden) void refreshAppRelease(); }, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshAppRelease(); });
 
@@ -477,14 +473,10 @@ async function refreshExternal() {
       if (search) { const input = document.querySelector('#search'); input.focus(); input.setSelectionRange(selection, selection); }
       notify('已同步工作台的最新修改');
     }
-  } catch { /* Keep the last saved view available while the local service restarts. */ }
+  } catch {   }
   finally { refreshing = false; }
 }
-async function refreshAIActivity() {
-  if (!aiPage || document.hidden) return;
-  try { const r=await fetch('/api/ai/conversations',{headers:{'X-Workbench-Token':token}}); if (!r.ok) return; const data=await r.json(); const active=data.conversations.find(c=>c.status==='waiting') || data.conversations.find(c=>c.status==='running'); aiActivity=active ? active.status==='waiting'?'等待确认':'运行中' : ''; const badge=sidebarRoot?.querySelector('[data-ai-activity]'); if (badge) badge.textContent=aiActivity; } catch { /* Retry with the next visible refresh. */ }
-}
-setInterval(() => { void refreshExternal(); void refreshAIActivity(); }, 3000);
+setInterval(() => { void refreshExternal(); }, 3000);
 window.addEventListener('focus', refreshExternal);
 document.addEventListener('visibilitychange', refreshExternal);
 
@@ -496,12 +488,10 @@ async function openDesktopRoute() {
   if (route.page !== 'task') {
     if (route.page === 'proxy' || route.page === 'settings') await ensureProxy();
     if (route.page === 'update') await ensureUpdate();
-    if (route.page === 'ai') await ensureAI();
     if (route.page === 'cli') await ensureCLI();
     if (route.page === 'extensions') await ensureExtensions();
     navigate(route.page, false);
     if (route.page === 'update' && route.check) { history.replaceState(null, '', '/#update'); void updatePage?.check(); }
-    if (route.page === 'ai' && route.conversation) await aiPage.open({ conversation: route.conversation });
   } else {
     if (route.explicit || !sidebarRoot) { navigate(route.explicit ? route.view : 'all', false); doneExpanded = route.status === 'done'; query = route.query; lastTaskView = view; render(); }
     if (route.missing) notify(route.missing);

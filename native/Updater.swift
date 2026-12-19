@@ -2,10 +2,6 @@ import AppKit
 import CryptoKit
 import Foundation
 
-/// In-app updates. Everything is verified before it can replace the installed app:
-/// the Ed25519 signature of latest-mac.json, the zip's size and SHA-256 (also against GitHub's own digest),
-/// the extracted bundle's code signature, bundle identifier, version, and designated requirement.
-/// The replacement itself is done by the bundled DaylightUpdater helper after this process has quit.
 final class AppUpdater: NSObject, URLSessionDownloadDelegate {
     struct Plan {
         let version: String
@@ -22,7 +18,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
     let bundleID: String
     let bundleURL: URL
     let publicKey: Data?
-    /// Isolated test runs may point release traffic at a local mock server. Never honoured in a normal launch.
     let testBase: String?
     let backgroundEnabled: Bool
     var onReady: ((String) -> Void)?
@@ -85,7 +80,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         formatter.formatOptions = [.withInternetDateTime]
     }
 
-    // MARK: Paths and small helpers
 
     private func directory(_ version: String) -> URL { updates.appendingPathComponent(version) }
     private func stagedApp(_ version: String) -> URL { directory(version).appendingPathComponent("extract/Daylight.app") }
@@ -154,7 +148,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    // MARK: Lifecycle
 
     func start() {
         queue.async {
@@ -181,7 +174,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
 
     private func refreshEnvironment() {
         let dr = designatedRequirement(bundleURL)
-        // A self-signed certificate is its own root, so its requirement reads `certificate root = H"…"` (or `certificate leaf`).
         let kind = dr == nil ? "unsigned" : dr!.contains("cdhash") ? "ad-hoc" : dr!.contains("anchor apple") ? "developer" : "self-signed"
         let parent = bundleURL.deletingLastPathComponent().path
         var value: [String: Any] = ["supported": true]
@@ -205,7 +197,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         lock.lock(); backupInfo = ["version": version, "createdAt": info["createdAt"] as? String ?? "", "sameSigner": matches]; lock.unlock()
     }
 
-    /// A zip that finished verifying before the last quit stays installable.
     private func recoverStaged() {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: updates.path) else { return }
         for name in names where name.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil {
@@ -224,9 +215,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
 
     private func supportedNow() -> Bool { lock.lock(); defer { lock.unlock() }; return support["supported"] as? Bool == true }
 
-    // MARK: Status
 
-    /// The helper writes its outcome (and the backup) after the new app is already running, so pick it up when the file appears.
     private func pickUpHelperOutcome() {
         let stamp = (try? FileManager.default.attributesOfItem(atPath: resultFile.path))?[.modificationDate] as? Date
         lock.lock(); let changed = stamp != nil && stamp != resultStamp; if changed { resultStamp = stamp }; lock.unlock()
@@ -252,7 +241,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         return out
     }
 
-    // MARK: Actions
 
     func perform(_ input: [String: Any], completion: @escaping (Int, Any) -> Void) {
         let action = input["action"] as? String ?? ""
@@ -287,10 +275,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         if idle { startDownload { _, _ in } ; }
     }
 
-    // MARK: Release verification
 
-    /// Fetches latest-mac.json and its signature for an available release and records whether it may be installed.
-    /// `completion` runs on the server queue.
     func resolve(_ record: [String: Any], completion: @escaping ([String: Any]) -> Void) {
         var out = record
         guard record["status"] as? String == "available", var latest = record["latest"] as? [String: Any], let version = latest["version"] as? String else {
@@ -351,7 +336,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         }.resume()
     }
 
-    // MARK: Download and staging
 
     private func startDownload(_ completion: @escaping (Int, Any) -> Void) {
         lock.lock()
@@ -360,7 +344,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         guard let plan else { lock.unlock(); completion(409, ["error": "没有可安装的更新，请先检查更新", "code": "no-update"]); return }
         phase = "downloading"; received = 0; total = plan.size; targetVersion = plan.version; failure = nil; reauth = nil; cancelRequested = false
         lock.unlock()
-        // Only one version is ever kept on disk.
         if let names = try? FileManager.default.contentsOfDirectory(atPath: updates.path) {
             for name in names where name.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil { try? FileManager.default.removeItem(at: directory(name)) }
         }
@@ -457,7 +440,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
             lock.lock(); reauth = ["version": version, "message": "新版本的签名身份与当前版本不同，需要从 GitHub 下载 DMG 手动安装，并重新授权系统权限。"]; lock.unlock()
             fail("needs-reauth", "新版本的签名身份与当前版本不同，需要手动安装并重新授权", cleanup: version); return
         }
-        // Changed access identity may require user authorization; binary changes alone do not.
         var credentialsReset = false
         for helper in ["DaylightCredentials", "DaylightAgyCredentials"] {
             let before = designatedRequirement(bundleURL.appendingPathComponent("Contents/Resources/\(helper)")), after = designatedRequirement(app.appendingPathComponent("Contents/Resources/\(helper)"))
@@ -469,9 +451,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         DispatchQueue.main.async { self.onReady?(version) }
     }
 
-    // MARK: Install and rollback
 
-    /// Number of proxy requests and AI conversations that a restart would interrupt.
     func activity(_ completion: @escaping (_ proxy: Int, _ ai: Int) -> Void) {
         let group = DispatchGroup()
         var proxyCount = 0, aiCount = 0
@@ -483,9 +463,9 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         }
         if server.ai.isReady {
             group.enter()
-            server.ai.handle(path: "/api/ai/state", method: "GET", body: Data()) { _, object in
-                let conversations = (object as? [String: Any])?["conversations"] as? [[String: Any]] ?? []
-                aiCount = conversations.filter { ["running", "waiting"].contains($0["status"] as? String ?? "") }.count; group.leave()
+            server.ai.handle(path: "/internal/quick-activity", method: "GET", body: Data()) { _, object in
+                aiCount = (object as? [String: Any])?["activeRequests"] as? Int ?? 0
+                group.leave()
             }
         }
         group.notify(queue: queue) { completion(proxyCount, aiCount) }
@@ -495,7 +475,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         lock.lock(); let ready = phase == "ready" ? staged?["version"] as? String : nil; let supported = support["supported"] as? Bool == true; lock.unlock()
         guard supported, let version = ready else { completion(409, ["error": "没有已准备好的更新", "code": "not-ready"]); return }
         activity { proxy, ai in
-            if proxy + ai > 0 && !force { completion(409, ["error": "有 \(proxy) 个代理请求和 \(ai) 个 AI 对话正在进行，重启会中断它们", "code": "busy", "proxyRequests": proxy, "aiConversations": ai]); return }
+            if proxy + ai > 0 && !force { completion(409, ["error": "有 \(proxy) 个代理请求和 \(ai) 个临时问答正在进行，重启会中断它们", "code": "busy", "proxyRequests": proxy, "quickAnswers": ai]); return }
             if self.launchHelper(kind: "install", source: self.stagedApp(version), version: version, relaunch: true) {
                 completion(200, self.status())
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
@@ -507,7 +487,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         lock.lock(); let backup = backupInfo; let idle = phase == "idle" || phase == "ready"; let supported = support["supported"] as? Bool == true; lock.unlock()
         guard supported, idle, let version = backup?["version"] as? String else { completion(409, ["error": "没有可回滚的版本", "code": "no-backup"]); return }
         activity { proxy, ai in
-            if proxy + ai > 0 && !force { completion(409, ["error": "有 \(proxy) 个代理请求和 \(ai) 个 AI 对话正在进行，重启会中断它们", "code": "busy", "proxyRequests": proxy, "aiConversations": ai]); return }
+            if proxy + ai > 0 && !force { completion(409, ["error": "有 \(proxy) 个代理请求和 \(ai) 个临时问答正在进行，重启会中断它们", "code": "busy", "proxyRequests": proxy, "quickAnswers": ai]); return }
             if self.launchHelper(kind: "rollback", source: self.backupDirectory.appendingPathComponent("Daylight.app"), version: version, relaunch: true) {
                 completion(200, self.status())
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
@@ -515,7 +495,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    /// Called from applicationWillTerminate: installs a staged update silently when the user chose "install on quit".
     func installOnQuit() {
         queue.sync {
             lock.lock()
@@ -554,9 +533,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         return true
     }
 
-    // MARK: Health marker
 
-    /// The helper waits for this file before it declares an update successful.
     func markHealthy() {
         queue.async {
             guard !self.healthWritten else { return }
@@ -565,7 +542,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    // MARK: Background checks
 
     private func backoff() -> TimeInterval { min(15 * 60 * pow(2, Double(max(failures - 1, 0))), 6 * 60 * 60) }
 
@@ -585,7 +561,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         promptIfReady()
     }
 
-    /// Foreground: check right away when the last result is older than six hours (or the backoff has elapsed).
     func foreground() {
         queue.async {
             guard self.backgroundEnabled else { return }
@@ -634,7 +609,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    /// Invoked by the restart prompt's "restart now" button.
     func restartNow() {
         requestInstall(force: false) { _, _ in }
     }

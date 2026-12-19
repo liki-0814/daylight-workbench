@@ -1,4 +1,3 @@
-// Optional local Pi interoperability smoke; credentials and configuration stay in a temporary directory.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';

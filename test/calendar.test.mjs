@@ -1,39 +1,57 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixtureState } from './fixtures.mjs';
-import { calendarQuery } from '../core/calendar-query.js';
-import { applyAction } from '../agent-api.mjs';
+import { change } from '../public/model.js';
 import { prepareTaskWrite } from '../core/task-write.js';
 
-test('calendar query shares counts before status, ordered snapshot previews, and strict params', () => {
-  const state = fixtureState(); state.plans['2026-10-06'] = ['task-2', 'task-1']; state.tasks[0].status = 'done';
-  const result = calendarQuery(state, 17, { from: '2026-10-06', to: '2026-10-07', status: 'open', previewLimit: '1' });
-  assert.deepEqual(result.days[0].counts, { open: 1, done: 1, total: 2 });
-  assert.equal(result.days[0].preview[0].id, 'task-2'); assert.equal(result.days[0].preview[0].projectName, '测试项目 A');
-  assert.deepEqual(result.days[1].counts, { open: 0, done: 0, total: 0 });
-  assert.throws(() => calendarQuery(state, 1, [['from', '2026-10-06'], ['from', '2026-10-06'], ['to', '2026-10-07']]));
-  assert.throws(() => calendarQuery(state, 1, { from: '2026-10-06', to: '2026-10-07', unassigned: '0' }));
-});
-
-test('reschedule merges target references preserving active/done, other plans and atomic errors', () => {
-  const state = fixtureState(); state.tasks[0].status = 'active'; state.plans = { '2026-10-05': ['task-2', 'task-1'], '2026-10-06': ['task-1', 'task-3'], '2026-10-07': ['task-1'] };
-  const moved = applyAction(state, { type: 'plan.reschedule', id: 'task-1', fromDay: '2026-10-05', toDay: '2026-10-06' }, '2026-10-06');
-  assert.deepEqual(moved.plans, { '2026-10-05': ['task-2'], '2026-10-06': ['task-1', 'task-3'], '2026-10-07': ['task-1'] });
-  assert.equal(moved.tasks[0].status, 'active');
-  const preserved = applyAction(state, { type: 'plan.remove', id: 'task-1', preserveExecution: true }, '2026-10-05');
-  assert.equal(preserved.tasks[0].status, 'active');
-  assert.equal(applyAction(state, { type: 'plan.remove', id: 'task-1' }, '2026-10-05').tasks[0].status, 'todo');
-  const record = { version: 1, state }, request = { requestId: 'calendar-move-1', expectedVersion: 1, action: { type: 'plan.reschedule', id: 'task-1', fromDay: '2026-10-04', toDay: '2026-10-06' } };
-  const decision = prepareTaskWrite(record, request, 'fingerprint');
-  assert.equal(decision.code, 409); assert.equal(decision.value.code, 'PLAN_REFERENCE_CHANGED'); assert.equal(decision.receipt, undefined);
-  assert.throws(() => applyAction(state, { type: 'plan.reschedule', id: 'task-1', fromDay: '2026-10-05', toDay: '2026-10-05' }, '2026-10-06'), { code: 'SAME_DAY' });
-});
-
-test('new task planDay and per-action batch days commit once or fail wholly', () => {
+const day = '2026-10-06';
+function historicalState() {
   const state = fixtureState();
-  const next = applyAction(state, { type: 'batch', actions: [{ type: 'task.create', id: 'new', title: '新任务', planDay: '2026-10-06' }, { type: 'plan.add', id: 'task-1', day: '2026-10-07' }] }, '2026-10-05');
-  assert.deepEqual(next.plans, { '2026-10-06': ['new'], '2026-10-07': ['task-1'] });
-  assert.throws(() => applyAction(state, { type: 'task.create', title: 'bad', planDay: '2026-10-06', today: true }, '2026-10-06'));
-  assert.throws(() => applyAction(state, { type: 'task.delete', id: 'task-1', day: '2026-10-06' }, '2026-10-06'));
-  assert.deepEqual(state.plans, {});
+  state.plans[day] = ['task-2', 'task-1'];
+  state.plans['2026-10-07'] = ['task-1', 'task-7'];
+  return state;
+}
+
+test('retired scheduling operations reject valid legacy payloads without committing any batch prefix', () => {
+  const record = { version: 3, state: historicalState(), receipts: [] };
+  const before = structuredClone(record);
+  const create = { type: 'task.create', id: 'new-task', title: '不能回退为普通任务' };
+  for (const action of [
+    { type: 'plan.add', id: 'task-3' },
+    { type: 'plan.remove', id: 'task-1', preserveExecution: true },
+    { type: 'plan.move', id: 'task-1', direction: -1 },
+    { type: 'plan.set', ids: ['task-3'] },
+    { type: 'plan.reschedule', id: 'task-2', fromDay: day, toDay: '2026-10-07' },
+    { ...create, today: true }, { ...create, today: false }, { ...create, planDay: day },
+    { type: 'task.delete', id: 'task-1', day },
+  ]) {
+    for (const candidate of [action, { type: 'batch', actions: [{ type: 'task.update', id: 'task-8', notes: '前缀' }, action] }]) {
+      const request = { requestId: 'retired-calendar', expectedVersion: 3, day, action: candidate };
+      const decision = prepareTaskWrite(record, request, 'fingerprint');
+      assert.equal(decision.code, 400, JSON.stringify(candidate));
+      assert.ok(decision.value.error);
+      assert.equal(decision.receipt, undefined);
+      assert.equal(decision.state, undefined);
+      assert.deepEqual(record, before);
+    }
+  }
+});
+
+test('task model rejects retired planning commands and preserves existing references through completion and restore', () => {
+  const state = historicalState();
+  const add = { type: 'add', id: 'new-task', projectId: null, title: '新任务' };
+  for (const action of [
+    { type: 'plan', id: 'task-3' }, { type: 'unplan', id: 'task-1' },
+    { type: 'move', id: 'task-1', direction: -1 },
+    { ...add, today: true }, { ...add, planDay: day },
+  ]) assert.throws(() => change(state, action, day), JSON.stringify(action));
+  const created = change(state, add, day);
+  const toggle = { type: 'toggle', id: 'task-1' };
+  const done = change(created, toggle, day);
+  assert.equal(done.tasks[0].status, 'done');
+  assert.deepEqual(done.plans, state.plans);
+  assert.deepEqual(change(done, toggle, day), created);
+  const deleted = change(done, { type: 'task.delete', id: 'task-1' });
+  assert.deepEqual(deleted.plans, { [day]: ['task-2'], '2026-10-07': ['task-7'] });
+  assert.deepEqual(state, historicalState());
 });

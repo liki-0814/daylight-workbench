@@ -27,9 +27,9 @@ test('packaging removes unreachable files while retaining both windows, native A
   const nativeModel = await readFile(path.join(resources, 'public/model.js'), 'utf8');
   const report = await trimRuntime(resources);
   assert.ok(report.removed.includes('ai/unused.mjs'));
+  for (const file of ['ai/mcp-server.mjs', 'ai/conversations.mjs', 'public/ai.js', 'ai/adapters/codex.mjs', 'ai/adapters/qoder.mjs', 'ai/adapters/qoder-events.mjs', 'public/components/ai-backend.js']) await assert.rejects(access(path.join(resources, file)), {code: 'ENOENT'});
   assert.ok(report.removed.includes('proxy/test-cache/unused.json'));
-  assert.ok(report.removed.includes('ai/adapters/qoder-events.mjs'), 'SDK adapter dependencies are already compiled into the runtime bundle');
-  for (const file of ['native-core.js', 'public/index.html', 'public/quick.html', 'public/components/button.css', 'public/components/section.js', 'public/components/purify.js', 'public/extensions/page.js', 'public/extensions/extensions.css', 'extensions/service.mjs', 'extensions/skill-files.mjs', 'extensions/mcp-probes.mjs', 'ai/mcp-server.mjs', 'proxy/sidecar.mjs', 'ai/sidecar.mjs', 'agent-api.mjs', 'tray-model.mjs', bundle.entry]) {
+  for (const file of ['native-core.js', 'public/index.html', 'public/quick.html', 'public/components/button.css', 'public/components/section.js', 'public/components/purify.js', 'public/extensions/page.js', 'public/extensions/extensions.css', 'extensions/service.mjs', 'extensions/skill-files.mjs', 'extensions/mcp-probes.mjs', 'proxy/sidecar.mjs', 'ai/sidecar.mjs', 'ai/adapters/pi.mjs', 'ai/adapters/process.mjs', 'agent-api.mjs', 'tray-model.mjs', bundle.entry]) {
     assert.ok(report.files.includes(file), 'Missing runtime entry/dependency: ' + file);
     await access(path.join(resources, file));
   }
@@ -40,10 +40,8 @@ test('packaging removes unreachable files while retaining both windows, native A
   assert.equal((await readFile(path.join(resources, bundle.entry))).length, bundle.bytes);
   assert.equal(await readFile(path.join(resources, 'public/model.js'), 'utf8'), nativeModel);
   assert.ok(report.minified.afterBytes < report.minified.beforeBytes);
-  // Loading the actual retained AI and proxy services outside the checkout
-  // detects imports that would otherwise be accidentally satisfied by npm.
   execFileSync(process.execPath, ['--input-type=module', '-e',
-    'const ai=await import(process.argv[1]);const proxy=await import(process.argv[2]);if(typeof ai.createAIService!=="function"||typeof proxy.createProxyService!=="function")throw Error("service entry");',
+    'const ai=await import(process.argv[1]);const proxy=await import(process.argv[2]);if(typeof ai.createAIService!=="function"||typeof proxy.createProxyService!=="function")throw Error("service entry");const service=await ai.createAIService({dataDir:process.cwd()});await service.close();',
     pathToFileURL(path.join(resources, 'ai/service.mjs')).href,
     pathToFileURL(path.join(resources, 'proxy/service.js')).href],
     { cwd: resources, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' } });

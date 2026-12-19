@@ -4,9 +4,7 @@ import {referenceCost,referenceCostRange,priceSchedule,tierRules} from '../proxy
 import {addTierBin,tierEdges} from '../proxy/shared/usage-tiers.js';
 
 const info={currency:'USD',unit:'per_1M_tokens',basis:'llm-pricing',sources:['https://example.invalid/prices']};
-// Same shape as the catalog: base rates plus one tier that applies above 272000 input tokens.
 const two={cost:{input:2,output:10,cacheRead:.1,cacheWrite:2.5,tiers:[{inputTokensAbove:272000,input:4,output:15,cacheRead:.2,cacheWrite:5}]},info};
-// Bounded tiers like the catalog's qwen entries: contiguous tiers, the last one closed.
 const bounded={cost:{input:.05,output:.2,cacheRead:.005,cacheWrite:.06,tiers:null},info,tiers:[
  {above:32000,atMost:256000,input:.1,output:.4,cacheRead:.01,cacheWrite:.125},{above:256000,atMost:1000000,input:.2,output:.8,cacheRead:.02,cacheWrite:.25}]};
 const request=(input,{read=0,write=0,output=0}={})=>({input,read,write,output});
@@ -28,7 +26,6 @@ test('a whole request is priced at its tier: plain input, cache read, cache writ
  near(referenceCost(bucketOf([long]),two),(80000*4+200000*.2+20000*5+5000*15)/1e6);
  const short=request(100000,{read:60000,write:10000,output:5000});
  near(referenceCost(bucketOf([short]),two),(30000*2+60000*.1+10000*2.5+5000*10)/1e6);
- // Cache hits count towards the length even when the plain input alone is below the threshold.
  near(referenceCost(bucketOf([request(280000,{read:279000,output:0})]),two),(1000*4+279000*.2)/1e6);
 });
 
@@ -75,23 +72,19 @@ test('unbinned legacy totals produce a range from every tier the request count a
  const range=referenceCostRange(many,two);
  assert.equal(range.estimatedRequests,3);assert.equal(range.exactRequests,0);assert.equal(referenceCost(many,two),null);
  near(range.minUsd,(300000*2+30*10)/1e6);near(range.maxUsd,(300000*4+30*15)/1e6);
- // 3 requests with 90000 tokens in total cannot include a 272001-token request, so the result is exact.
  const small=bucketOf([request(30000,{output:1}),request(30000,{output:1}),request(30000,{output:1})],{binned:false});
  assert.equal(referenceCostRange(small,two).estimatedRequests,0);assert.equal(referenceCostRange(small,two).exactRequests,3);
 });
 
 test('bounds stay valid when components move in opposite directions between tiers',()=>{
- // Long tier: dearer input and cache write, cheaper cache read and output.
  const mixed={cost:{input:2,output:10,cacheRead:1,cacheWrite:3,tiers:[{inputTokensAbove:1000,input:4,output:5,cacheRead:.5,cacheWrite:6}]},info};
  const legacy={tokenRequests:2,cacheRequests:2,inputTokens:3000,outputTokens:200,cacheReadTokens:2000,cacheWriteTokens:200};
  const range=referenceCostRange(legacy,mixed);
  near(range.minUsd,(800*2+2000*.5+200*3+200*5)/1e6);near(range.maxUsd,(800*4+2000*1+200*6+200*10)/1e6);
- // Neither all-short nor all-long totals bound the range; one short and one long request can fall outside both.
  const allShort=(800*2+2000*1+200*3+200*10)/1e6,allLong=(800*4+2000*.5+200*6+200*5)/1e6;
  assert.ok(range.minUsd<Math.min(allShort,allLong)&&range.maxUsd>Math.max(allShort,allLong));
 });
 
-// Deterministic generator so failures are reproducible.
 const random=seed=>()=>(seed=(seed*1664525+1013904223)%4294967296)/4294967296;
 test('property: aggregate and histogram ranges always contain the true per-request amount',()=>{
  const next=random(7),pick=list=>list[Math.floor(next()*list.length)],rate=()=>Math.round(next()*100)/10;
@@ -138,7 +131,6 @@ test('mixed coverage prices known-cache requests and leaves cache-unknown ones o
 
 test('histogram detail that contradicts the bucket totals is ignored instead of dropping covered requests',()=>{
  const good=bucketOf([request(1000,{read:100,output:10}),request(400000,{read:1000,output:10})]);
- // Totals smaller than the detail (input/cache/output) or leaving a negative remainder cannot be right.
  const bad={...good,tokenRequests:3,cacheRequests:3,inputTokens:good.inputTokens+10,cacheReadTokens:good.cacheReadTokens+500,outputTokens:good.outputTokens+1};
  const range=referenceCostRange(bad,two);assert.equal(range.coveredRequests,3);assert.equal(range.estimatedRequests,3);
  const smaller={...good,outputTokens:5};assert.equal(referenceCostRange(smaller,two).estimatedRequests,2);

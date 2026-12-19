@@ -12,7 +12,7 @@
 
 推理：客户端 → `gateway.js` → `shared/router.js` → 来源 `execute()` → 上游 → `shared/relay.js` → 客户端。`shared/request-records.js` 记录各阶段的诊断元数据。
 
-管理：页面 → `/api/proxy` → `management.js` → 来源注册表与管理操作。Pi 和 AI 管理工具复用相同模型目录和管理操作；AI 写入仍经过草稿审阅、版本保护和请求去重。
+管理页经 `/api/proxy` 调用管理服务和来源注册表。外部 Agent 使用 `/api/v1/proxy`，写入前先预览，并校验版本和请求编号。
 
 公共服务通过来源公开接口访问适配器；来源依赖 `shared/`，`shared/` 不导入来源目录。`ai/adapters/qoder.mjs` 是 AI 对话的 CLI/SDK 适配，与 `proxy/qoder/` 的模型 API 中转独立。
 
@@ -52,7 +52,9 @@
 | `oidc.js` | OIDC 签名、issuer、audience、nonce 与账号身份验证 |
 | `quota.js` | 额度公共格式、数值与单位规范化，保留缺失值 |
 | `store.js` | JSON 读取、原子写入与串行操作 |
-| `secrets.js` | 自定义 Key、敏感额外请求头与独立账号凭据的 Keychain 存取 |
+| `secrets.js` | 兼容旧版钥匙串的读取、授权和清理 |
+| `credential-files.js` | Daylight 私有凭据文件的路径、权限、安全读写和旧条目清理提示 |
+| `credential-sessions.js` | 当前登录引用、轮换、旧登录迁移、退出与清理 |
 | `tools.js` | AI state/prepare/apply 等操作、读取来源能力的审阅草稿、配置版本与操作回执 |
 | `utils.js` | 少量基础工具 |
 
@@ -72,36 +74,36 @@
 | Qoder | `protocol.js` | 请求封装、session/request-set/business 字段、工具续接阶段 |
 | Qoder | `stream.js` | 拆开上游 SSE 包装后交给共享 Chat 流解析器 |
 | Qoder | `models.js` | Qoder 目录、CLI 模型配置、原生上下文档位、专属设置和排队规则 |
-| Qoder | `quota.js` | Credits、团队包、按账号隔离的额度快照历史 |
-| Qoder CN | `qoder/cn.js` | 中国站独立来源、设备登录、钥匙串凭据和来源状态；复用 Qoder 签名及聊天协议，不提供媒体和额度 |
+| Qoder | `quota.js` | Credits、加购额度、团队包、按账号隔离的额度快照历史 |
+| Qoder CN | `qoder/cn.js` | 中国站独立来源、设备登录、私有凭据和来源状态；复用 Qoder 签名及聊天协议，独立读取额度，不提供媒体 |
 | AGY | `provider.js` | 认证、目录缓存、有效设置与上游执行编排 |
-| AGY | `auth.js` | 独立 Google OAuth、Keychain、静默续期及旧登录只读导入 |
+| AGY | `auth.js` | 独立 Google OAuth、本地凭据、静默续期及旧登录只读导入 |
 | AGY | `oauth-client.js`、`client-discovery.js` | 优先读取本机 OAuth 配置，缺失时只读检测官方安装中的已知 consumer 客户端；校验登录方式和参数，不执行 CLI 或读取账号令牌 |
 | AGY | `protocol.js` | 生成请求、思考配置、图片、工具、响应与签名适配 |
 | AGY | `models.js` | CLI 别名与上游能力合并、Gemini 思考档位归并 |
 | AGY | `quota.js` | 共享额度分组与周期解析 |
 | Grok | `provider.js` | 目录/额度缓存、设置、上游执行与输出策略 |
-| Grok | `auth.js` | 独立 OIDC 设备授权、Keychain、自动续期和身份隔离 |
+| Grok | `auth.js` | 独立 OIDC 设备授权、本地凭据、自动续期和身份隔离 |
 | Grok | `protocol.js` | Responses 请求/事件、搜索、引用、不透明 reasoning、原生响应组装 |
 | Grok | `models.js` | Responses 目录、容量、推理与搜索能力 |
 | Grok | `quota.js` | billing 订阅周期、百分比与未知额度解析 |
 | Codex | `provider.js` | 目录、设置、参数约束、原生 Responses 与 401 刷新重试 |
-| Codex | `auth.js` | 独立 ChatGPT OAuth、loopback + PKCE、签名校验与 Keychain |
+| Codex | `auth.js` | 独立 ChatGPT OAuth、loopback + PKCE、签名校验与私有凭据 |
 | Codex | `models.js` | 账号在线 models 目录、上游明确返回的容量与思考/速度能力 |
 | Codex | `auth.js` 的 `quota()` | 独立接口尚无额度 API，返回明确未知状态 |
 | Kimi | `provider.js` | 目录、额度、设置、Chat 执行和 401 刷新重试 |
-| Kimi | `auth.js` | 独立设备 OAuth、Keychain、轮询/取消/续期和稳定设备 ID |
+| Kimi | `auth.js` | 独立设备 OAuth、本地凭据、轮询/取消/续期和稳定设备 ID |
 | Kimi | `models.js` | 官方容量、thinking 类型、推理档位与模型能力 |
 | Kimi | `quota.js` | usages 的订阅、周期限额与未知单位 |
-| Copilot | `auth.js` | 独立 GitHub device flow、Keychain、短期 Copilot token 与安全端点校验 |
+| Copilot | `auth.js` | 独立 GitHub device flow、本地凭据、短期 Copilot token 与安全端点校验 |
 | Copilot | `provider.js` | 目录缓存、模型设置、按声明分流 Chat/Responses/Messages、401 单次重试与账号隔离 |
 | Copilot | `models.js` / `quota.js` | 上游能力与请求配额，保留未知值 |
-| Custom | `sources.js` | 来源和逐 Key 配置、发现、校验、保存/删除、配置版本、Keychain 调用 |
-| WorkBuddy | `auth.js`, `models.js`, `provider.js` | 国内版独立网页会话、账号隔离的目录缓存、Chat 流执行；共享凭据存储与协议转换 |
+| Custom | `sources.js` | 来源和逐 Key 配置、发现、校验、保存与删除、配置版本、私有凭据存储与旧条目迁移 |
+| WorkBuddy | `auth.js`, `models.js`, `provider.js`, `quota.js` | 国内版个人积分、独立网页会话、账号隔离的目录缓存、Chat 流执行；共享凭据存储与协议转换 |
 | Custom | `provider.js` | 单来源执行实例、映射、逐 Key 权限、冷却/回退/亲和性、协议转换 |
 | Custom | `models.js` | 目录解析、模型校验、逐 Key 权限与容量的保守合并 |
 
-Qoder 多出的签名传输、正文编码、SSE 拆包和重试调度对应真实协议边界。Codex/Kimi 的短原生请求适配使用共享转换，不另造薄封装；Custom 凭据由 sources 管理，不增加空 auth/quota 文件。Codex 已移除原 app-server RPC 额度解析器及专属测试，当前独立接口通过 `auth.quota()` 明确返回未知额度；推理和 401 重试直接使用同一 `auth.read()`。文件数量不作为来源设计目标。
+Qoder 多出的签名传输、正文编码、SSE 拆包和重试调度对应真实协议边界。Codex/Kimi 的短原生请求适配使用共享转换，不另造薄封装；Custom 凭据由 sources 管理，官方 DeepSeek 的余额由 `custom/quota.js` 读取。Codex 已移除原 app-server RPC 额度解析器及专属测试，当前独立接口通过 `auth.quota()` 明确返回未知额度；推理和 401 重试直接使用同一 `auth.read()`。文件数量不作为来源设计目标。
 
 来源级回退由 router 负责，Custom 内部 Key 回退由 provider 负责。模型设置不能自动把某个 Key 的权限复制给其他 Key。
 
@@ -114,7 +116,7 @@ Qoder 多出的签名传输、正文编码、SSE 拆包和重试调度对应真�
 | `setModel({id,field,value})` | 内置来源保存支持字段并返回有效目录；Custom 通过 sources 草稿保存，不支持即时设置时明确报错 |
 | `execute(input, context)` | 发起推理，不访问客户端 HTTP response |
 | `close()` | 清理来源拥有的资源 |
-| `quota()`、认证操作 | 按来源声明提供，不支持的操作在页面隐藏、接口拒绝 |
+| `quota()`、认证操作 | 按来源声明提供，不支持额度时页面标明原因，接口拒绝 |
 
 execute 输入为 `{raw,protocol,model,conversationId,stateful}`，context 携带 `signal/observe`。原始请求字段保留供原生适配器使用；事件适配器通过 shared 协议解码。
 
@@ -179,7 +181,7 @@ Copilot 在原生 Messages 路径调用共享策略；Custom 仅在直接连接�
 
 `contextLimit/outputLimit` 是原始能力上限，`contextWindow/maxOutputTokens` 是有效客户端容量。降低容量后仍可恢复最高值；Pi 从同一目录导出。Qoder 原生请求选择足够大的真实窗口，不把 353k 等客户端容量直接当成不存在的上游档位。页面没有独立输出预算输入框；历史预算配置与客户端显式请求继续按原协议规则处理。
 
-额度返回 `checkedAt` 和 `buckets`，每桶保留 id/name/unit/group/period、已知 limit/used/remaining、usedPercent/resetsAt，Qoder 可带 history。单位有 credits/percent/tokens/requests/unknown；只知道百分比不能反推绝对数量。未知值不等于零，额度快照不等于按 token 估算的费用。
+额度返回 `checkedAt` 和 `buckets`，每桶保留 id/name/unit/group/period、已知 limit/used/remaining、usedPercent/resetsAt，Qoder 可带 history。单位有 credits/percent/tokens/requests/CNY/USD/unknown；只知道百分比不能反推绝对数量。未知值不等于零，额度快照不等于按 token 估算的费用。
 
 ## 管理入口与兼容
 
@@ -195,16 +197,16 @@ Copilot 在原生 Messages 路径调用共享策略；Custom 仅在直接连接�
 | `GET /api/proxy/sources/:id/status`、`GET /models`、`POST /models/setting`、`GET /quota` | 来源状态、目录、即时模型设置、公共额度 |
 | `POST /api/proxy/sources/:id/auth/:operation`、`GET /auth/poll` | 来源声明的授权操作与轮询 |
 | `POST /api/proxy/sources/:id/check` | body 指定 kind 为 catalog 或 inference；后者才发生成请求 |
-| `/api/proxy/custom/sources` 与 `/sources/{save,delete,discover,key}` | 自定义配置和受控凭据读取；测试为 `/api/proxy/custom/test` |
+| `/api/proxy/custom/sources` 与 `/sources/{save,delete,discover,key,credentials,migrate-key}` | 自定义配置和受控凭据读取；测试为 `/api/proxy/custom/test` |
 | `GET/POST /api/proxy/routes` | 模型路由查询/保存 |
 
-表内缩写路径沿用同一前缀。来源 ID 必须 URL 编码，Custom 为 `custom:<配置 ID>`。认证操作使用固定允许列表。外部 Agent 的 `/api/v1/proxy` 与 AI 草稿契约见 [AI 说明](ai.md)。
+表内缩写路径沿用同一前缀。来源 ID 必须 URL 编码，Custom 为 `custom:<配置 ID>`。认证操作使用固定允许列表。外部 Agent 的 `/api/v1/proxy` 契约见 [接口说明](../skills/daylight-workbench/references/api.md)。
 
-旧 `/api/qoder`、`/api/agy`、`/api/grok`、`/api/codex-proxy`、`/api/kimi-proxy`、`/api/custom-proxy` 继续映射同一管理操作，保持原方法、响应与测试副作用。共享配置仍使用历史 `qoder/` 数据路径，源码整理不迁移配置或更换凭据来源。原生同协议保留搜索/引用/reasoning/签名，跨协议不能无损表示时明确拒绝。
+旧 `/api/qoder`、`/api/agy`、`/api/grok`、`/api/codex-proxy`、`/api/kimi-proxy`、`/api/custom-proxy` 继续映射同一管理操作，保持原方法、响应与测试副作用。共享配置仍使用历史 `qoder/` 数据路径，登录凭据存储见[代理凭证恢复](credential-recovery.md)。原生同协议保留搜索/引用/reasoning/签名，跨协议不能无损表示时明确拒绝。
 
 ## 来源能力与管理工具
 
-每个内置 provider 导出一份 `sourceDescription`，生产 snapshot 与注册表的兼容描述共用它。来源 `snapshot().authentication.operations` 声明可用授权操作，`listModels()` 中的 `settingFields` 声明每个模型可修改字段。公共 AI 管理工具从实际来源目录枚举来源，使用 `/api/proxy/sources/:id`，不按来源名称枚举字段或授权路径；字段的通用类型和能力校验位于 contracts，实际保存仍由 provider 或 Custom 的完整配置事务处理。未声明的字段与授权操作拒绝执行。
+每个内置 provider 导出一份 `sourceDescription`，生产 snapshot 与注册表的兼容描述共用它。来源 `snapshot().authentication.operations` 声明可用授权操作，`listModels()` 中的 `settingFields` 声明每个模型可修改字段。外部 Agent 管理工具从实际来源目录枚举来源，使用 `/api/proxy/sources/:id`，不按来源名称枚举字段或授权路径；字段的通用类型和能力校验位于 contracts，实际保存仍由 provider 或 Custom 的完整配置事务处理。未声明的字段与授权操作拒绝执行。
 
 Custom 的 `models.js` 声明草稿可编辑字段，通过 sources 的公开配置提供给工具；逐 Key 权限与保存事务保持独立。来源 `capabilities.pi` 按 Pi API 名称给出已知不兼容原因，中转 service 将它带入共享客户端目录；cli/pi-config 不再根据来源名称决定协议限制。未声明限制不补造验证证据。
 
@@ -249,11 +251,11 @@ Custom 的 `models.js` 声明草稿可编辑字段，通过 sources 的公开配
 
 ### 公共账号认证与页面
 
-`shared/oauth-account.js` 负责 Daylight 自有凭据、单次并发续期、轮换刷新令牌、授权轮询及取消后的写入隔离；`shared/oidc.js` 验证签名、issuer、audience、nonce 与账号身份。Kimi / Grok / Copilot 复用同一设备授权流程，来源适配器保留请求编码、账号读取和令牌格式差异；AGY / Codex 复用 `shared/loopback-account.js` 的本机回调；来源仅实现授权参数与令牌/身份交换。Copilot 继续读取原 Keychain 项与原 GitHub 凭据格式，短期 Copilot token 仍单独换取。来源只输出公开账号信息与身份指纹，不输出令牌。AGY 使用独立 Keychain 项，旧登录仅在首次兼容导入时读取；退出后不再导入。
+`shared/oauth-account.js` 负责 Daylight 自有凭据、单次并发续期、轮换刷新令牌、授权轮询及取消后的写入隔离；`shared/oidc.js` 验证签名、issuer、audience、nonce 与账号身份。Kimi / Grok / Copilot 复用同一设备授权流程，来源适配器保留请求编码、账号读取和令牌格式差异；AGY / Codex 复用 `shared/loopback-account.js` 的本机回调；来源仅实现授权参数与令牌/身份交换。Copilot 兼容原钥匙串条目和 GitHub 凭据格式，短期 Copilot token 仍单独换取。来源只输出公开账号信息与身份指纹，不输出令牌。AGY 使用独立的本地会话，旧登录仅在首次兼容导入时读取；退出后不再导入。
 
 `shared/account-catalog.js` 统一绑定账号变化与目录/额度缓存失效，并阻止旧账号检测结果覆盖新状态。管理层也按认证代次过滤迟到检测结果。
 
-`public/proxy/source-page.js` 统一渲染账号、登录、刷新登录、退出及授权提示。`state.js` 以认证代次丢弃取消/退出前的迟到回复。AI 管理仍走公开认证契约及审阅草稿；授权 URL 中的 ID-token hint 不进入 AI 工具结果。Pi 从同一模型目录生成配置，不读取上述来源的 CLI 凭据。
+`public/proxy/source-page.js` 统一渲染账号、登录、刷新登录、退出及授权提示。`state.js` 以认证代次丢弃取消/退出前的迟到回复。外部 Agent 管理走公开认证契约与变更预览；授权 URL 中的 ID-token hint 不进入工具结果。Pi 从同一模型目录生成配置，不读取上述来源的 CLI 凭据。
 
 ### Pi 按来源同步
 

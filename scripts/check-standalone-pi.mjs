@@ -1,4 +1,3 @@
-// Installed Pi against isolated OAuth and inference fixtures; never uses a real account.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -17,7 +16,6 @@ try{
  const providers={};
  for(const id of ['kimi','grok','codex','agy']){
   const f=(id==='agy'?agyFixture:accountFixture)({id,dataDir,loggedIn:true});await f.ready;
-  // Instantiate packaged adapters around the same isolated upstream and Keychain doubles.
   const [{[id[0].toUpperCase()+id.slice(1)+'Auth']:Auth},{[id[0].toUpperCase()+id.slice(1)+'Provider']:Provider}]=await Promise.all([from(`proxy/${id}/auth.js`),from(`proxy/${id}/provider.js`)]);
   const auth=new Auth({dataDir,fetchImpl:f.fetchImpl,secrets:f.secrets});
   providers[id]=new Provider({dataDir,auth,fetchImpl:f.fetchImpl});

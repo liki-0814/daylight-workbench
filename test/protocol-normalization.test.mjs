@@ -22,8 +22,6 @@ test('Qoder native model flag remains unchanged when thinking configuration decl
  assert.equal(body.model_config.is_reasoning,false);assert.equal(body.chat_context.extra.modelConfig.is_reasoning,false);assert.equal(body.parameters.reasoning_effort,'high');
 });
 
-// Qoder/DeepSeek accepts canonical system instructions, not OpenAI's developer role.
-// This must hold for the protocol boundary, independently of the selected model.
 test('Chat and Responses normalize instruction roles to the same canonical request', () => {
   const chat = decodeChatRequest({ model: 'any-model', messages });
   const responses = decodeResponsesRequest({ model: 'any-model', input: messages });
@@ -107,19 +105,16 @@ test('Tool results with images survive conversion to Chat, Messages and Response
     ] },
     { role: 'user', content: '继续' },
   ] };
-  // Chat tool results are text-only; an image block breaks OpenAI-compatible relays.
   const chat = convertRequest(raw, 'responses', 'chat');
   const tool = chat.messages.find(m => m.role === 'tool');
   assert.equal(typeof tool.content, 'string');
   assert.equal(tool.content, 'Read image file [image/png]');
   assert.equal(tool.tool_call_id, 'call_1');
-  // Chat moves tool-result images into their own user turn so vision still reaches the model.
   const assistantTurn = chat.messages.findIndex(m => m.role === 'assistant' && m.tool_calls);
   assert.equal(chat.messages[assistantTurn + 1].role, 'tool');
   assert.equal(chat.messages[assistantTurn + 2].role, 'user');
   assert.equal(chat.messages[assistantTurn + 2].content[1].type, 'image_url');
   assert.equal(chat.messages[assistantTurn + 2].content[1].image_url.url, image);
-  // Messages tool results keep the image as a native content block.
   const anthropic = convertRequest(raw, 'responses', 'messages');
   const result = anthropic.messages.find(m => m.role === 'user' && Array.isArray(m.content) && m.content[0]?.type === 'tool_result');
   assert.deepEqual(result.content[0].content.map(b => b.type), ['text', 'image']);

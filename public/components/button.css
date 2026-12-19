@@ -1,5 +1,3 @@
-/* Shared actions; all configurable values live in design-system.css.
-   Existing class names remain aliases, with no per-page button skins. */
 button, [role="button"] {
   font-family: var(--font-ui);
   font-size: var(--font-button-size);
@@ -10,8 +8,14 @@ button, [role="button"] {
   color: inherit;
   cursor: pointer;
 }
-button:disabled, [role="button"][aria-disabled="true"] { cursor: default; opacity: var(--button-disabled-opacity); }
-:is(button,a,input,textarea,select,summary,[role="button"]):focus-visible { outline: var(--button-focus-width) solid var(--focus-ring); outline-offset: var(--button-focus-offset); }
+button:disabled, [role="button"][aria-disabled="true"] {
+  cursor: default;
+  opacity: var(--button-disabled-opacity);
+}
+:is(button,a,input,textarea,select,summary,[role="button"]):focus-visible {
+  outline: var(--button-focus-width) solid var(--focus-ring);
+  outline-offset: var(--button-focus-offset);
+}
 
 .ui-button, .primary, .secondary, .capture, .small-button, .text-button, .icon-button, .danger-link, .ui-refresh-button {
   display: inline-flex;
@@ -27,50 +31,107 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: default; opacit
   text-decoration: none;
   flex-shrink: 0;
 }
-:is(.ui-button,.primary,.secondary,.small-button,.text-button,.icon-button,.danger-link,.ui-refresh-button) > .icon { width: var(--button-icon-size); height: var(--button-icon-size); flex-shrink: 0; }
+:is(.ui-button,.primary,.secondary,.small-button,.text-button,.icon-button,.danger-link,.ui-refresh-button) > .icon {
+  width: var(--button-icon-size);
+  height: var(--button-icon-size);
+  flex-shrink: 0;
+}
+
 .ui-button-primary, .primary, .ui-button-secondary, .secondary, .capture, .ui-button-danger, .danger-button {
   min-height: var(--button-height);
   padding: var(--button-padding-block) var(--button-padding-inline);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   background: var(--paper);
-  color: var(--accent-ink);
+  color: var(--workbench-text);
+  box-shadow: 0 1px 1px rgba(41, 40, 36, .04);
 }
-.ui-button-primary, .primary { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+.ui-button-primary, .primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+  box-shadow: 0 1px 3px rgba(87, 56, 42, .22);
+}
 .ui-button-text, .text-button, .danger-link {
   min-height: var(--compact-button-height);
   padding: var(--compact-button-padding-block) var(--space-2);
   border: 1px solid transparent;
   background: transparent;
   color: var(--accent-ink);
+  box-shadow: none;
 }
 .small-button, .ui-refresh-button {
   min-height: var(--compact-button-height);
   padding: var(--compact-button-padding-block) var(--compact-button-padding-inline);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   background: var(--paper);
-  color: var(--accent-ink);
+  color: var(--workbench-text);
+  box-shadow: 0 1px 1px rgba(41, 40, 36, .04);
 }
 .ui-button-icon, .icon-button, .quick-close {
   width: var(--icon-button-size);
   min-width: var(--icon-button-size);
   height: var(--icon-button-size);
   min-height: var(--icon-button-size);
-  padding: var(--space-1);
+  padding: 5px;
   border: 1px solid transparent;
+  background: transparent;
   color: var(--muted);
+  box-shadow: none;
 }
-.ui-button-danger, .danger-button { background: var(--danger); border-color: var(--danger); color: var(--paper); }
+.ui-button-danger, .danger-button {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--paper);
+}
 .danger-link { color: var(--danger); }
-:is(.ui-button,.primary,.secondary,.small-button,.text-button,.icon-button,.danger-link,.ui-refresh-button):hover:not(:disabled) { filter: brightness(.96); }
-:is(.ui-button-text,.ui-button-icon,.text-button,.icon-button,.ui-refresh-button):hover:not(:disabled) { background: var(--hover-tint); }
-.small-button.selected { background: var(--selection-background); color: var(--accent); }
-.dialog-footer :is(.ui-button,.text-button,.danger-link) { min-height:var(--button-height); }
 
-/* Navigation, form selection and toggles retain their semantic variants. */
-.proxy-tabs > button { min-height: var(--compact-button-height); padding: var(--compact-button-padding-block) var(--compact-button-padding-inline); border-radius: var(--button-radius); }
-.select-trigger { font-size: var(--font-control-size); line-height: var(--font-control-line); border-radius: var(--button-radius); }
-.select-compact .select-trigger { font-size: var(--font-compact-size); line-height: var(--font-compact-line); }
-.ai-send > svg { width: var(--button-icon-size); height: var(--button-icon-size); }
+:is(.ui-button-primary,.primary):hover:not(:disabled) {
+  background: var(--accent-ink);
+  border-color: var(--accent-ink);
+}
+:is(.ui-button-secondary,.secondary,.small-button,.ui-refresh-button):hover:not(:disabled) {
+  background: var(--soft);
+  border-color: var(--control-border);
+}
+:is(.ui-button-text,.ui-button-icon,.text-button,.icon-button):hover:not(:disabled) {
+  background: var(--hover-tint);
+  color: var(--workbench-text);
+}
+.danger-link:hover:not(:disabled) {
+  background: var(--danger-background);
+  color: var(--danger);
+}
+:is(.ui-button-danger,.danger-button):hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+.small-button.selected {
+  background: var(--selection-background);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+.dialog-footer :is(.ui-button,.text-button,.danger-link) {
+  min-height: var(--button-height);
+}
+
+.proxy-tabs > button {
+  min-height: var(--compact-button-height);
+  padding: var(--compact-button-padding-block) var(--compact-button-padding-inline);
+  border-radius: var(--button-radius);
+}
+.select-trigger {
+  font-size: var(--font-control-size);
+  line-height: var(--font-control-line);
+  border-radius: var(--button-radius);
+}
+.select-compact .select-trigger {
+  font-size: var(--font-compact-size);
+  line-height: var(--font-compact-line);
+}
+.ai-send > svg {
+  width: var(--button-icon-size);
+  height: var(--button-icon-size);
+}
 
 .ui-refresh-label { display: grid; }
 .ui-refresh-label > span { grid-area: 1 / 1; }

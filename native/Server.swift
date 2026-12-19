@@ -20,12 +20,10 @@ func requestJSON(_ data: Data) throws -> Any {
 }
 func matches(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
 func queryPairs(_ query: String) -> [[String]] {
-    // URLSearchParams and CLI form encoding treat '+' as a space; a literal plus is %2B.
     (URLComponents(string: "http://localhost/?" + query.replacingOccurrences(of: "+", with: "%20"))?.queryItems ?? []).map { [$0.name, $0.value ?? ""] }
 }
 
 final class WorkbenchServer {
-    // Foundation and JavaScriptCore bridge values must drain between serialized requests.
     let queue = DispatchQueue(label: "daylight.storage", autoreleaseFrequency: .workItem)
     let directory: URL
     let resources: URL
@@ -38,10 +36,7 @@ final class WorkbenchServer {
     var record: [String: Any]
     var listener: NWListener?
     var onChange: (() -> Void)?
-    var onFocusChange: (() -> Void)?
-    var focus: Focus!
     var updater: AppUpdater!
-    private var requestStarted: TimeInterval?
     private var releaseCache: [String: Any]?
     private var releaseCachedUntil = Date.distantPast
     private var releaseFlight = false
@@ -72,7 +67,6 @@ final class WorkbenchServer {
         if !fm.fileExists(atPath: file.path), ProcessInfo.processInfo.environment["WORKBENCH_DATA_DIR"] == nil,
            Bundle.main.object(forInfoDictionaryKey: "DaylightDevelopment") as? Bool != true,
            fm.fileExists(atPath: legacy.appendingPathComponent("state.json").path) {
-            // Validate before migrating; never replace a destination file or remove the source.
             let oldData = try Data(contentsOf: legacy.appendingPathComponent("state.json"))
             guard let old = try JSONSerialization.jsonObject(with: oldData) as? [String: Any], let value = old["state"] else { throw Failure(message: "旧数据无效") }
             try queue.sync {
@@ -106,11 +100,6 @@ final class WorkbenchServer {
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenFile.path)
         }
         guard matches(agentToken, "^[a-f0-9]{64}$") else { throw Failure(message: "本机凭证格式无效") }
-        queue.sync {
-            focus = Focus(engine: engine, queue: queue, directory: directory, getTasks: { [unowned self] in self.snapshot }, onChanged: { [weak self] in
-                DispatchQueue.main.async { self?.onFocusChange?() }
-            })
-        }
         updater = AppUpdater(server: self)
     }
 
@@ -127,36 +116,11 @@ final class WorkbenchServer {
     func traySnapshot(_ completion: @escaping ([String: Any]) -> Void) {
         queue.async {
             var result = self.snapshot
-            result["tray"] = try? self.js("getTrayState(\(try! jsonText(self.state)),localDate())")
-            do { result["focus"] = try self.focus.snapshot() }
-            catch { result["focus"] = ["error": error.localizedDescription, "code": "FOCUS_UNAVAILABLE"] }
+            result["tray"] = try? self.js("getTrayState(\(try! jsonText(self.state)))")
             DispatchQueue.main.async { completion(result) }
         }
     }
-    func focusSnapshot(_ completion: @escaping (Result<[String: Any], Error>) -> Void) {
-        queue.async {
-            let result = Result { try self.focus.snapshot() }
-            DispatchQueue.main.async { completion(result) }
-        }
-    }
-    func applyFocus(_ action: [String: Any], completion: @escaping (Int, Any) -> Void) {
-        queue.async {
-            do {
-                let current = try self.focus.snapshot()
-                var request: [String: Any] = ["requestId": UUID().uuidString.lowercased(), "expectedVersion": current["version"]!, "action": action]
-                if ["focus.start", "focus.switch"].contains(action["type"] as? String ?? "") { request["expectedTaskVersion"] = self.version }
-                let result = self.focus.handle(path: "/api/focus/actions", query: "", body: try jsonData(request))
-                DispatchQueue.main.async { completion(result.0, result.1) }
-            } catch { DispatchQueue.main.async { completion(503, ["error": error.localizedDescription]) } }
-        }
-    }
-    func updateFocusPlatform(_ status: [String: Any]) {
-        queue.async {
-            self.focus.runtime.merge(status) { _, new in new }
-            DispatchQueue.main.async { self.onFocusChange?() }
-        }
-    }
-    @discardableResult func persist(_ nextState: Any, receipt: [String: Any]? = nil) throws -> [[String: Any]] {
+    func persist(_ nextState: Any, receipt: [String: Any]? = nil) throws {
         var receipts = record["receipts"] as? [[String: Any]] ?? []
         if let receipt { receipts.append(receipt); receipts = Array(receipts.suffix(100)) }
         let next: [String: Any] = ["version": version + 1, "state": nextState, "receipts": receipts]
@@ -165,7 +129,6 @@ final class WorkbenchServer {
         for name in ["state.previous.json", "state.json"] { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: directory.appendingPathComponent(name).path) }
         record = next
         DispatchQueue.main.async { self.onChange?() }
-        return focus.tasksCommitted(["state": state, "version": version, "committedAt": Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))])
     }
     func start(ready: @escaping (Error?) -> Void) throws {
         proxy.start()
@@ -225,8 +188,7 @@ final class WorkbenchServer {
     }
     func send(_ connection: NWConnection, _ status: Int, _ body: Data, type: String) {
         let csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
-        let timing = ProcessInfo.processInfo.environment["WORKBENCH_FOCUS_DIAGNOSTICS"] == "1" && requestStarted != nil ? "X-Daylight-Queue-Ms: \((ProcessInfo.processInfo.systemUptime-requestStarted!)*1000)\r\n" : ""
-        var response = Data("HTTP/1.1 \(status) Response\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: \(csp)\r\n\(timing)\r\n".utf8)
+        var response = Data("HTTP/1.1 \(status) Response\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: \(csp)\r\n\r\n".utf8)
         response.append(body)
         connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
     }
@@ -236,7 +198,6 @@ final class WorkbenchServer {
     private func serveAppUpdate(_ connection: NWConnection, refresh: Bool) {
         fetchRelease(refresh: refresh) { [weak self] record in self?.reply(connection, 200, record) }
     }
-    /// Shared by the page's check and the updater's background check. Must be called on the server queue.
     func fetchRelease(refresh: Bool, completion: @escaping ([String: Any]) -> Void) {
         dispatchPrecondition(condition: .onQueue(queue))
         if !refresh, let cached = releaseCache, Date() < releaseCachedUntil { completion(cached); return }
@@ -261,7 +222,6 @@ final class WorkbenchServer {
         let deliver: (Any) -> Void = { [weak self] value in
             guard let self else { return }
             let record = value as? [String: Any] ?? ["current": version, "status": "unavailable", "latest": NSNull(), "error": "暂时无法读取 GitHub 发布"]
-            // For an available release this also verifies the signed manifest and records whether it can be installed in place.
             self.updater.resolve(record, completion: finish)
         }
         let urlText: String
@@ -296,7 +256,6 @@ final class WorkbenchServer {
         }.resume()
     }
     private func handleRequest(_ connection: NWConnection, method: String, path: String, headers: [String: String], body: Data, query: String) {
-        requestStarted = ProcessInfo.processInfo.systemUptime
         guard headers["host"] == "127.0.0.1:\(port)" else { reply(connection, 403, ["error": "仅允许本机访问"]); return }
         do {
             let dispatch = try js("resolveRoute(\(try jsonText(path)),\(try jsonText(method)))") as! [String: Any]
@@ -318,10 +277,6 @@ final class WorkbenchServer {
                 }
                 return
             }
-            if handler == "focus" {
-                let result = focus.handle(path: path, query: query, body: body)
-                reply(connection, result.0, result.1); return
-            }
             if handler == "appUpdate" {
                 serveAppUpdate(connection, refresh: queryPairs(query).contains { $0.count == 2 && $0[0] == "refresh" && $0[1] == "1" })
                 return
@@ -331,11 +286,6 @@ final class WorkbenchServer {
                 guard let input = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { reply(connection, 400, ["error": "请求必须是 JSON 对象"]); return }
                 updater.perform(input) { code, object in self.queue.async { self.reply(connection, code, object) } }
                 return
-            }
-            if handler == "calendar" {
-                let params = queryPairs(query)
-                let result = try js("(()=>{try{return {code:200,value:Daylight.calendarQuery(\(try jsonText(state)),\(version),\(try jsonText(params)))}}catch(e){return {code:e.status||400,value:{error:e.message,code:e.code}}}})()") as! [String: Any]
-                reply(connection, result["code"] as! Int, result["value"]!); return
             }
             if handler == "actions" {
                 guard let raw = String(data: body, encoding: .utf8) else { throw Failure(message: "请求必须使用 UTF-8") }
@@ -348,8 +298,7 @@ final class WorkbenchServer {
                     result = try js("prepareTaskWrite(\(args),{previous:\(try jsonText(previous))})") as! [String: Any]
                 }
                 if let receipt = result["receipt"] as? [String: Any] {
-                    let warnings = try persist(result["state"]!, receipt: receipt)
-                    if !warnings.isEmpty, var value = result["value"] as? [String: Any] { value["warnings"] = warnings; result["value"] = value }
+                    try persist(result["state"]!, receipt: receipt)
                 }
                 reply(connection, result["code"] as! Int, result["value"]!); return
             }
@@ -370,9 +319,8 @@ final class WorkbenchServer {
             if handler == "webWrite" {
                 guard headers["if-match"] == String(version) else { reply(connection, 409, ["error": "其他窗口已更新数据，请重新打开表单"]); return }
                 let input = try requestJSON(body)
-                let warnings = try persist(js("validate(\(try jsonText(input)))"))
-                var result = snapshot; if !warnings.isEmpty { result["warnings"] = warnings }
-                reply(connection, 200, result); return
+                try persist(js("validate(\(try jsonText(input)))"))
+                reply(connection, 200, snapshot); return
             }
             guard let file = dispatch["file"] as? String else { reply(connection, 404, ["error": "页面不存在"]); return }
             let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"]

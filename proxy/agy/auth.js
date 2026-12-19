@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {LoopbackOAuthAccount} from '../shared/loopback-account.js';
 import {oauthError} from '../shared/oauth-account.js';
 import {Secrets} from '../shared/secrets.js';
+import {isProductionDataDir} from '../shared/credential-files.js';
 import {readJson,writeJson} from '../shared/store.js';
 import {discoverModels} from './models.js';
 import {loadOAuthClient} from './oauth-client.js';
@@ -12,8 +13,12 @@ import {loadOAuthClient} from './oauth-client.js';
 const AUTH='https://accounts.google.com/o/oauth2/v2/auth',TOKEN='https://oauth2.googleapis.com/token',USER='https://www.googleapis.com/oauth2/v2/userinfo?alt=json';
 const SCOPES=['https://www.googleapis.com/auth/cloud-platform','https://www.googleapis.com/auth/userinfo.email','https://www.googleapis.com/auth/userinfo.profile','https://www.googleapis.com/auth/cclog','https://www.googleapis.com/auth/experimentsandconfigs'];
 export class AgyAuth extends LoopbackOAuthAccount {
- constructor({dataDir,callbackPort=51121,getOAuthClientImpl=loadOAuthClient,tokenFile=path.join(os.homedir(),'.gemini/antigravity-cli/antigravity-oauth-token'),readFileImpl=readFile,credentials=new Secrets({helperName:'DaylightAgyCredentials',timeoutMs:15000}),...options}={}){
-  super({id:'agy',name:'AGY',dataDir,...options});Object.assign(this,{callbackPort,getOAuthClientImpl,tokenFile,readFileImpl,credentials});this.migrationFile=path.join(dataDir,'agy/auth.json');
+ constructor({dataDir,callbackPort=51121,getOAuthClientImpl=loadOAuthClient,tokenFile,readFileImpl=readFile,credentials,...options}={}){
+  super({id:'agy',name:'AGY',dataDir,...options});
+  const production=isProductionDataDir(dataDir);
+  this.allowImport=production||!!(options.secrets&&credentials);
+  if(production&&tokenFile===undefined)tokenFile=path.join(os.homedir(),'.gemini/antigravity-cli/antigravity-oauth-token');
+  Object.assign(this,{callbackPort,getOAuthClientImpl,tokenFile,readFileImpl,credentials});this.migrationFile=path.join(dataDir,'agy/auth.json');
  }
  async models(catalog){return discoverModels(catalog);}
  async client(method='consumer',clientId,options){const client=await this.getOAuthClientImpl(method,options);if(!client||clientId&&client.client_id!==clientId)throw oauthError('AGY OAuth 客户端已变化，请重新网页登录');return client;}
@@ -33,12 +38,20 @@ export class AgyAuth extends LoopbackOAuthAccount {
   if(data.error)throw oauthError('AGY 授权码交换失败，请重新网页登录');
   return this.session(data,{clientId:p.client.client_id,method:'consumer',tokenEndpoint:TOKEN,account:await this.profile(data.access_token,p.controller.signal)});
  }
- // One-time compatibility import. Never rotate, modify or delete the CLI's original record.
  async importLegacy(){
-  if(this.pending||await this.sessions.get()||((await readJson(this.migrationFile,{})).disabled))return;
-  const epoch=this.epoch;let text;
+  if(!this.allowImport||this.pending||this.closed)return;
+  const epoch=this.epoch,signal=this.reads.signal;
+  if((await this.sessions.state()).current!=='agy-oauth'||(await readJson(this.migrationFile,{})).disabled)return;
+  const {current,value:saved}=await this.sessions.read({signal});
+  if(signal.aborted||saved||current!=='agy-oauth')return;
+  let text;
   if(this.tokenFile)try{text=await this.readFileImpl(this.tokenFile,'utf8');}catch(error){if(error.code!=='ENOENT')throw error;}
-  text=(text??await this.credentials.get('antigravity')??'').trim();if(!text)return;
+  if(signal.aborted)return;
+  if(text==null){
+   const credentials=this.credentials??new Secrets({helperName:'DaylightAgyCredentials',timeoutMs:15000});
+   text=await credentials.get('antigravity',{interactive:false,signal});
+  }
+  text=(text??'').trim();if(!text||signal.aborted)return;
   const value=JSON.parse(text.startsWith('go-keyring-base64:')?Buffer.from(text.slice(18),'base64').toString():text),method=value.auth_method||'consumer',client=await this.client(method,undefined,{autoDiscover:false});
   if(!value.token?.access_token)throw oauthError('原 AGY 登录不可读取，请网页登录');
   let session={access_token:value.token.access_token,refresh_token:value.token.refresh_token,expiresAt:Date.parse(value.token.expiry),clientId:client.client_id,method,tokenEndpoint:TOKEN};
@@ -46,12 +59,17 @@ export class AgyAuth extends LoopbackOAuthAccount {
    const data=await this.request(TOKEN,{form:{grant_type:'refresh_token',client_id:client.client_id,client_secret:client.client_secret,refresh_token:session.refresh_token}});
    if(data.error)throw oauthError('原 AGY 登录已失效，请网页登录');session=this.session(data,session);
   }
-  session.account=await this.profile(session.access_token);await this.commit(session,epoch);this.accountChanged();
+  session.account=await this.profile(session.access_token);await this.commit(session,epoch,current);this.accountChanged();
  }
  async token(force=false){
   if(!this.migration)this.migration=this.importLegacy().catch(()=>{});
   await this.migration;return(await this.getSession(force)).access_token;
  }
  async refresh(){await this.token(true);return{ok:true};}
- async logout(){await writeJson(this.migrationFile,{disabled:true});return super.logout();}
+ async logout(){
+  const result=await super.logout();
+  try{await writeJson(this.migrationFile,{disabled:true});}
+  catch{result.warning=[result.warning,'已退出账号，旧版导入标记保存失败。'].filter(Boolean).join(' ');}
+  return result;
+ }
 }

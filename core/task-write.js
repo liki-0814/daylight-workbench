@@ -2,10 +2,8 @@ import { applyAction } from '../agent-api.mjs';
 import { localDate, validate } from '../public/model.js';
 import { isCivilDate } from './date.js';
 
-// Keep JSON.stringify ordering compatible with receipts produced before this refactor.
 export const fingerprintText = raw => JSON.stringify(JSON.parse(raw));
 
-// Pure decision: transports own locking, SHA-256 and durable atomic persistence.
 export function prepareTaskWrite(record, input, fingerprint, { busy = false, previous } = {}) {
   const reject = (code, error, extra = {}) => ({ code, value: { error, ...extra } });
   if (!input || typeof input.requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(input.requestId) || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 0) return reject(400, '需要合法的 requestId 和 expectedVersion');
@@ -24,7 +22,7 @@ export function prepareTaskWrite(record, input, fingerprint, { busy = false, pre
       if (!previous) return reject(400, '没有可撤销的上一版数据');
       if (previous.version !== record.version - 1) return reject(400, '上一版数据不匹配');
       state = validate(previous.state);
-    } else state = applyAction(record.state, input.action, day);
+    } else state = applyAction(record.state, input.action);
     const appliedVersion = record.version + 1;
     return { code: 200, state, receipt: { requestId: input.requestId, fingerprint, appliedVersion },
       value: { version: appliedVersion, state, replayed: false, appliedVersion } };

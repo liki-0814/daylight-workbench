@@ -13,7 +13,6 @@ import {MaasCredentials, conversationScope, mintBody, preferMaasBase, exchangeUr
 import {refreshBody, startDeviceFlow, expiresAt, buildQoderWorkLoginUrl, allowedAuthHost} from '../proxy/qwenwork/auth.js';
 import {loadConfig} from '../proxy/qwenwork/provider.js';
 import {createWorkbench} from '../server.mjs';
-import {definitions} from '../ai/tools/definitions.mjs';
 import {proxySourceNames, proxySourceTabs} from '../core/proxy-sources.js';
 
 const OFFICE = 'synthetic-office-token';
@@ -248,7 +247,6 @@ test('managed MaaS chat modes expose verified effort levels despite the catalog 
   for (const override of [{is_reasoning: undefined}, {thinking_config: null}]) {
     assert.deepEqual(adaptChatModes({catalog: [{...mode, ...override}]})[0].reasoningEfforts, expected);
   }
-  // Explicit declarations remain authoritative, including an empty list.
   for (const efforts of [[], ['medium'], ['low', 'high']]) {
     const [declared] = adaptChatModes({catalog: [{...mode, thinking_config: {efforts}}]});
     assert.deepEqual(declared.reasoningEfforts, efforts);
@@ -465,7 +463,6 @@ test('management login, public streaming and tool calls share the provider witho
   const balance = await api('/api/proxy/sources/qwenwork/quota');
   assert.equal(balance.buckets[0].remaining, 987.75);
   assert.deepEqual(await api('/api/proxy-tools/read', {resource: 'qwenwork.quota'}), balance);
-  assert.ok(definitions.find(tool => tool.name === 'daylight_get_configuration').inputSchema.properties.resource.enum.includes('qwenwork.quota'));
   const {stdout} = await promisify(execFile)('python3', ['skills/daylight-workbench/scripts/workbench.py',
     '--url', base, '--data-dir', f.dataDir, 'proxy-quota', '--source', 'qwenwork']);
   assert.deepEqual(JSON.parse(stdout), balance);
@@ -477,7 +474,6 @@ test('management login, public streaming and tool calls share the provider witho
   assert.equal(sources.find(source => source.id === 'qwenwork').account.login, '个人');
   assert.equal(proxySourceNames.qwenwork, '千问办公');
   assert.equal(proxySourceTabs.find(source => source.id === 'qwenwork').name, '千问办公');
-  assert.equal(definitions.find(item => item.name === 'daylight_get_proxy_login').inputSchema.properties.sourceId.enum.includes('qwenwork'), true);
   const reserve = http.createServer();
   await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
   const port = reserve.address().port;

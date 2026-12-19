@@ -2,7 +2,6 @@ import { BlockList, isIP } from 'node:net';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { fail } from './media.js';
 
-// Reference images are fetched by the local proxy on behalf of the caller, so the target must be a public internet host.
 const blocked = new BlockList();
 for (const [address, prefix] of [
   ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
@@ -17,7 +16,6 @@ for (const [address, prefix] of [
 const MESSAGE = '参考图地址必须是公网 https 地址，不能指向本机或内网';
 
 function ipv6Groups(address) {
-  // URL normalises dotted tails such as ::ffff:127.0.0.1 into hexadecimal groups.
   const text = new URL(`http://[${address}]/`).hostname.slice(1, -1);
   const [head, tail] = text.split('::');
   const left = head ? head.split(':') : [], right = tail ? tail.split(':') : [];
@@ -61,6 +59,5 @@ export async function assertPublicImageUrl(url, { lookup = dnsLookup, signal } =
     fail('参考图地址无法解析');
   } finally { if (onAbort) signal.removeEventListener('abort', onAbort); }
   const list = (Array.isArray(addresses) ? addresses : [addresses]).map(item => item?.address ?? item);
-  // One private answer is enough to reject: the fetch may connect to any of them.
   if (!list.length || !list.every(isPublicAddress)) fail(MESSAGE);
 }

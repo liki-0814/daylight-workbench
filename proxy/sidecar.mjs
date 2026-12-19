@@ -17,6 +17,5 @@ async function close() {
   setTimeout(() => process.exit(0), 2000).unref();
   await bridge.close(); server.close(); server.closeAllConnections(); process.exit(0);
 }
-// The native parent owns stdin. EOF also cleans up after a crash or SIGKILL.
 process.stdin.resume(); process.stdin.on('end', close);
 process.on('SIGTERM', close); process.on('SIGINT', close);

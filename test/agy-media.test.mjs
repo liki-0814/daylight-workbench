@@ -69,7 +69,6 @@ test('agy aborts a streamed image that exceeds 8 MB without a content-length and
   const { run, generated } = await editWith(t, { fetchImpl: async () => source.response });
   await assert.rejects(run, /8 MB/);
   assert.equal(source.state().cancelled, true);assert.ok(source.state().sent <= 11, `pulled ${source.state().sent} chunks`);assert.equal(generated.length, 0);
-  // Exactly at the cap is still accepted.
   const exact = await editWith(t, { fetchImpl: async () => stream(Array.from({ length: 8 }, () => chunk)).response });
   await exact.run();assert.equal(exact.generated.length, 1);
   const empty = await editWith(t, { fetchImpl: async () => stream([]).response });

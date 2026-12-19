@@ -69,7 +69,6 @@ export function parseModel(raw) {
     const id = firstDefined(raw.key, raw.model);
     if (!id) return undefined;
     const supported = firstDefined(raw.is_reasoning, raw.isReasoning);
-    // Normalize native controls; the legacy flag is retained separately for the wire protocol.
     const thinkingEnabled = Boolean(raw.thinking_config?.enabled);
     const thinkingType = thinkingEnabled ? raw.thinking_config.disabled ? 'enabled' : 'only' : raw.thinking_config?.disabled ? 'disabled' : undefined;
     const { efforts, defaultEffort } = parseEfforts(raw);
@@ -124,7 +123,6 @@ export function parseModelList(body, scene = "assistant") {
         ...primary,
         ...payload.byok_enterprise ?? []
     ]){
-        // Team-provided models can also appear in the primary scene; keep organization models.
         if (raw.source === "byokTeams") continue;
         const model = parseModel(raw);
         if (!model || model.displayName.includes("专属") || seen.has(model.id)) continue;
@@ -178,7 +176,6 @@ export function queueRetryRejection(policy) {
     return undefined;
 }
 export function queueRetryDelay(failedAttempt, policy, random = Math.random) {
-    // Add bounded jitter so separate clients do not retry in lockstep.
     return Math.min(policy.delayMs * 2 ** (failedAttempt - 1) * (1 + random() * 0.25), QUEUE_RETRY_MAX_DELAY_MS);
 }
 function empty() {

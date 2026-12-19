@@ -1,6 +1,5 @@
 import {capacityLimit,positiveCapacity} from '../../core/model-capabilities.js';
 import {safeErrorDetails} from './upstream-error.js';
-/** Diagnostics are metadata only; never pass an upstream body or error message. */
 export const protocolFor = endpoint => ({ '/chat/completions': 'chat', '/responses': 'responses', '/messages': 'messages' })[endpoint];
 
 function classifyError({ code, status, name } = {}) {
@@ -33,7 +32,6 @@ export function diagnosticError(error) {
   return { category, code, status: error.status, hint: details.summary || (upstreamCode === 'invalid_tool_sequence' ? '请修复工具调用历史；直接重试相同历史无法恢复' : errorHints[category]), ...details };
 }
 
-/** Public metadata: no credential, transport or mutable settings object escapes. */
 export function sourceSnapshot({id,name,identityKey,configured=true,connected=false,error,checkedAt,catalogIdentityKey,authentication,capabilities={},nativeProtocols=[],revision}) {
  return {id,name,kind:id.startsWith('custom:')?'custom':'builtin',enabled:true,configured,connected,error,identityKey,revision:revision||identityKey,checkedAt,catalogIdentityKey,authentication,capabilities,nativeProtocols};
 }
@@ -41,15 +39,7 @@ export function modelCapabilities(models,fields){
  return models.map(model=>({...model,settingFields:[...new Set([...fields,'contextWindow','maxOutputTokens'])].filter(field=>field!=='context'||model.contextWindows?.length).filter(field=>field!=='effort'||model.reasoningEfforts?.length).filter(field=>field!=='fast'||model.supportsFast)}));
 }
 
-/**
- * Provider.execute({raw,protocol,model,conversationId,stateful}, {signal,observe,conversationId})
- * -> {kind:'response', response, protocol, streaming, ...relayMetadata}
- *  | {kind:'events', events:AsyncIterable, renderers?, headerTimeoutOnly?}
- * Snapshot and execution never expose credentials. Native results retain opaque upstream fields;
- * event adapters decode raw requests themselves using shared/protocol.js.
- */
 
-// Structural validation is shared; each provider remains authoritative for persistence.
 export function validateModelSetting(model, {field,value}) {
  const fail=message=>{throw Object.assign(new Error(message),{status:400});};
  if(!model.settingFields?.includes(field))fail('此来源不支持该模型设置');

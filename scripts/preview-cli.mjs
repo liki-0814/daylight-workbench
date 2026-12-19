@@ -1,4 +1,3 @@
-// Real API interaction smoke, isolated from installed App and user Pi files.
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

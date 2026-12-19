@@ -4,11 +4,12 @@ import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {QoderCNProvider,CNAccountStore,loadCNConfig} from '../proxy/qoder/cn.js';
+import {AccountStore} from '../proxy/qoder/auth.js';
 import {QoderHttp} from '../proxy/qoder/transport.js';
 
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
 const frame=value=>`data: ${JSON.stringify({body:JSON.stringify(value)})}\n\n`;
-async function fixture(t){
+async function fixture(t, quota){
  const dataDir=await mkdtemp(path.join(os.tmpdir(),'daylight-qodercn-test-')),memory=new Map(),calls=[];
  t.after(()=>rm(dataDir,{recursive:true,force:true}));
  const secrets={get:async id=>memory.get(id),set:async(id,value)=>memory.set(id,value),delete:async id=>memory.delete(id)};
@@ -18,6 +19,7 @@ async function fixture(t){
   if(u.pathname.endsWith('/deviceToken/poll'))return pending?json({},404):json({token:'private-token',refresh_token:'private-refresh',uid:'cn-user',expires_at:'2099-01-01T00:00:00Z'});
   if(u.pathname.endsWith('/user/status'))return json({uid:'cn-user'});
   if(u.pathname.endsWith('/getDataPolicy'))return json({policy:'test'});
+  if(u.pathname.endsWith('/quota/usage') && quota)return quota(options);
   if(u.pathname.endsWith('/model/list'))return json({assistant:[{key:'m',display_name:'Model',format:'openai'}]});
   if(u.pathname.endsWith('/agent_chat_generation'))return new Response(frame({choices:[{delta:{content:'OK'},finish_reason:null}]})+frame({choices:[{delta:{},finish_reason:'stop'}]})+'event: finish\ndata: {}\n\n');
   throw Error('unexpected endpoint '+u.pathname);
@@ -80,4 +82,91 @@ test('first CN login is available while gateway runs; replacing or logging out a
  assert.equal((await cli('proxy-prepare','--file',file)).action.sourceId,'qoder-cn');assert.equal((await cli('proxy-apply','--file',file,'--expected-version',state.version,'--request-id','cn-login-fixture')).ok,true);
  f.authorize();assert.equal((await call('sources/qoder-cn/auth/poll')).body.authorized,true);
  assert.equal((await call('sources/qoder-cn/auth/login',{})).status,409);assert.equal((await call('sources/qoder-cn/auth/logout',{})).status,409);
+});
+
+test('authenticated Qoder quota routes preserve actual zero and isolate CN add-ons for the same uid', async t => {
+  const userQuota = {unit:'credits', total:0, used:0, remaining:0, percentage:0};
+  const addOnQuota = {unit:'credits', total:100, used:25, remaining:75, percentage:25, expiresAt:'2099-01-01', detailUrl:'https://private.invalid/details'};
+  const f = await fixture(t, () => json({usageType:'credits', isQuotaExceeded:false, userQuota, addOnQuota}));
+  await f.provider.auth.login(); f.authorize(); await f.provider.auth.poll();
+  assert.equal(f.provider.snapshot().capabilities.quota, true);
+  await new AccountStore(path.join(f.dataDir,'qoder/account.json')).save({
+    id:'acc_cn-user', credential:{uid:'cn-user', access:'other-token', expires:Date.now()+3600000},
+  });
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({url, options});
+    return json({usageType:'credits', isQuotaExceeded:true, userQuota});
+  };
+  const {createWorkbench} = await import('../server.mjs');
+  const server = await createWorkbench({
+    dataDir:f.dataDir, proxyOptions:{qoderCNProvider:f.provider, fetchImpl, includeGateway:false, includeAgy:false, includeGrok:false},
+    extensionsOptions:{agentsRoot:path.join(f.dataDir,'agents'), home:f.dataDir, environment:{PATH:'/usr/bin:/bin'}},
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await server.closeProxy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const token = (await (await fetch(base+'/api/state')).json()).token;
+  const endpoint = id => base+'/api/proxy/sources/'+id+'/quota';
+  assert.equal((await fetch(endpoint('qoder-cn'))).status, 403);
+  const quota = async id => {
+    const response = await fetch(endpoint(id), {headers:{'x-workbench-token':token}});
+    assert.equal(response.status, 200);
+    const snapshot = await response.json();
+    assert.ok(Number.isFinite(Date.parse(snapshot.checkedAt)));
+    assert.equal(snapshot.history.length, 1);
+    return snapshot;
+  };
+  const [global, cn] = await Promise.all([quota('qoder'), quota('qoder-cn')]);
+  const empty = {id:'personal', name:'个人额度', unit:'credits', limit:0, used:0, remaining:0};
+  assert.deepEqual(global.buckets, [empty]);
+  assert.deepEqual(cn.buckets, [empty, {id:'addon', name:'加购额度', unit:'credits', limit:100, used:25, remaining:75, usedPercent:25}]);
+  const usage = '/algo/api/v2/quota/usage';
+  const globalRequests = calls.filter(c => new URL(c.url).pathname===usage);
+  const cnRequests = f.calls.filter(c => c.url.pathname===usage);
+  assert.deepEqual(globalRequests.map(c=>c.url), ['https://api3.qoder.sh'+usage]);
+  assert.deepEqual(cnRequests.map(c=>c.url.href), ['https://gateway.qoder.com.cn'+usage]);
+  for(const {options} of [...globalRequests,...cnRequests]) {
+    assert.equal(options.method,'GET');
+    assert.equal(options.redirect,'error');
+    assert.ok(options.signal instanceof AbortSignal);
+  }
+  for(const [id, snapshot] of [['qoder',global],['qoder-cn',cn]]) {
+    const file = await readFile(path.join(f.dataDir,id,'credits-history.json'),'utf8');
+    assert.deepEqual(Object.values(JSON.parse(file).accounts), [snapshot.history]);
+    assert.doesNotMatch(file + JSON.stringify(snapshot), /private|other-token|cn-user|detailUrl|expiresAt|resetsAt|https?:/);
+  }
+  const {execFile} = await import('node:child_process');
+  const {promisify} = await import('node:util');
+  const {stdout} = await promisify(execFile)('python3',['skills/daylight-workbench/scripts/workbench.py','--url',base,'--data-dir',f.dataDir,'proxy-quota','--source','qoder-cn']);
+  assert.deepEqual(JSON.parse(stdout).buckets,cn.buckets);
+});
+
+test('logout aborts a pending quota read and discards a late body without publishing history', async t => {
+  const started = Promise.withResolvers(), body = Promise.withResolvers();
+  const f = await fixture(t, ({signal}) => {
+    started.resolve(signal);
+    return body.promise;
+  });
+  await f.provider.auth.login(); f.authorize(); await f.provider.auth.poll();
+  const result = f.provider.quota();
+  const signal = await started.promise;
+  await f.provider.auth.logout();
+  body.resolve(json({usageType:'credits', userQuota:{total:8, used:2, remaining:6}}));
+  await assert.rejects(result, {status:401});
+  assert.equal(signal.aborted, true);
+  await assert.rejects(readFile(path.join(f.dataDir,'qoder-cn/credits-history.json')), {code:'ENOENT'});
+});
+
+test('a new organization on the same account invalidates the previous quota', async t => {
+  const started = Promise.withResolvers(), body = Promise.withResolvers();
+  const f = await fixture(t, () => { started.resolve(); return body.promise; });
+  await f.provider.auth.login(); f.authorize(); await f.provider.auth.poll();
+  const result = f.provider.quota();
+  await started.promise;
+  const current = await f.accounts.require();
+  await f.accounts.save({...current, credential:{...current.credential, organizationId:'new-team'}});
+  body.resolve(json({usageType:'credits', orgResourcePackage:{cap:100, used:70, remaining:30}}));
+  await assert.rejects(result, {status:401});
+  await assert.rejects(readFile(path.join(f.dataDir,'qoder-cn/credits-history.json')), {code:'ENOENT'});
 });

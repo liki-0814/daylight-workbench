@@ -1,115 +1,246 @@
+import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {readJson,writeJson,serial} from './store.js';
+import {lstatSync,renameSync} from 'node:fs';
+import {mkdir,unlink,writeFile} from 'node:fs/promises';
+import {readJson,serial} from './store.js';
+import {Secrets} from './secrets.js';
+import {isProductionDataDir,readCredential,writeCredential,deleteCredential,setCleanupPending} from './credential-files.js';
 
 const cancelled=()=>Object.assign(new Error('凭证操作已取消'),{code:'EKEYCHAIN_CANCELLED'});
-const migrationRead={interactive:false,timeoutMs:4000};
+const superseded=()=>Object.assign(new Error('凭证状态已变化，请重新请求'),{code:'AUTH_SUPERSEDED'});
+const invalid=()=>Object.assign(new Error('凭证引用文件无效，原文件已保留'),{code:'CREDENTIAL_STORAGE_INVALID',status:500});
+const verifyFailed=()=>Object.assign(new Error('凭证保存校验失败，请重试登录'),{code:'EKEYCHAIN_VERIFY'});
+const authRequired=error=>['EKEYCHAIN_AUTH_FAILED','EKEYCHAIN_INTERACTION_REQUIRED'].includes(error.code);
+const ownedKeys=new Set(['agy','codex','copilot','grok','kimi','workbuddy','qoder-cn'].map(id=>id+'-oauth'));
+const local=id=>id?.startsWith('local-');
+const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const versions=new WeakMap();
+const transitions=new Map();
 
-// Only references live on disk. Tokens remain in the system keychain. A null
-// current reference is a durable logout tombstone, never a legacy fallback.
-// serial() is not reentrant: a queued transition must call *Body methods, never replace/logout/cleanup.
+function enqueue(file,run){
+ const task=(transitions.get(file)||Promise.resolve()).then(run);
+ const done=()=>{if(transitions.get(file)===tail)transitions.delete(file);};
+ const tail=task.then(done,done);
+ transitions.set(file,tail);
+ return task;
+}
+
 export class CredentialSessions {
- constructor({secrets,key,dataDir,legacySecrets}){Object.assign(this,{secrets,key,legacySecrets:legacySecrets??secrets.previous?.(dataDir)});this.file=dataDir&&path.join(dataDir,'proxy/credentials',key+'.json');this.mutate=serial();}
+ constructor({secrets,key,dataDir,legacySecrets,validate}){
+  if(typeof key!=='string'||!/^[a-z][a-z0-9-]*-oauth$/.test(key)||local(key))throw invalid();
+  this.key=key;this.validate=validate;this.injected=!!secrets;
+  if(!secrets)dataDir??=process.env.WORKBENCH_DATA_DIR||path.join(os.homedir(),'Library/Application Support/Daylight');
+  this.dataDir=dataDir&&path.resolve(dataDir);
+  this.file=this.dataDir&&path.join(this.dataDir,'proxy/credentials',key+'.json');
+  this.mutate=this.file?run=>enqueue(this.file,run):serial();
+  this.secrets=secrets||(ownedKeys.has(key)&&isProductionDataDir(this.dataDir)?new Secrets():undefined);
+  this.legacySecrets=legacySecrets;
+ }
+ owned(id){
+  if(typeof id!=='string'||this.injected&&local(id))return false;
+  if(id===this.key)return true;
+  const prefix=(local(id)?'local-':'')+this.key+'-';
+  return id.startsWith(prefix)&&uuid.test(id.slice(prefix.length));
+ }
+ check({current,retired}){
+  if(!(current===null||this.owned(current))||!Array.isArray(retired)||!retired.every(id=>this.owned(id)))throw invalid();
+  return {current,retired};
+ }
+ version(){
+  for(const dir of [this.dataDir,path.dirname(path.dirname(this.file)),path.dirname(this.file)]){
+   const info=lstatSync(dir,{throwIfNoEntry:false});
+   if(!info)return;
+   if(!info.isDirectory()||info.uid!==process.getuid()||(info.mode&0o022))throw invalid();
+  }
+  const info=lstatSync(this.file,{throwIfNoEntry:false,bigint:true});
+  if(!info)return;
+  if(!info.isFile()||Number(info.uid)!==process.getuid()||info.nlink!==1n||(info.mode&0o022n))throw invalid();
+  return [info.dev,info.ino,info.ctimeNs,info.size].join('/');
+ }
  async state(){
-  const state=this.file?await readJson(this.file,{current:this.key,retired:[]}):this.memory||{current:this.key,retired:[]};
-  const owned=id=>typeof id==='string'&&(id===this.key||id.startsWith(this.key+'-')&&/^[a-f0-9-]{36}$/.test(id.slice(this.key.length+1)));
-  if(!state||!(state.current===null||owned(state.current))||!Array.isArray(state.retired)||!state.retired.every(owned))throw Error('凭证引用文件无效，原文件已保留');
+  const version=this.file&&this.version();
+  const stored=this.file?(version===undefined?undefined:await readJson(this.file)):this.memory;
+  if(this.file&&version!==this.version())throw superseded();
+  if(stored===undefined&&version===undefined)return {current:this.secrets?this.key:null,retired:[]};
+  const state=this.check(stored||{});
+  versions.set(state,version);
   return state;
  }
- async publish(state){if(this.file)await writeJson(this.file,state);else this.memory=state;}
- async get(options){
-  if(options?.signal?.aborted)throw cancelled();
-  const state=await this.state();if(!state.current)return undefined;
-  // A readable previous helper must run before any interactive prompt. Without one, preserve the caller's interactive flag exactly.
-  try{return await this.secrets.get(state.current,this.legacySecrets?{...options,interactive:false}:options);}
+ async publish(state,expected,guard=()=>{}){
+  const refs=this.check(state);
+  if(!this.file){guard();this.memory=refs;return;}
+  const previous=expected?versions.get(expected):this.version();
+  const temporary=this.file+'.'+randomUUID()+'.tmp';
+  if(previous!==this.version())throw superseded();
+  await mkdir(path.dirname(this.file),{recursive:true,mode:0o700});
+  try{
+   await writeFile(temporary,JSON.stringify(refs,null,2),{mode:0o600,flag:'wx'});
+   if(previous!==this.version())throw superseded();
+   guard();
+   renameSync(temporary,this.file);
+  }catch(error){await unlink(temporary).catch(()=>{});throw error;}
+ }
+ pending(value){if(this.dataDir&&!this.injected)setCleanupPending(this.dataDir,'session-'+this.key,value);}
+ parse(raw){
+  let value;try{value=JSON.parse(raw);}catch{}
+  if(!value||!this.validate?.(value))throw Object.assign(new Error('没有可恢复的有效凭证，请重新登录'),{status:401,code:'CREDENTIAL_INVALID'});
+  return value;
+ }
+ async readLocal(id){
+  if(!local(id)||!this.owned(id))throw invalid();
+  let value;
+  try{value=await readCredential(this.dataDir,id+'.json');}
   catch(error){
-   if(!this.legacySecrets||!['EKEYCHAIN_AUTH_FAILED','EKEYCHAIN_INTERACTION_REQUIRED'].includes(error.code))throw error;
-   const result=await this.migrateLegacy(state.current,options);
-   if(result.ok)return result.value;
-   if(result.cancelled)throw result.error||cancelled();
-   if(result.superseded){if(!(await this.state()).current)return undefined;if(result.error)throw result.error;return undefined;}
-   if(result.attempted||!options?.interactive)throw result.error||error;
-   return this.secrets.get(state.current,options);
+   if(error.code!=='CREDENTIAL_STORAGE_INVALID')throw error;
+  }
+  if(!this.validate?.(value))throw Object.assign(new Error('本地登录凭证缺失或无效，请重新登录'),{status:401,code:'CREDENTIAL_INVALID'});
+  return JSON.stringify(value);
+ }
+ async get(options){return (await this.read(options)).value;}
+ async read({signal,interactive=false,explicitLegacyOnly=false}={}){
+  if(explicitLegacyOnly&&(this.injected||!this.secrets))return {};
+  if(signal?.aborted)throw cancelled();
+  const snapshot=await this.mutate(async()=>{
+   const {current,retired}=await this.state();
+   if(signal?.aborted)throw cancelled();
+   if(explicitLegacyOnly&&!current?.startsWith(this.key+'-'))return {};
+   this.pending(retired.length>0);
+   if(current&&!local(current))return {current};
+   const value=current?await this.readLocal(current):undefined;
+   if(retired.length&&!this.cleanupAttempted)await this.tryCleanup();
+   return {current,value};
+  });
+  if(signal?.aborted)throw cancelled();
+  const {current}=snapshot;
+  if(!current||local(current))return snapshot;
+  if(!this.secrets)throw Object.assign(new Error('隔离数据目录不能读取旧凭证，请重新登录'),{status:401,code:'CREDENTIAL_UNAVAILABLE'});
+  if(this.injected&&!this.legacySecrets&&!this.secrets.previous)return {current,value:await this.secrets.get(current,{interactive,signal})};
+  try{return await this.migrate(current,interactive&&!explicitLegacyOnly,signal);}
+  catch(error){
+   if(signal?.aborted)throw cancelled();
+   if(explicitLegacyOnly){
+    if(error.code==='AUTH_SUPERSEDED')return {};
+    throw error;
+   }
+   if((await this.state()).current===current)throw error;
+   return this.read({signal});
   }
  }
- flightActive(flight){return [...flight.waiters].some(waiter=>!waiter.signal?.aborted);}
- migrateLegacy(currentId,options){
-  let flight=this.migrations?.get(currentId);const created=!flight;
-  if(!flight){flight={waiters:new Set(),onChange(){}};(this.migrations??=new Map()).set(currentId,flight);}
-  const waiter={signal:options?.signal};flight.waiters.add(waiter);
-  // One waiter aborting must not abort siblings. The shared signal flips only when nobody remains.
-  if(waiter.signal?.aborted)flight.onChange();else waiter.signal?.addEventListener('abort',()=>flight.onChange(),{once:true});
-  if(created){flight.promise=this.finishLegacyMigration(currentId,flight);flight.promise.finally(()=>{if(this.migrations?.get(currentId)===flight)this.migrations.delete(currentId);});}
-  return flight.promise.then(result=>{
-   if(waiter.signal?.aborted)throw cancelled();
-   if(result?.cancelled)return this.migrateLegacy(currentId,options);
-   return result;
+ migrate(id,interactive,signal){
+  const key=id+'/'+interactive,flights=this.migrations??=new Map();
+  let flight=flights.get(key);
+  if(!flight||flight.controller.signal.aborted){
+   const controller=new AbortController();
+   flight={controller,readers:0};flights.set(key,flight);
+   flight.task=this.readLegacy(id,interactive,controller.signal).finally(()=>{if(flights.get(key)===flight)flights.delete(key);});
+  }
+  flight.readers++;
+  const abort=()=>{if(--flight.readers===0)flight.controller.abort();};
+  signal?.addEventListener('abort',abort,{once:true});
+  return flight.task.finally(()=>{
+   signal?.removeEventListener('abort',abort);
+   if(signal?.aborted)throw cancelled();
   });
  }
- async finishLegacyMigration(currentId,flight){
-  const controller=new AbortController(),signal=controller.signal;
-  flight.onChange=()=>{if(!this.flightActive(flight))controller.abort();};flight.onChange();
-  if(signal.aborted)return{ok:false,cancelled:true,error:cancelled()};
-  const state=await this.state();
-  if(state.current!==currentId)return this.readReplacement(state,signal);
-  let value;try{value=await this.legacySecrets.get(currentId,{...migrationRead,signal});}
-  catch(error){if(signal.aborted||error.code==='EKEYCHAIN_CANCELLED')return{ok:false,cancelled:true,error};return{ok:false};}
-  if(value===undefined||!this.flightActive(flight)||signal.aborted)return value===undefined?{ok:false}:{ok:false,cancelled:true,error:cancelled()};
+ async readLegacy(id,interactive,signal){
+  if((await this.state()).current!==id)throw superseded();
+  if(signal.aborted)throw cancelled();
+  let value;
   try{
-   // Legacy read stays outside the queue so logout or a newer login can commit first.
-   await this.mutate(()=>this.replaceBody(value,{interactive:false,verifyInteractive:false,signal,timeoutMs:migrationRead.timeoutMs,expectedCurrent:currentId,valid:()=>this.flightActive(flight)&&!signal.aborted}));
-   return{ok:true,value};
+   value=await this.secrets.get(id,{interactive:false,signal,timeoutMs:4000});
+   if(this.injected)return {current:id,value};
   }catch(error){
-   if(error.code==='AUTH_SUPERSEDED')return this.readReplacement(await this.state(),signal);
-   if(error.code==='AUTH_CANCELLED'||error.code==='EKEYCHAIN_CANCELLED')return{ok:false,cancelled:true,error};
-   return{ok:false,attempted:true,error};
+   if(signal.aborted)throw cancelled();
+   if(!authRequired(error))throw error;
+   this.knownLegacy=id;
+   const previous=this.legacySecrets??this.secrets.previous?.(this.dataDir);
+   if(previous)try{value=await previous.get(id,{interactive:false,signal,timeoutMs:4000});}catch{if(signal.aborted)throw cancelled();}
+   if(value===undefined){
+    if(!interactive)throw error;
+    if((await this.state()).current!==id)throw superseded();
+    if(signal.aborted)throw cancelled();
+    value=await this.secrets.get(id,{interactive:true,signal});
+    if(this.injected)return {current:id,value};
+   }
   }
+  if(signal.aborted)throw cancelled();
+  if(value===undefined){
+   if((await this.state()).current!==id)throw superseded();
+   return {current:id,value};
+  }
+  this.knownLegacy=id;
+  const current=await this.replace(value,{signal,timeoutMs:4000,expectedCurrent:id});
+  return {current,value};
  }
- async readReplacement(state,signal){
-  if(!state?.current)return{ok:false,superseded:true};
-  try{return{ok:true,value:await this.secrets.get(state.current,{...migrationRead,signal})};}
-  catch(error){return{ok:false,superseded:true,error};}
+ async repair({signal,valid}){
+  const {value,current}=await this.read({interactive:true,signal});
+  const session=this.parse(value);
+  const verified=this.injected?await this.replace(value,{interactive:true,verifyInteractive:false,signal,valid,expectedCurrent:current}):current;
+  return {current:verified,session};
  }
  replace(value,options){return this.mutate(()=>this.replaceBody(value,options));}
  async replaceBody(value,{interactive=false,verifyInteractive=interactive,valid=()=>true,signal,committed=()=>{},timeoutMs,expectedCurrent}={}){
-  const state=await this.state(),next=this.key+'-'+randomUUID();
-  if(expectedCurrent!==undefined&&state.current!==expectedCurrent)throw Object.assign(new Error('凭证状态已变化'),{code:'AUTH_SUPERSEDED'});
-  const io=timeoutMs===undefined?{interactive,signal}:{interactive,signal,timeoutMs},read=timeoutMs===undefined?{interactive:verifyInteractive,signal}:{interactive:verifyInteractive,signal,timeoutMs};
-  // Record pending keys before writing, so a crash never loses cleanup ownership.
-  await this.publish({...state,retired:[...new Set([...state.retired,next])]});
-  try{
-   await this.secrets.set(next,value,io);
-   if(await this.secrets.get(next,read)!==value)throw Object.assign(new Error('凭证保存校验失败，请重试登录'),{code:'EKEYCHAIN_VERIFY'});
+  const guard=()=>{
+   if(signal?.aborted)throw cancelled();
    if(!valid())throw Object.assign(new Error('登录已取消'),{code:'AUTH_CANCELLED'});
-   const latest=await this.state();
-   // Do not publish over a logout or newer login that won before this item was released.
-   if(expectedCurrent!==undefined&&latest.current!==expectedCurrent)throw Object.assign(new Error('凭证状态已变化'),{code:'AUTH_SUPERSEDED'});
-   await this.publish({current:next,retired:[...new Set([...latest.retired,...(latest.current?[latest.current]:[])])].filter(id=>id!==next)});
-   if(!valid()){await this.publish({...latest,retired:[...new Set([...latest.retired,next])]});throw Object.assign(new Error('登录已取消'),{code:'AUTH_CANCELLED'});}
-   committed();
-  }catch(error){await this.cleanupBody().catch(()=>{});throw error;}
-  // Cleanup is separate from login success and must never request system UI.
-  await this.cleanupBody().catch(()=>{});
- }
- cleanup(){return this.mutate(()=>this.cleanupBody());}
- async cleanupBody(){
-  const state=await this.state();
-  const pending=state.retired.filter(id=>id!==state.current);
-  const selected=pending.splice(0,4),retired=[...pending];
-  // Rotate refused items behind unattempted ones. Four inaccessible legacy
-  // items must not permanently starve cleanup of every later credential.
-  for(const id of selected){
-   try{await this.secrets.delete(id,{timeoutMs:1000});}
-   catch{retired.push(id);}
+  };
+  guard();
+  const session=(this.validate||!this.injected)?this.parse(value):undefined;
+  const state=await this.state(),next=(this.injected?'':'local-')+this.key+'-'+randomUUID();
+  if(expectedCurrent!==undefined&&state.current!==expectedCurrent)throw superseded();
+  const prior=this.prior(state);
+  const staged={current:state.current,retired:[...new Set([...state.retired,next])]};
+  await this.publish(staged,state,guard);
+  try{
+   const before=await this.state();
+   if(before.current!==state.current||JSON.stringify(before.retired)!==JSON.stringify(staged.retired))throw superseded();
+   guard();
+   if(this.injected){
+    await this.secrets.set(next,value,{interactive,signal,timeoutMs});
+    if(await this.secrets.get(next,{interactive:verifyInteractive,signal,timeoutMs})!==value)throw verifyFailed();
+   }else{
+    await writeCredential(this.dataDir,next+'.json',session);
+    if(await this.readLocal(next)!==JSON.stringify(session))throw verifyFailed();
+   }
+   guard();
+   await this.publish({current:next,retired:[...new Set([...state.retired,...prior])]},before,guard);
+   committed(next);
+  }catch(error){
+   await this.tryCleanup(next);
+   throw error;
   }
-  if(JSON.stringify(retired)!==JSON.stringify(state.retired))await this.publish({...state,retired});
+  await this.tryCleanup();
+  return next;
+ }
+ prior(state){return state.current&&(this.injected||versions.has(state)||this.knownLegacy===state.current)?[state.current]:[];}
+ cleanup(){return this.mutate(()=>this.cleanupBody());}
+ async tryCleanup(staged){
+  try{return await this.cleanupBody(staged);}
+  catch{this.pending(true);return undefined;}
+ }
+ async cleanupBody(staged){
+  if(!staged)this.cleanupAttempted=true;
+  const state=await this.state();
+  const pending=[...new Set(state.retired)].filter(id=>id!==state.current);
+  const selected=staged?pending.filter(id=>id===staged):pending.slice(0,4);
+  const retired=pending.filter(id=>!selected.includes(id));
+  for(const id of selected){
+   if(this.file&&versions.get(state)!==this.version())throw superseded();
+   try{
+    if(local(id))await deleteCredential(this.dataDir,id+'.json');
+    else if(this.secrets)await this.secrets.delete(id,{interactive:false,timeoutMs:1000});
+    else retired.push(id);
+   }catch{retired.push(id);}
+  }
+  if(JSON.stringify(retired)!==JSON.stringify(state.retired))await this.publish({current:state.current,retired},state);
+  this.pending(retired.length>0);
   return retired.length;
  }
- logout(){return this.mutate(()=>this.logoutBody());}
- async logoutBody(){
+ logout(){return this.mutate(async()=>{
   const state=await this.state();
-  const retired=[...new Set([...state.retired,...(state.current?[state.current]:[])])];
-  await this.publish({current:null,retired});
-  try{return await this.cleanupBody();}catch{return retired.length;}
- }
+  const retired=[...new Set([...state.retired,...this.prior(state)])];
+  await this.publish({current:null,retired},state);
+  return (await this.tryCleanup())??retired.length;
+ });}
 }

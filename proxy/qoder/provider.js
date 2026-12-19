@@ -4,13 +4,12 @@ import {CatalogCache} from '../shared/catalog-cache.js';
 import {sourceSnapshot,modelCapabilities} from '../shared/contracts.js';
 import path from 'node:path';
 import {serial} from '../shared/store.js';
-import {CreditsHistory} from './quota.js';
+import {CreditsHistory, fetchCredits} from './quota.js';
 import {QueueRetry} from './queue-retry.js';
 import {sessionFromAccount} from './transport.js';
 import {refreshCredential,QoderAuth} from './auth.js';
 import {fetchModels} from './models.js';
 import {parseModelRef} from '../shared/llm/models.js';
-import {fetchCredits} from './quota.js';
 import {normalizeQuota} from '../shared/quota.js';
 import {loadSettings, saveSettings, applyModelsCommand, applySettings, resolveQueueRetry, queueRetryDelay} from './models.js';
 import {contextWindowRejection, effortRejection} from '../shared/llm/index.js';
@@ -22,19 +21,31 @@ import {QoderDeframer, RETRYABLE_UPSTREAM_CODES} from './stream.js';
 
 export const sourceDescription = {id:'qoder',name:'Qoder',authentication:{mode:'browser',operations:['login', 'poll', 'cancel', 'logout','refresh'],requiresStoppedService:true},capabilities:{quota:true,editableSource:false,publicModelNames:{preserveIdSuffix:true}},nativeProtocols:['chat']};
 
+function creditsIdentity(account) {
+  const c = account?.credential;
+  return c && JSON.stringify([c.uid, c.organizationId, c.organizationName]);
+}
+
 export class QoderProvider {
+  quotaOptions = {allowZeroLimit: true};
+  quotaController = new AbortController();
   queueRetry = new QueueRetry();
   async listModels(force=false){return modelCapabilities(await this.catalogModels(typeof force==='object'?force.refresh===true:force),['enabled', 'context', 'effort', 'fast']);}
   async execute({raw,protocol},context){const request=decodeRequest(raw,protocol);return{kind:'events',events:this.stream(request,context)};}
   snapshot(){const c=this.accounts.current?.credential;return{...sourceSnapshot({...sourceDescription,identityKey:this.accounts.current?.id,configured:!!c,connected:!!c&&!this.lastError,error:this.lastError,checkedAt:this.cache?.at,catalogIdentityKey:this.cache?.identity}),account:c?{login:[c.organizationName,c.uid].filter(Boolean).join(' · ')}:undefined};}
   constructor(config, http, accounts) { Object.assign(this, { config, http, accounts });this.mutate=serial();this.catalogCache=new CatalogCache(); this.sessions = new SessionStore(); this.auth=new QoderAuth({accounts,http,config,fetchImpl:http.fetchImpl,onChange:()=>this.clear()});this.creditsHistory = new CreditsHistory(path.join(path.dirname(config.accountFile), "credits-history.json"));attachQoderMedia(this); }
   get cache(){return this.catalogCache.value;}
-  clear() { this.catalogCache.invalidate(); this.sessions = new SessionStore(); }
+  clear() {
+    this.quotaController.abort();
+    this.quotaController = new AbortController();
+    this.catalogCache.invalidate();
+    this.sessions = new SessionStore();
+  }
   async ready() {
     return this.accounts.run(async () => {
-      let account = await this.accounts.require();
+      const account = await this.accounts.require();
       if (account.credential.expires < Date.now() + 60_000) {
-        account = {...account, credential: await refreshCredential(this.http, account.credential)};
+        account.credential = await refreshCredential(this.http, account.credential);
         await this.accounts.save(account);
       }
       return account;
@@ -69,14 +80,31 @@ export class QoderProvider {
     let next;try{next=applyModelsCommand(command,[body.id,value],settings,models).settings;}catch(error){fail(error.message);}
     await saveSettings(this.config.accountFile,next);return this.listModels();
   });}
-  async quota(){const result=await this.credits();return normalizeQuota({...result,checkedAt:result.updatedAt,buckets:result.buckets.map(b=>({id:b.id,name:b.label,unit:'credits',limit:b.total,used:b.used,remaining:b.remaining})),message:'账户额度包含其他客户端使用；每小时保留一个快照，展示近 30 天变化。'});}
+  async quota() {
+    const result = await this.credits();
+    return normalizeQuota({
+      ...result,
+      buckets: result.buckets.map(b => ({id:b.id, name:b.label, unit:'credits', limit:b.total, used:b.used, remaining:b.remaining})),
+      message: '账户额度包含其他客户端使用；每小时保留一个快照，展示近 30 天变化。',
+    }, this.quotaOptions);
+  }
   close(){this.clear();}
   async credits() {
+    const {signal} = this.quotaController;
     const account = await this.ready();
-    const snapshot = await fetchCredits(this.http, sessionFromAccount(this.config, account));
-    const identity = JSON.stringify([account.credential.uid, account.credential.organizationId, account.credential.organizationName]);
-    try { return await this.creditsHistory.record(identity, snapshot); }
-    catch { return { ...snapshot, history: [], historyError: '历史记录保存失败，当前额度仍可查看。' }; }
+    const identity = creditsIdentity(account);
+    const assertCurrent = current => {
+      if (signal.aborted || creditsIdentity(current) !== identity) {
+        throw Object.assign(new Error('Qoder 账号已切换，请重新请求'), {status:401});
+      }
+    };
+    const snapshot = await fetchCredits(this.http, sessionFromAccount(this.config, account), signal);
+    assertCurrent(await this.accounts.load());
+    let result;
+    try { result = await this.creditsHistory.record(identity, snapshot); }
+    catch { result = { ...snapshot, history: [], historyError: '历史记录保存失败，当前额度仍可查看。' }; }
+    assertCurrent(this.accounts.current);
+    return result;
   }
   async *stream(request, { signal, observe = () => {} } = {}) {
     observe({stage:'authentication'});
@@ -113,7 +141,6 @@ export class QoderProvider {
             if (!produced && event.type === 'error' && RETRYABLE_UPSTREAM_CODES.has(event.code) && retry.enabled && attempt < retry.maxRetries) { queued = true; break; }
             produced = true;
             if (event.type === 'finish' || event.type === 'error') finished = true;
-            // Do not relay raw upstream error strings: they can echo request bodies.
             const message = event.code === '10605' ? 'Qoder 模型暂时繁忙，请稍后重试（10605）' : `Qoder 返回错误（${event.code || 'unknown'}）`;
             yield event.type === 'error' ? { ...event, message, retries: attempt } : { ...event, retries: attempt };
             if (event.type === 'error') return;

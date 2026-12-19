@@ -65,7 +65,7 @@ export function compileRequest(request, model) {
   if (p === 'responses') {
     if (raw.instructions !== undefined) body.instructions = raw.instructions;
     body.input = typeof raw.input === 'string' ? [{ role: 'user', content: parts(raw.input, 'user') }] : raw.input.map(item => {
-      if (item.type === 'reasoning') return item; // Opaque native reasoning must survive round trips.
+      if (item.type === 'reasoning') return item;
       if (item.type === 'function_call' || item.type === 'function_call_output') return item;
       if (item.type && item.type !== 'message') throw invalid(`Grok 不支持 input.${item.type}`);
       if (!['user', 'assistant', 'system', 'developer'].includes(item.role)) throw invalid('消息 role 无效');
@@ -90,7 +90,7 @@ export function compileRequest(request, model) {
         else if (b.type === 'tool_result') {
           if (Array.isArray(b.content) && b.content.some(x => x.type !== 'text')) throw invalid('工具结果仅支持文本');
           body.input.push({ type: 'function_call_output', call_id: b.tool_use_id, output: typeof b.content === 'string' ? b.content : (b.content || []).map(x => x.text).join('\n') });
-        } else if (b.type === 'thinking' && !b.signature) { /* Informational summary, not a native Grok reasoning item. */ }
+        } else if (b.type === 'thinking' && !b.signature) {   }
         else body.input.push({ role: m.role, content: parts([b], m.role) });
       }
     }

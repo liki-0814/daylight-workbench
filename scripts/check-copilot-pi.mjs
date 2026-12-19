@@ -1,4 +1,3 @@
-// Optional installed-Pi + packaged-provider smoke. Uses isolated config and synthetic upstream only.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtemp,rm} from 'node:fs/promises';

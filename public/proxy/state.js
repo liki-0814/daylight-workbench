@@ -1,4 +1,3 @@
-// One service poll; model and quota requests are keyed by source and resource.
 export function createProxyState(api){
  let status,sources=[],error='',disposed=false,refreshing;const listeners=new Set(),resources=new Map(),logins=new Map(),authTasks=new Map(),authEpochs=new Map(),authNotices=new Map();
  const notify=()=>{if(!disposed)for(const listener of listeners)listener();};
@@ -23,7 +22,6 @@ export function createProxyState(api){
   if(row.pending)return row.pending;if(!refresh&&row.value!==undefined&&Date.now()-row.at<ttl)return row.value;
   const epoch=row.epoch,controller=new AbortController();row.controller=controller;
   const task=(async()=>{
-   // Shared reference metadata has no provider owner.
    const refreshed=refresh&&(kind==='models'||kind==='media-models')?'?refresh=1':'';
    const result=id===null?await api.request(kind+(refresh?'?refresh=1':''),undefined,{signal:controller.signal}):id==='custom'?await api.custom(kind,undefined,{signal:controller.signal}):await api.source(id,kind+refreshed,undefined,{signal:controller.signal});
    if(disposed||epoch!==row.epoch)return undefined;row.value=kind==='models'?result.models:result;row.at=Date.now();return row.value;

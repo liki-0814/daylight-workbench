@@ -2,10 +2,13 @@ import {sectionHeading,refreshButton,setRefreshState,disclosureSection,mountDisc
 import {actionButton} from '../components/button.js';
 import {selectField} from '../components/select.js';
 import {createDialogShell} from '../components/dialog-shell.js';
+import {buttonSwitch,toggleSwitch} from '../components/switch.js';
+const cleanupNotice=id=>`<p id="${id}" class="proxy-hint credential-cleanup-note" role="status" hidden>部分旧凭据未能清理，可能仍保留在钥匙串或原数据目录。请在手动清理前核对对应账号。</p>`;
 const template=`<div class="workspace proxy-common"><section class="proxy-panel" aria-label="代理服务">        <div class="proxy-service">
           <div><h2><span id="service-dot" class="proxy-dot"></span><span id="service-state">正在读取状态…</span></h2><p id="service-note">代理默认关闭，按需开启。</p></div>
-          <div class="proxy-service-actions"><label class="proxy-autostart"><input id="service-autostart" type="checkbox">随 Daylight 启动</label><button id="service-switch" class="proxy-switch" type="button" role="switch" aria-checked="false" aria-label="开启代理" disabled><span></span></button></div>
+          <div class="proxy-service-actions">${toggleSwitch({label:'随 Daylight 启动',labelPosition:'start',compact:true,className:'proxy-autostart',inputAttrs:{id:'service-autostart'}})}${buttonSwitch({id:'service-switch',ariaLabel:'开启代理',checked:false,disabled:true,large:true})}</div>
         </div>
+        ${cleanupNotice('credential-cleanup')}
         <div id="service-error" class="proxy-error" role="alert" hidden></div>
 </section>${disclosureSection({id:'proxy-connect-details',className:'proxy-disclosure proxy-connect',title:'接入配置',appearance:'panel',content:`
         <div class="ui-form-row"><span class="proxy-caption">客户端协议</span><div id="protocol-control" class="proxy-protocol"></div></div>
@@ -18,8 +21,9 @@ const template=`<div class="workspace proxy-common"><section class="proxy-panel"
       `})}
 </div>`;
 const settingsTemplate=`${sectionHeading({title:'反向代理',description:'全局端口、自动启动与运行环境',actions:refreshButton({ariaLabel:'刷新代理设置',attrs:{id:'refresh-proxy-settings'}})})}<p id="proxy-settings-loading" class="proxy-hint" role="status">正在读取代理状态…</p><p id="proxy-settings-error" class="ui-feedback" role="alert" hidden></p><form id="settings-form" class="proxy-settings-form">
+        ${cleanupNotice('settings-credential-cleanup')}
         <p id="settings-readonly" class="proxy-hint ui-feedback-row" hidden></p>
-        <label class="proxy-checkbox"><input id="auto-start" type="checkbox">随 Daylight 启动代理</label>
+        ${toggleSwitch({label:'随 Daylight 启动代理',inputAttrs:{id:'auto-start'}})}
         <div id="settings-edit" hidden>
         <label class="proxy-field">本机端口<input id="proxy-port" type="number" min="1024" max="65535" required value="4319"></label>
         </div>
@@ -49,8 +53,10 @@ export function createServicePanel({store,getExampleModel}){
   $('settings-edit').hidden=locked;$('settings-readonly').hidden=!locked;$('settings-readonly').textContent=`本机端口 ${status.port}`;
   $('settings-actions').hidden=locked;$('settings-result').hidden=locked;$('save-settings').disabled=locked||unavailable||savingSettings;
   $('proxy-port').disabled=locked;$('auto-start').disabled=unavailable||savingSettings;$('service-autostart').disabled=unavailable||savingSettings;$('rotate-key').disabled=locked||unavailable;
-  if(!settingsDirty){$('proxy-port').value=status.port||4319;$('auto-start').checked=!!status.autoStart;$('service-autostart').checked=!!status.autoStart;}
+  if(!settingsDirty){$('proxy-port').value=status.port||4319;$('auto-start').checked=!!status.autoStart;}
+  if(!savingSettings)$('service-autostart').checked=!!status.autoStart;
   $('node-info').textContent=status.runtimeError||`${status.node?.version||''} · ${status.node?.path||''}`;$('node-setting').hidden=!status.native||locked;$('save-node').disabled=locked||savingNode;$('node-path').disabled=locked;
+  for(const id of ['credential-cleanup','settings-credential-cleanup'])$(id).hidden=!status.credentialCleanupPending;
   error(store.error||status.runtimeError||status.lastError||'');
   if(!key&&!unavailable&&!keyLoading)void loadKey().catch(e=>error(e.message));
  }
@@ -72,9 +78,9 @@ export function createServicePanel({store,getExampleModel}){
  });}
  $('refresh-proxy-settings').onclick=async()=>{const button=$('refresh-proxy-settings'),restore=document.activeElement===button;setRefreshState(button,{loading:true});await store.refresh();setRefreshState(button);if(restore&&document.activeElement===document.body)button.focus();};
  $('service-switch').onclick=async()=>{
-  if(working||!store.status)return;const enabled=store.status.state!=='running';let force=false;
+  if(working||!store.status)return;const button=$('service-switch'),restore=document.activeElement===button,enabled=store.status.state!=='running';let force=false;
   if(!enabled&&store.status.activeRequests){force=await confirmAction('停止代理？',`将中断 ${store.status.activeRequests} 个正在进行的请求。`,'停止代理');if(!force)return;}
-  working=true;error();paint();try{await store.api.request('service',{enabled,force});}catch(e){error(e.message);}finally{working=false;await store.refresh();paint();}
+  working=true;error();paint();try{await store.api.request('service',{enabled,force});}catch(e){error(e.message);}finally{working=false;await store.refresh();paint();if(restore&&!disposed&&!button.disabled&&document.activeElement===document.body)button.focus({preventScroll:true});}
  };
  $('protocol').onchange=paint;$('copy-url').onclick=()=>copy($('copy-url'),$('base-url').value);$('copy-key').onclick=()=>copy($('copy-key'),key);
  $('show-key').onclick=()=>{const visible=$('api-key').type==='password';$('api-key').type=visible?'text':'password';$('show-key').textContent=visible?'隐藏':'显示';};
@@ -87,13 +93,16 @@ export function createServicePanel({store,getExampleModel}){
  async function saveAutoStart(enabled){
   if(!store.status||savingSettings)return;
   savingSettings=true;paint();
-  try{await store.api.request('settings',{port:store.status.port,autoStart:enabled});settingsDirty=false;$('settings-result').textContent=enabled?'已设为随 Daylight 启动':'已改为手动启动';error();await store.refresh();}
+  try{await store.api.request('settings',{port:store.status.port,autoStart:enabled});$('auto-start').checked=enabled;$('settings-result').textContent=enabled?'已设为随 Daylight 启动':'已改为手动启动';error();await store.refresh();}
   catch(e){$('settings-result').textContent=e.message;error(e.message);}
   finally{savingSettings=false;paint();}
  }
  $('service-autostart').onchange=()=>void saveAutoStart($('service-autostart').checked);
- $('auto-start').onchange=()=>{settingsDirty=true;void saveAutoStart($('auto-start').checked);};
- $('settings-form').oninput=event=>{if(event.target.id!=='auto-start')settingsDirty=true;};
+ $('auto-start').onchange=()=>{
+  if(settingsDirty&&!$('proxy-port').disabled)return;
+  void saveAutoStart($('auto-start').checked);
+ };
+ $('settings-form').oninput=event=>{if(event.target.id==='proxy-port')settingsDirty=true;};
  $('settings-form').onsubmit=async e=>{e.preventDefault();if(savingSettings)return;savingSettings=true;$('save-settings').textContent='保存中…';paint();try{await store.api.request('settings',{port:Number($('proxy-port').value),autoStart:$('auto-start').checked});settingsDirty=false;$('settings-result').textContent='设置已保存';error();await store.refresh();}catch(e){$('settings-result').textContent=e.message;}finally{savingSettings=false;$('save-settings').textContent='保存设置';paint();}};
  $('save-node').onclick=async()=>{if(savingNode)return;savingNode=true;paint();try{await store.api.request('runtime',{nodePath:$('node-path').value.trim()});await store.refresh();error();}catch(e){error(e.message);}finally{savingNode=false;paint();}};
  $('rotate-key').onclick=async()=>{if(!await confirmAction('更换 API Key？','现有客户端中的旧密钥将立即失效，需要重新复制配置。','更换密钥'))return;try{await store.api.request('key/rotate',{});await loadKey();$('settings-result').textContent='密钥已更换，请更新客户端配置';}catch(e){error(e.message);}};

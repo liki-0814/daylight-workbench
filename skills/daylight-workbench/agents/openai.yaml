@@ -1,4 +1,4 @@
 interface:
   display_name: "Daylight 工作台"
-  short_description: "通过本机接口管理项目、完整任务列表、AI 历史与本地扩展，支持查询和修改"
+  short_description: "通过本机接口管理项目、完整任务列表与本地扩展，支持查询和修改"
   default_prompt: "使用 $daylight-workbench 查看我的项目和全部任务，并按我的要求更新工作台。"

@@ -1,15 +1,14 @@
 # Daylight
 
-本地运行的个人工作台，将项目任务、每日安排、AI 对话和模型中转集中在一个界面中。支持网页运行，也提供轻量的 macOS 原生应用。
+本地个人工作台，集中管理项目任务、模型中转和客户端扩展。支持网页运行和 macOS 原生应用。
 
-任务管理可以独立使用。AI 与反向代理按需启用，项目目录关联用于记录和打开路径。
+任务管理可独立使用。macOS 快捷面板支持临时问答和搜索。
 
 ## 功能
 
 - **项目与任务**：待办列表按项目分组、已完成折叠区、项目与未归类筛选、关键词搜索和最近一次操作撤销。
 - **macOS 桌面**：菜单栏任务入口、窗口关闭后驻留，以及 `⌥Space` 快速搜索。
-- **扩展管理**：维护 ~/.agents 下的 Skills、MCP 与 Codex/Qoder/Pi 接入，支持 AI 管理草稿、归档与回执恢复。
-- **AI 对话**：自动识别并连接本机 Codex、Qoder 或 Pi CLI，支持流式回答、历史会话、项目/任务关联与引用、可编辑变更草稿。
+- **扩展管理**：维护 ~/.agents 下的 Skills、MCP 与已识别的本地 CLI 接入，支持变更预览、归档与回执恢复。
 - **模型中转**：Qoder、Qoder CN、千问办公、WorkBuddy、AGY、Grok、Codex、Kimi、GitHub Copilot 与自定义上游共用接入地址、API Key 和服务开关，以及模型/额度组件。
 - **快捷问答**：`⌥Space` 面板中的临时单轮 AI 问答，支持粘贴剪贴板图片。
 - **应用内更新**：侧栏「更新」页检查 GitHub Releases 的正式发布，经 Ed25519 签名与 SHA-256 校验后在应用内替换并保留回滚；默认仅提醒，详见 [应用内更新](docs/updates.md)。
@@ -30,7 +29,7 @@ npm run web
 
 安装依赖时跳过 SDK 的下载脚本；AI 使用已经安装并登录的本机 CLI。只使用任务管理时无需配置模型账号。
 
-进入「设置 → AI 对话」，选择 Codex、Qoder 或 Pi，点击「刷新模型与技能」并保存模型，即可在浏览器中与本机 CLI 对话。「扩展管理」维护 `~/.agents`；「CLI 配置」继续提供 Pi 与模型中转的联动。AI 对话认证复用本机 CLI 登录。反向代理中各内置来源支持 Daylight 独立网页登录，统一提供刷新登录与退出账号；详见 [反向代理说明](docs/reverse-proxy.md)。
+在设置中选择 Pi 模型后可用 ⌥Space 临时提问。问答仅使用本机 Pi CLI。反向代理的内置来源支持独立网页登录。「扩展管理」维护 `~/.agents`，通过「CLI 配置」可将中转模型同步到 Pi。详见 [反向代理说明](docs/reverse-proxy.md)。
 
 只启动服务、稍后手动打开页面可用 `npm start`，或 `npm run web -- --no-open`。网页与桌面版共用默认数据目录和端口，切换模式先退出正在运行的实例；端口冲突时不会自动换端口启动第二份服务。菜单栏和全局快捷键由原生 App 提供。
 
@@ -68,13 +67,13 @@ open dist/native/Daylight.app
 npm run dist:mac
 ```
 
-产物位于 `dist/`。原生外壳使用 AppKit、WKWebView 和 JavaScriptCore；任务、日历与专注管理无需 Node.js，AI、扩展管理与反向代理需要本机 Node.js。Node、Codex 和 Qoder CLI 均不内置。
+产物位于 `dist/`。原生外壳使用 AppKit、WKWebView 和 JavaScriptCore；任务管理无需 Node.js，AI、扩展管理与反向代理需要本机 Node.js。Node 和 Pi CLI 均不内置。
 
 发布版使用固定的自签名证书（未配置 Apple Developer ID 签名和公证），本地和 CI 构建默认 ad-hoc 签名；首次迁移到自签名版本需手动安装一次 DMG，见 [应用内更新](docs/updates.md)。桌面应用与网页服务默认共用 4318 端口，请分别启动。详见 [macOS 应用说明](docs/native-app.md)。
 
 ## AI 与反向代理
 
-AI 对话使用本机 CLI 登录。工作台数据变更先生成可编辑草稿，由用户应用；Codex 的命令与文件审批在对话中处理。详见 [AI 对话说明](docs/ai.md)。
+[临时问答](docs/ai.md) 每次处理一个问题，不关联工作台任务和历史会话。此前的对话、日历和专注数据保留在原位置，旧功能的专属接口和命令已退役。
 
 反向代理默认手动开启，默认地址为 `http://127.0.0.1:4319/v1`。在页面中配置来源、启用模型，并将页面显示的地址和 Key 填入客户端。
 
@@ -91,12 +90,12 @@ POST /v1/messages
 
 ### 快捷问答、图片与后端识别 / Quick answer, images and backend detection
 
-- **后端自动识别**：设置页与对话页读取 `GET /api/ai/backends`，按 CLI 路径设置或 `PATH`、`~/.npm-global/bin`、`~/.local/bin`、`~/.volta/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 查找 `codex`、`qodercli`、`pi`；找不到的后端标为「未检测到」，不会自动切换已保存的后端。
-- **快捷问答**：`⌥Space` 面板（或菜单「快捷问答与搜索…」）使用设置中的默认后端、模型与思考强度，单轮回答、不写入对话历史，也不接入工作台工具。
+- **Pi 检测**。可指定可执行文件绝对路径，留空时从 `PATH`、常见用户安装目录和 Homebrew 目录查找 `pi`。问答不会切换至其他 CLI。
+- **快捷问答**：`⌥Space` 面板（或菜单「快捷问答与搜索…」）使用设置中的 Pi 模型与思考强度，单轮回答、不写入对话历史，也不接入工作台工具。
 - **粘贴图片**：在 AI 模式下发送前可粘贴剪贴板图片，最多 4 张，合计不超过 2 MB（2,000,000 字节），仅支持 PNG、JPEG、WebP。单张超过 2 MB 时会在浏览器内缩放到最长边 2048 像素并转为 JPEG（原图上限 20 MB）；服务端还会校验 Base64 编码与文件头。只有图片没有文字时，默认提问「请描述并分析这些图片。」
 
-- **Backend detection**: Settings and the AI page call `GET /api/ai/backends`, resolving `codex`, `qodercli` and `pi` from the configured CLI path, or from `PATH`, `~/.npm-global/bin`, `~/.local/bin`, `~/.volta/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. Missing backends are labelled “未检测到” (not detected); the saved backend is never switched automatically.
-- **Quick answer**: the `⌥Space` panel (or the “快捷问答与搜索…” menu item) uses the default backend, model and effort from Settings, answers a single turn, is not saved to conversation history and has no workbench tools.
+- **Pi discovery** uses the configured executable, or searches `PATH`, common user installation directories and Homebrew locations for `pi`.
+- **Quick answer**: the `⌥Space` panel (or the “快捷问答与搜索…” menu item) uses the Pi model and effort from Settings, answers a single turn, is not saved to conversation history and has no workbench tools.
 - **Image paste**: in AI mode, before sending, paste up to 4 clipboard images, 2 MB (2,000,000 bytes) in total, PNG/JPEG/WebP only. An image over 2 MB is downscaled in the browser to 2048 px on the long edge and re-encoded as JPEG (originals up to 20 MB); the server also validates Base64 and file signatures. Images without text are sent with the prompt “请描述并分析这些图片。”
 
 ### 检查更新 / Check for updates
@@ -116,9 +115,9 @@ The Update page (sidebar, before Settings; the “检查更新…” menu item o
 
 默认数据目录是 `~/Library/Application Support/Daylight/`，网页与桌面应用共用。写入采用原子替换和版本检查，并保留上一版业务数据。`WORKBENCH_DATA_DIR` 可以覆盖默认目录。
 
-服务只监听 `127.0.0.1`。工作台管理接口和模型中转分别使用鉴权凭据；自定义上游密钥由 macOS Keychain 保存。模型请求会发往你配置的上游，AI 对话会调用本机 CLI。
+服务只监听 `127.0.0.1`。工作台管理接口和模型中转分别使用鉴权凭据。正式版默认把 Daylight 管理的上游登录凭据、自定义 API Key 和额外请求头保存在 `~/.daylight/credentials/`，日常读取无需钥匙串授权。文件内容未加密，同一系统用户运行的其他程序也能读取，请妥善保护数据和备份。升级、旧凭据清理和备份范围见[代理凭证恢复](docs/credential-recovery.md)。模型请求会发往你配置的上游，临时问答会调用本机 CLI。
 
-仓库和安装包不包含个人任务、账号凭据、对话历史或运行日志。AI 工作目录会自动同步应用内置的项目级 Skill（详见 AI 文档），外部工具也可使用随仓库提供的 [Daylight skill](skills/daylight-workbench/SKILL.md) 管理工作台数据。
+应用包不包含用户任务、账号凭据、对话历史或运行日志。外部客户端可使用 [Daylight Skill](skills/daylight-workbench/SKILL.md) 管理工作台。
 
 ## 开发
 
@@ -136,14 +135,13 @@ npm test
 macOS 原生集成测试需要先构建 App：
 
 ```sh
-npm run pack:mac
+npm run pack:mac -- --development
 npm run test:native
 python3 test/native-proxy-test.py
 python3 test/native-ai-test.py
 npm run test:contracts
-npm run test:focus-contracts
-npm run test:native-focus-time-zone
-npm run benchmark:focus
+npm run test:extensions-contracts
+python3 test/native-conversations-test.py
 ```
 
 Node 测试使用临时数据目录与模拟上游；原生测试针对实际 App 二进制。测试通过不代表真实账号或所有上游能力都已验证。
@@ -152,10 +150,9 @@ Node 测试使用临时数据目录与模拟上游；原生测试针对实际 Ap
 | --- | --- |
 | `public/` | 网页、交互组件与样式 |
 | `native/` | macOS 外壳、菜单栏与本地服务 |
-| `core/` | 共享日期、任务/专注规则、查询、写入契约和资源清单 |
-| `focus/` | Node 专注存储、串行服务、调度与时区适配 |
+| `core/` | 共享日期、任务规则、查询、写入契约和资源清单 |
 | `extensions/` | 本地主来源、客户端接入与可恢复扩展操作 |
-| `ai/` | AI 会话、CLI 适配和业务工具 |
+| `ai/` | 临时问答、后端设置和 CLI 适配 |
 | `proxy/` | 统一中转服务入口，`shared/` 放公共协议、路由、存储和请求记录 |
 | `proxy/{qoder,qwenwork,workbuddy,agy,grok,codex,kimi,copilot,custom}/` | 各来源的认证和推理适配；Qoder CN 复用 `qoder/cn.js` |
 | `skills/` | 外部工作台管理 skill |
@@ -166,9 +163,8 @@ Node 测试使用临时数据目录与模拟上游；原生测试针对实际 Ap
 | 文档 | 内容 |
 | --- | --- |
 | [任务与导航](docs/tasks.md) | 任务视图、日期与状态口径、新旧链接、删除恢复 |
-| [日历与专注](docs/focus.md) | 计时行为、统计口径、恢复、提醒和模块边界 |
-| [扩展管理](docs/extensions.md) | 唯一主来源、软件接入、AI 联动、MCP 检测与恢复 |
-| [AI 对话](docs/ai.md) | CLI 运行时、会话关联、草稿与管理工具 |
+| [扩展管理](docs/extensions.md) | 唯一主来源、软件接入、MCP 检测与恢复 |
+| [快捷问答](docs/ai.md) | 临时运行、图片、设置及接口 |
 | [应用内更新](docs/updates.md) | 更新流程、签名与校验、迁移、发布步骤、测试 |
 | [反向代理](docs/reverse-proxy.md) | 来源接入、参数限制、模型路由与 Pi |
 | [中转架构](docs/proxy-architecture.md) | 后端/前端文件职责、公共契约、502 问题记录与验证边界 |

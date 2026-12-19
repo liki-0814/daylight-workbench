@@ -12,14 +12,11 @@ export function applyCapacitySettings(models,settings={}){
   const requestedOutput=saved.maxOutputTokens??model.manualCapacities?.maxOutputTokens??(model.outputLimit?model.maxOutputTokens:undefined);
   const contextWindow=positive(requestedContext)&&(!contextLimit||requestedContext<=contextLimit)?requestedContext:contextLimit;
   const maxOutputTokens=positive(requestedOutput)&&(!outputLimit||requestedOutput<=outputLimit)?requestedOutput:outputLimit;
-  // Qoder advertises discrete native windows. Client capacity may be lower than a window,
-  // but an upstream request always selects a real window large enough for that capacity.
   const nativeWindow=[...windows].sort((a,b)=>a.length-b.length).find(w=>w.length>=contextWindow)?.length;
   return {...model,...(Object.keys(saved).length?{manualCapacities:saved}:{}),contextLimit,outputLimit,contextWindow,maxOutputTokens,...(nativeWindow?{contextWindows:windows.map(w=>({...w,isDefault:w.length===nativeWindow}))}:{})};
  });
 }
 
-// Keep each provider's existing JSON layout. This handles shared fields only.
 export function applyModelSettings(models,settings){
  return applyCapacitySettings(models,settings).map(m=>({...m,enabled:!(settings.disabled||[]).includes(m.id),effort:settings.efforts?.[m.id],...(settings.maxTokens?.[m.id]!==undefined?{defaultMaxTokens:settings.maxTokens[m.id]}:{}),...(settings.tiers?.[m.id]!==undefined?{serviceTier:settings.tiers[m.id]}:{})}));
 }
@@ -54,7 +51,6 @@ export function modelSettings(file){
  })};
 }
 
-// Media and chat models use the same persistent enable/disable preference.
 export function bindMediaModelSettings(provider){
  const catalog=provider.mediaModels;
  provider.mediaModels=async(options)=>{

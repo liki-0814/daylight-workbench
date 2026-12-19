@@ -16,7 +16,6 @@ const short=r=>(r.usage.inputTokens-r.usage.cacheReadTokens-(r.usage.cacheWriteT
 const long=r=>(r.usage.inputTokens-r.usage.cacheReadTokens-(r.usage.cacheWriteTokens||0))*4+r.usage.cacheReadTokens*.2+(r.usage.cacheWriteTokens||0)*5+r.usage.outputTokens*15;
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-12,`${a} !== ${b}`);
 const totals=report=>{const {summary}=report;return{requests:summary.requests,input:summary.inputTokens,output:summary.outputTokens,read:summary.cacheReadTokens};};
-// Rewrites the stored file as an older app would have left it: totals only, no pricing histogram.
 async function downgrade(file){const state=JSON.parse(await readFile(file,'utf8'));state.buckets=state.buckets.map(({tiers,...bucket})=>bucket);delete state.tieredIds;delete state.tierBackfilledRequests;await writeFile(file,JSON.stringify(state));return state;}
 
 test('new requests are priced per request by input length and only a bounded histogram is stored',async t=>{
@@ -29,7 +28,6 @@ test('new requests are priced per request by input length and only a bounded his
  assert.equal(report.summary.pricedRequests,5);assert.equal(report.summary.estimatedRequests,0);assert.equal(report.summary.requests,5);
  assert.deepEqual(report.references[0].tiers,[{above:272000,atMost:null}]);
  assert.ok(!(await readFile(file,'utf8')).includes('PRIVATE'));
- // Bounded growth: thousands of requests never grow the stored detail beyond the fixed edges.
  let seed=3;for(let i=0;i<3000;i++){seed=(seed*1103515245+12345)%2147483648;await history.append(row(1+seed%1500000,{read:0,output:1}));}
  const bucket=history.state.buckets[0];assert.ok(bucket.tiers.length<=20,`bins ${bucket.tiers.length}`);assert.equal(bucket.tiers.reduce((sum,bin)=>sum+bin.requests,0),bucket.tokenRequests);
  assert.ok(history.state.tieredIds.length<=2000);const size=(await readFile(file,'utf8')).length;assert.ok(size<100000,'file size '+size);
@@ -42,22 +40,18 @@ test('old aggregates are recovered from retained records, repeated startups chan
  history.setModelCatalog('p',[model('big',pricing())]);await history.flush();
  const truth=cost(all,{short,long}),legacyState=await downgrade(file);
  assert.ok(legacyState.buckets.every(b=>!b.tiers));
- // Before: legacy file, no detail retained at all -> estimate range that must contain the truth.
  history=await UsageHistory.load(file,[],{now});
  const before=history.report({}).summary;assert.equal(before.estimatedRequests,5);assert.equal(before.referenceCostUsd,null);
  assert.ok(before.referenceCostMinUsd<=truth&&truth<=before.referenceCostMaxUsd);assert.ok(before.referenceCostMinUsd<before.referenceCostMaxUsd);
- // Partial retention: only the latest two rows remain, so two requests are recovered and three stay estimated.
  history=await UsageHistory.load(file,all.slice(-2),{now});
  const partial=history.report({}).summary;assert.equal(history.state.tierBackfilledRequests,2);assert.equal(partial.estimatedRequests,3);
  assert.ok(partial.referenceCostMinUsd<=truth&&truth<=partial.referenceCostMaxUsd);assert.ok(partial.referenceCostMaxUsd-partial.referenceCostMinUsd<=before.referenceCostMaxUsd-before.referenceCostMinUsd);
- // Full retention recovers everything exactly. Totals are untouched and repeated startups are idempotent.
  await downgrade(file);
  history=await UsageHistory.load(file,all,{now});
  const exact=history.report({});near(exact.summary.referenceCostUsd,truth);assert.equal(exact.summary.estimatedRequests,0);assert.equal(exact.summary.pricedRequests,5);
  const stored=await readFile(file,'utf8');
  for(let i=0;i<3;i++){history=await UsageHistory.load(file,all,{now});assert.equal(await readFile(file,'utf8'),stored);near(history.report({}).summary.referenceCostUsd,truth);}
  assert.equal(history.state.tierBackfilledRequests,5);assert.deepEqual(totals(history.report({})),{requests:5,input:all.reduce((s,r)=>s+r.usage.inputTokens,0),output:all.reduce((s,r)=>s+r.usage.outputTokens,0),read:all.reduce((s,r)=>s+r.usage.cacheReadTokens,0)});
- // A new request after migration is added once, even if the retained log is replayed again.
  const fresh=row(350000,{read:1,output:2});await history.append(fresh);
  history=await UsageHistory.load(file,[...all,fresh],{now});history=await UsageHistory.load(file,[...all,fresh],{now});
  near(history.report({}).summary.referenceCostUsd,cost([...all,fresh],{short,long}));assert.equal(history.report({}).summary.requests,6);
@@ -81,7 +75,6 @@ test('statistics filters keep amount, covered counts, daily trend and distributi
  const big=check({from:'2026-10-26',to:'2026-10-27',source:'p',model:'big'});assert.equal(big.summary.requests,5);near(big.summary.referenceCostUsd,cost(rows.slice(0,5),{short,long}));
  assert.equal(check({from:'2026-10-27',to:'2026-10-27',source:'p'}).summary.requests,3);
  const none=check({from:'2026-10-26',to:'2026-10-27',source:'q',model:'nopricing'});assert.equal(none.summary.pricedRequests,0);assert.equal(none.summary.referenceCostUsd,null);assert.equal(none.summary.referenceCostMinUsd,null);
- // The unpriceable model does not drag down priced requests in the same source.
  const q=check({from:'2026-10-26',to:'2026-10-27',source:'q'});assert.equal(q.summary.requests,3);assert.equal(q.summary.pricedRequests,2);
  assert.equal(q.models.find(m=>m.id==='nopricing').referenceCostUsd,null);assert.ok(q.models.find(m=>m.id==='small').referenceCostUsd>0);
  assert.deepEqual(check({from:'2026-10-26',to:'2026-10-26'}).daily.map(d=>d.day),['2026-10-26']);
@@ -94,7 +87,6 @@ test('price refresh recomputes history with the current catalog and moving a thr
  const first=history.report({}).summary;near(first.referenceCostUsd,cost(rows,{short,long}));
  history.setModelCatalog('p',[model('big',pricing(272000,{input:8,output:30,cacheRead:.4,cacheWrite:10}))]);
  const repriced=history.report({}).summary;assert.ok(repriced.referenceCostUsd>first.referenceCostUsd);assert.equal(repriced.inputTokens,first.inputTokens);
- // The threshold now falls between the two requests: they are in one bin whose lengths straddle it.
  history.setModelCatalog('p',[model('big',pricing(320000))]);
  const cut=history.report({}).summary;assert.equal(cut.estimatedRequests,2);assert.equal(cut.referenceCostUsd,null);
  near(cut.referenceCostMinUsd,(649980*2+20*.1+20*10)/1e6);near(cut.referenceCostMaxUsd,(649980*4+20*.2+20*15)/1e6);

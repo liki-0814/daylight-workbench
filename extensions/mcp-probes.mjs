@@ -49,7 +49,6 @@ export function createProbes({ environment = process.env, timeoutMs = 15000 } = 
       probe.message = '握手和工具清单读取成功；其他软件的加载与业务权限仍需分别核对。';
     } catch (failure) {
       probe.status = signal.aborted ? signal.reason === 'timeout' ? 'timed_out' : 'cancelled' : 'failed';
-      // Never retain raw server errors/stderr, which may contain credentials.
       probe.message = ['EXTENSIONS_ENV_MISSING', 'EXTENSIONS_ENV_PRIVATE'].includes(failure.code) ? failure.message : probe.status === 'timed_out' ? '检测超时，请检查服务是否能够启动或连通。' : probe.status === 'cancelled' ? signal.reason === 'configuration_changed' ? '主配置已变化，旧配置的检测已取消。' : '检测已取消。' : failure.code === 'ENOENT' ? '找不到可执行命令，请检查安装和 PATH。' : failure.code === 401 || failure.code === 403 || failure.name === 'UnauthorizedError' ? '服务要求授权；请检查环境变量引用。' : '握手或工具清单读取失败，请检查配置及服务状态。';
     } finally {
       clearTimeout(timer); signal.removeEventListener('abort', onAbort);
@@ -61,8 +60,6 @@ export function createProbes({ environment = process.env, timeoutMs = 15000 } = 
     if (probes.has(id)) return publicProbe(probes.get(id));
     if ([...probes.values()].filter(probe => !probe.finishedAt).length >= 2) {
       if (!confirmed) throw error('最多同时检测两个 MCP 服务，请等待或取消现有检测', 409, 'EXTENSIONS_PROBE_BUSY');
-      // The approval receipt is already durable. Retain an explicit failure instead
-      // of making that successful submission look like an unknown write result.
       const now = new Date().toISOString();
       const probe = { id, serverId: server.id, configRevision: hash(server), status: 'failed', startedAt: now, finishedAt: now, controller: new AbortController(), tools: [], toolCount: null, message: '当前检测已满，本次确认没有启动连接。请等待或取消现有检测后重新检测。' };
       remember(probe); return publicProbe(probe);

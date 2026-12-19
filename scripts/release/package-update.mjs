@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Produces the in-app update assets for a built app: Daylight-<version>-arm64.zip, latest-mac.json and its Ed25519 signature.
-// Usage: node scripts/release/package-update.mjs [--app dist/native/Daylight.app] [--out dist/update] [--key ~/.daylight-signing/update-ed25519.pem]
-//        [--min-os 13.0] [--downgradeable] [--tag v0.7.0]
-// The DMG stays the first-install and fallback download. Upload the DMG, the zip, latest-mac.json and latest-mac.json.sig to the same GitHub release.
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -23,7 +19,6 @@ const report = await versionReport({ app, tag: option('--tag') });
 if (!report.ok) fail(`版本号不一致：${JSON.stringify(report.found)}`);
 const version = report.found['package.json'];
 
-// The bundle must verify and, when it will be installed over an existing app, keep one signing identity.
 execFileSync('codesign', ['--verify', '--strict', '--deep', app], { stdio: 'inherit' });
 const publicKey = (await readFile(path.join(root, 'build/update-public-key.txt'), 'utf8')).trim();
 const privatePem = await readFile(keyFile, 'utf8');
@@ -43,7 +38,6 @@ if (!parseUpdateManifest(manifestText, version).ok) fail('清单自检失败');
 await writeFile(path.join(out, manifestAssetName), manifestText);
 await writeFile(path.join(out, signatureAssetName), `${signature}\n`);
 
-// Round-trip: unzip the artifact into a scratch directory and verify it as the updater will.
 const scratch = path.join(os.tmpdir(), `daylight-package-check-${process.pid}`);
 await rm(scratch, { recursive: true, force: true });
 await mkdir(scratch);

@@ -42,8 +42,6 @@ export class CopilotProvider {
  async forward(raw,protocol,{signal,observe=()=>{},conversationId}={}){
   const epoch=this.auth.epoch;
   observe({stage:'discovery'});const model=(await this.listModels()).find(m=>m.id===raw.model&&m.enabled),identity=this.cache?.identity;if(!model)throw invalid('Copilot 模型已停用或不存在');
-  // Claude's Chat endpoint omits thinking blocks. Translate Responses through
-  // native Messages when the catalog declares adaptive thinking support.
   const target=model.nativeProtocols.includes(protocol)?protocol:model.supportsAdaptiveThinking&&model.nativeProtocols.includes('messages')?'messages':model.nativeProtocols[0];
   const input=target==='messages'&&protocol!==target&&outputBudget(raw)===undefined?{...raw,...(protocol==='responses'?{max_output_tokens:model.defaultMaxTokens??model.maxOutputTokens}:{max_tokens:model.defaultMaxTokens??model.maxOutputTokens})}:raw;
   observe({stage:'conversion'});const body=prepareUpstreamRequest(input,protocol,target);
@@ -53,8 +51,6 @@ export class CopilotProvider {
    if(effort!==undefined&&body.thinking===undefined)body.thinking={type:'adaptive',display:'summarized'};
    if(protocol!==target&&body.thinking?.type==='adaptive')body.thinking.display='summarized';
   }
-  // Conversion may append a synthetic user image turn. Billing/initiator semantics
-  // belong to the caller's original history, not that transport representation.
   const messages=protocol!=='responses'?raw.messages:Array.isArray(raw.input)?raw.input:[];
   const last=messages?.at(-1),agent=last&&(last.role!==undefined?last.role!=='user'||Array.isArray(last.content)&&last.content.some(c=>c.type==='tool_result'):['function_call','function_call_output'].includes(last.type));
   const wireMessages=target!=='responses'?body.messages:Array.isArray(body.input)?body.input:[];

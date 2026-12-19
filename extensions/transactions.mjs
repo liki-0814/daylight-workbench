@@ -93,7 +93,6 @@ export function createTransactions({ root, assertTarget, fault = () => {} }) {
         await fault('afterReceipt', -1, record);
         return record.result;
       } catch (failure) {
-        // A committed receipt survives a lost response; never undo it here.
         if (record.status !== 'applied') await rollback(record);
         throw failure;
       }

@@ -26,8 +26,6 @@ function signingHeaders(session, sig) {
   };
 }
 
-// Only Qoder's COSY wire protocol belongs here. Public protocol conversion,
-// routing and diagnostics are shared by all providers.
 export class QoderHttp {
   constructor(config, fetchImpl = fetch) { Object.assign(this, { config, fetchImpl }); }
   algoUrl(pathname) { return new URL(pathname, this.config.compatUrl).toString(); }
@@ -58,10 +56,8 @@ export class QoderHttp {
 
   async signedGet(fullUrl, session, opts = {}) {
     const sig = signCosy({ url: fullUrl, body: '', identity: identityOf(session), temporaryKey: opts.temporaryKey, timestamp: opts.timestamp });
-    return this.fetchImpl(fullUrl, { method: 'GET', headers: { ...signingHeaders(session, sig), accept: 'application/json' }, signal: opts.signal });
+    return this.fetchImpl(fullUrl, { method: 'GET', redirect: 'error', headers: { ...signingHeaders(session, sig), accept: 'application/json' }, signal: opts.signal });
   }
-  // 图像与视频：COSY 签名，application/json 进出，不带聊天的 scene 与 model-key 头。
-  // POST 的 body 是 encodeBody 的文本（URL 需带 Encode=1），GET 无 body。
   async signedMedia(fullUrl, req) {
     const body = req.method === 'POST' ? req.body : '';
     const sig = signCosy({ url: fullUrl, body, identity: identityOf(req.session), temporaryKey: req.temporaryKey, requestId: req.requestId, timestamp: req.timestamp });

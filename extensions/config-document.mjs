@@ -14,7 +14,6 @@ function assign(object, parts, value) {
   else if (value === undefined) delete object[key]; else Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
-// Parse the complete file first; editing ranges retains unrelated bytes and comments.
 export function configDocument(raw, format) {
   raw ??= format === 'json' ? '{}\n' : '';
   let data, ast;
@@ -45,13 +44,11 @@ export function configDocument(raw, format) {
       return raw.slice(0, node.value.range[0]) + literal(object) + raw.slice(node.value.range[1]);
     }
     if (value === undefined) {
-      // Remove only syntax nodes belonging to this object; leave comments in place.
       const ranges = entries.filter(entry => prefix(parts, entry.path)).map(entry => entry.node.range);
       for (const table of tables.filter(table => prefix(parts, table.resolvedKey))) ranges.push([table.range[0], raw.indexOf(']', table.key.range[1]) + 1]);
       let result = raw; for (const [start, end] of ranges.sort((a, b) => b[0] - a[0])) result = result.slice(0, start) + result.slice(end);
       return result;
     }
-    // Scalars/maps/arrays use inline TOML values, avoiding a second serializer policy.
     const table = tables.filter(table => prefix(table.resolvedKey, parts) && table.resolvedKey.length < parts.length).sort((a, b) => b.resolvedKey.length - a.resolvedKey.length)[0];
     const eol = raw.includes('\r\n') ? '\r\n' : '\n';
     if (table) {
@@ -67,6 +64,6 @@ export function configDocument(raw, format) {
 
 export function patchConfig(raw, format, changes) {
   for (const [parts, value] of changes) raw = configDocument(raw, format).patch(parts, value);
-  configDocument(raw, format); // Never save syntactically invalid output.
+  configDocument(raw, format);
   return raw;
 }

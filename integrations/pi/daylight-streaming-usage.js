@@ -1,7 +1,3 @@
-// Pi 1.4 exposes provider_stream_event before Responses normalization. Its
-// message_start shallow copy shares the adapter's live usage object, so updating
-// that object makes counters available before text/thinking/tool delta handlers.
-// Final Responses usage is still assigned by Pi's built-in adapter.
 export default function daylightStreamingUsage(pi) {
   let target, latest;
   const apply = () => {
@@ -26,7 +22,6 @@ export default function daylightStreamingUsage(pi) {
   });
   pi.on('provider_stream_event', event => {
     if (event.provider !== 'daylight' || event.api !== 'openai-responses') return;
-    // Terminal events are handled authoritatively by Pi, including zero counts.
     if (['response.completed', 'response.incomplete', 'response.failed', 'error'].includes(event.data?.type)) return;
     const usage = event.data?.usage || event.data?.response?.usage;
     if (!usage || !Number.isFinite(usage.output_tokens) || usage.output_tokens < 0) return;

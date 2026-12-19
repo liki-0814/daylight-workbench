@@ -1,4 +1,3 @@
-// Synthetic upstream decoders for wire assertions; never shipped with the App.
 import { createDecipheriv } from 'node:crypto';
 
 export function decodeBody(encoded) {

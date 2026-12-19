@@ -1,1 +1,0 @@
-export function durationText(ms) { if (ms > 0 && ms < 1000) return '不到 1 秒'; const seconds = Math.floor(Math.max(0, ms || 0) / 1000), minutes = Math.floor(seconds / 60); return minutes >= 60 ? `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟` : minutes ? `${minutes} 分钟` : `${seconds} 秒`; }

@@ -55,7 +55,6 @@ export class KimiProvider {
    if(model.reasoningEfforts.length&&!model.reasoningEfforts.includes(effort)||model.thinkingType==='only'&&['none','off'].includes(effort))throw invalid('该 Kimi 模型不支持此思考强度','reasoning_effort');
    body.reasoning_effort=effort;
   }
-  // Only confirmed official models omit temperature; other parameters pass through.
   observe({stage:'upstream'});const call=async credential=>this.fetchImpl(BASE+'/chat/completions',{method:'POST',redirect:'error',signal,headers:{...await this.auth.headers?.(),Authorization:`Bearer ${credential.access_token}`,'Content-Type':'application/json','User-Agent':'Daylight/0.3.0'},body:JSON.stringify(body)});
   let response=await call(token);if(response.status===401){await response.body?.cancel();observe({stage:'authentication',retries:1});const fresh=await this.credential(true);if(this.identity!==identity)throw authError('Kimi 账号已切换，请重新请求');observe({stage:'upstream'});response=await call(fresh);}
   return{response,protocol:'chat',streaming:body.stream===true,model:model.id,upstreamModel:model.id};

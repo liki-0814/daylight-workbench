@@ -1,4 +1,3 @@
-// Isolated UI/Pi acceptance. No installed App or user CLI files are modified.
 import {mkdtemp,readFile,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

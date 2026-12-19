@@ -3,10 +3,6 @@ import {createHash} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
-// Fingerprints identify the published installed-app consumer client, never an
-// account token. Read its values from an installed official binary; do not ship
-// client parameters or guess among other Google clients found in that binary.
-// Reference: google-antigravity/antigravity-cli#54 and the installed agy client.
 const consumer={client_id:'bf00c418024ba6bf606ccdc37120976e41bc429dd1d46ecf16a729aa532626ea',client_secret:'1d2f041093fd95aa8995a038c711d50a7960da09a505381c09a745d6ad0ecc60'};
 const patterns={client_id:/[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com/g,client_secret:/GOCSPX-[A-Za-z0-9_-]{28}/g};
 const cache=new Map();

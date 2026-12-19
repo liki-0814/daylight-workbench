@@ -48,10 +48,6 @@ function reasoningOf(raw, {protocol, modelId, key}) {
   const thinking = raw.thinking_config || raw.thinkingConfig;
   const declared = thinking?.efforts || thinking?.supported_efforts || thinking?.levels || raw.reasoning_efforts || raw.reasoningEfforts;
   const supported = booleanCapability(raw.is_reasoning ?? raw.isReasoning ?? thinking?.enabled);
-  // System mode flags describe the desktop catalog, not the MaaS request contract.
-  // Live probes verified all five levels (and rejected an invalid value) for the
-  // hosted chat modes. Do not extend this fallback to BYOK or other protocols;
-  // an explicit catalog list, including [], remains authoritative.
   if (declared == null && protocol === 'chat' && raw.source === 'system' && modelId === key && key.startsWith('mode-')) {
     return {...reasoningCapabilities(true, MAAS_REASONING_EFFORTS), reasoningEffortsProvided: false};
   }
@@ -84,8 +80,6 @@ export function adaptMode(raw) {
   if (!key || raw.enable === false || raw.enabled === false) return undefined;
   const declared = declaredRoutes(raw);
   const selected = declared ? routeFromExecution(raw) : undefined;
-  // A catalog that names its routes is authoritative. Disabled or unsupported
-  // routes are omitted instead of being replaced by the mode key.
   if (declared && !selected) return undefined;
   const harness = selected?.harness || resolveHarness(raw.harness);
   const apiName = selected?.apiName || (harness === 'qoder-cli' ? 'openai' : API_NAME[text(raw.format) || ''] || 'openai');

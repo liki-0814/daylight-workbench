@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createProxyService, send } from '../proxy/service.js';
 import { encodeBody } from '../proxy/qoder/body-codec.js';
+import { AccountStore } from '../proxy/qoder/auth.js';
+import { QoderProvider } from '../proxy/qoder/provider.js';
 import { signCosy } from '../proxy/qoder/transport.js';
 import { decodeBody, aesDecryptInfo } from '../fixtures/qoder/wire.mjs';
 import { parseModelList } from '../proxy/qoder/models.js';
@@ -43,7 +45,6 @@ function fakeUpstream() {
       if (lateQueue) return new Response(text + frame({code:'10605', message:'queued'}));
       if (truncated) return new Response(text);
       const wire = text + frame({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'lookup', arguments: '{"city":"杭州"}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 4, completion_tokens: 8, total_tokens: 12 } }) + 'event: finish\ndata: {}\n\n';
-      // Deliberately split a multibyte UTF-8 character across network chunks.
       const bytes = Buffer.from(wire); let offset = 0;
       return new Response(new ReadableStream({ pull(controller) { if (offset >= bytes.length) return controller.close(); controller.enqueue(bytes.subarray(offset, offset += 7)); } }));
     },
@@ -85,8 +86,6 @@ test('Qoder transport preserves signed body, dual tokens and organization header
   const transport = new QoderHttp(config, async (url, options) => { sent = { url, ...options }; return new Response(); });
   await transport.signedInference(url, { ...signing, session, encodedBody: body, modelKey: 'test-model' });
   assert.equal(sent.body, body);
-  // RSA PKCS#1 padding is randomized, so verify the actual wire signature
-  // against its own encrypted key rather than a second signing operation.
   const digest = createHash('md5').update(`${expected.payload}\n${sent.headers['cosy-key']}\n1000\n${body}\n/test`).digest('hex');
   assert.equal(sent.headers.authorization, `Bearer COSY.${expected.payload}.${digest}`);
   assert.equal(sent.headers['cosy-machinetoken'], 'private-machine');
@@ -220,6 +219,24 @@ test('longer queue recovery survives three rejections but never replays content 
   assert.equal(failed.status, 503);
   assert.match(JSON.stringify(await failed.json()), /10605/);
   assert.equal(f.fake.calls.length, 5);
+});
+
+test('automatic renewal cannot overwrite another login observed during the request', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'daylight-renew-'));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const accountFile = path.join(directory, 'qoder', 'account.json');
+  const accounts = new AccountStore(accountFile), other = new AccountStore(accountFile);
+  await accounts.save({...account, credential: {...account.credential, expires: 1}});
+  const replacement = {...account, id: 'acc_new', credential: {...account.credential, uid: 'new'}};
+  const provider = new QoderProvider({accountFile}, {
+    async openapi() {
+      await other.save(replacement);
+      await accounts.load();
+      return json({device_token: 'late-refresh', expires_in: 3600000});
+    },
+  }, accounts);
+  await assert.rejects(provider.ready(), {code: 'CREDENTIAL_STORAGE_CONFLICT'});
+  assert.deepEqual(await other.load(), replacement);
 });
 
 test('port collision restores stopped state; force stop cancels active requests; refresh is serialized', async t => {

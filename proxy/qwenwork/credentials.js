@@ -17,12 +17,11 @@ export function normalizeMaasBase(value) {
 
 export function preferMaasBase(responseBase, fallback) {
   if (typeof responseBase === 'string' && responseBase.trim()) {
-    try { return normalizeMaasBase(responseBase); } catch { /* The office response address is optional. */ }
+    try { return normalizeMaasBase(responseBase); } catch {   }
   }
   return normalizeMaasBase(fallback);
 }
 
-// Internal cache scope only. The raw Daylight conversation id is not a MaaS session id.
 export function conversationScope(conversationId) {
   if (typeof conversationId !== 'string') return undefined;
   const id = conversationId.trim();
@@ -89,7 +88,6 @@ export class MaasCredentials {
     if (!input.force && this.usable(existing, key)) return existing;
     const pending = this.inflight.get(key);
     if (pending) return pending;
-    // A rejected token keeps the server-issued session, never the external conversation id.
     const current = input.force ? (existing?.sessionId ? {sessionId: existing.sessionId} : undefined) : existing;
     const task = this.refresh(key, current, input).finally(() => {
       if (this.inflight.get(key) === task) this.inflight.delete(key);

@@ -1,11 +1,8 @@
 import Foundation
 import Security
-// Private stdin/stdout helper: credentials never enter command-line arguments.
 do {
  let input = FileHandle.standardInput.readDataToEndOfFile()
  guard let body = try JSONSerialization.jsonObject(with: input) as? [String: String], let id = body["id"], !id.isEmpty else { exit(2) }
- // The file-based login keychain ignores SecItem authentication-UI flags.
- // Only an explicit user action may request system authorization.
  let interactionStatus = SecKeychainSetUserInteractionAllowed(body["interactive"] == "allow")
  guard interactionStatus == errSecSuccess else {
   FileHandle.standardError.write(Data("钥匙串操作失败：\(interactionStatus)".utf8)); exit(1)

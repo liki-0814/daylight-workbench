@@ -12,6 +12,7 @@ import {SourceState} from './shared/source-state.js';
 import {readJson,writeJson,serial} from './shared/store.js';
 import {createModelMetadata} from './shared/model-metadata.js';
 import {createProviders} from './providers.js';
+import {FileAccountStore,hasCleanupPending,isProductionDataDir} from './shared/credential-files.js';
 import {createGateway,fail} from './gateway.js';
 import {createMediaJobs} from './shared/media-jobs.js';
 import {createManagement,createLegacyReader} from './management.js';
@@ -35,7 +36,6 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
   });
   const listModels=(id,refresh=false)=>router.refreshSource(id,refresh);
   let catalogRetry, catalogAttempts = 0, retiring = false;
-  // The manual refresh button bypasses this cooldown. Startup failures must do the same.
   function scheduleCatalogRetry() {
     if (retiring || catalogRetry || catalogAttempts >= 4) return;
     catalogRetry = setTimeout(() => {
@@ -72,6 +72,7 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
     const account = await accounts.load();
     await providers['qoder-cn']?.accounts?.load().catch(()=>{});
     return { state, startedAt, activeRequests: active.size, port: settings.port, autoStart: settings.autoStart,
+      credentialCleanupPending: hasCleanupPending(dataDir),
       baseUrl: `http://127.0.0.1:${settings.port}/v1`, lastError,
       node: { path: process.execPath, version: process.version },
       account: account ? { uid: account.credential.uid, organization: account.credential.organizationName, plan: account.credential.plan } : null,
@@ -85,8 +86,6 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
     try {
       if (!Object.keys(routingProviders).length) fail('请先在“显示来源”中启用至少一个模型来源',409);
       if (Object.keys(routingProviders).length===1 && routingProviders.qoder && !injectedProvider) await accounts.require();
-      // Check credential/model readiness before reporting the switch as running.
-      // One ready source is sufficient; a slower source must not delay auto-start.
       await Promise.any(Object.keys(routingProviders).map(id => listModels(id)));
       const server = http.createServer(gateway);
       await new Promise((resolve, reject) => { server.once('error', reject); server.listen(settings.port, '127.0.0.1', resolve); });
@@ -155,12 +154,16 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
   const management=createManagement({registry,router,sourceState,records,viewSettings,status,sources,service,pi,metadata,jobs,getTools:()=>tools});
   const tools=createProxyTools({dataDir,custom,discoverCustom:id=>management.discoverCustom(id,{withKeys:true}),getSources:sources,getRoutes:()=>router.routes(),call:management.call,readConfiguration:createLegacyReader(management.call)});
   const handle=management.handle;
-  // Startup errors belong to this module, never prevent task management from opening.
   const initialize = () => {
     const startup = settings.autoStart ? mutate(start).catch(() => {}) : Promise.resolve();
-    // These accounts need a probe before their saved login/catalog is visible.
     const discovery = !settings.autoStart ? Promise.allSettled(Object.keys(routingProviders).filter(id=>registry.snapshot(id).capabilities?.startupDiscovery===true).map(id=>listModels(id))) : Promise.resolve();
-    return Promise.all([startup, discovery]).then(() => {});
+    const migration = isProductionDataDir(dataDir) ? Promise.allSettled(Object.entries(providers).map(async ([id, provider]) => {
+      if (registry.isVisible(id) && (settings.autoStart || registry.snapshot(id).capabilities?.startupDiscovery)) return;
+      const auth = provider.auth;
+      if (auth?.accounts instanceof FileAccountStore) await auth.accounts.load();
+      else await auth?.migrateSavedCredentials?.();
+    })) : Promise.resolve();
+    return Promise.all([startup, discovery, migration]).then(() => {});
   };
   return { handle, close, initialize, status, accounts };
 }

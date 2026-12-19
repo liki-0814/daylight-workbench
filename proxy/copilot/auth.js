@@ -1,11 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {DeviceOAuthAccount} from '../shared/oauth-account.js';
 
-// Public OAuth client used by copilot-api; no client secret or local CLI required.
 const CLIENT_ID='Iv1.b507a08c87ecfe98';
 export const authError=message=>Object.assign(new Error(message),{status:401,code:'authentication_error'});
 export const githubHeaders=token=>({Accept:'application/json','Content-Type':'application/json','User-Agent':'GitHubCopilotChat/0.26.7','editor-version':'vscode/1.104.3','editor-plugin-version':'copilot-chat/0.26.7',...(token?{Authorization:`token ${token}`}:{})});
-// Older API versions hide the extended-context tiers even for entitled accounts.
 export const copilotHeaders=token=>({...githubHeaders(),Authorization:`Bearer ${token}`,'copilot-integration-id':'vscode-chat','openai-intent':'conversation-panel','x-github-api-version':'2026-08-01','x-request-id':randomUUID()});
 export function copilotEndpoint(value='https://api.githubcopilot.com'){
  const url=new URL(value);
@@ -20,7 +18,6 @@ export class CopilotAuth extends DeviceOAuthAccount {
   if(!response.ok){await response.body?.cancel();throw Object.assign(new Error(response.status===403?'GitHub Copilot 访问被拒绝，请检查订阅或组织授权':response.status===401?'GitHub 授权已失效，请重新网页登录':`GitHub 授权请求失败（${response.status}）`),{status:response.status});}
   return response.json();
  }
- // Keep the existing GitHub Keychain record and the separate Copilot-token exchange.
  accessToken(session){return session?.accessToken;}
  sessionIdentity(session){return createHash('sha256').update(String(session.account.id)).digest('hex');}
  accountChanged(){this.token=null;super.accountChanged();}

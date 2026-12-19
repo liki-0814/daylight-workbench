@@ -56,7 +56,10 @@ if args.previous_app and args.sign_identity and not args.allow_credential_migrat
         raise SystemExit('旧版 App 的 Bundle ID 不同，不能自动复用凭证助手')
     previous_version = previous_info.get('CFBundleShortVersionString')
     previous_source = subprocess.run(['git', 'show', f'v{previous_version}:native/Credentials.swift'], cwd=root, capture_output=True, text=True)
-    if previous_source.returncode or previous_source.stdout != (root / 'native/Credentials.swift').read_text():
+    helper_source = previous_source.stdout
+    if hashlib.sha256(helper_source.encode()).hexdigest() == 'cb18d6db21a4d4801de3693d9620eff56ac5e799297d9b542271fdea88ee6bb7':
+        helper_source = re.sub(r'(?m)^[ \t]*//[^\n]*\n', '', helper_source)
+    if previous_source.returncode or helper_source != (root / 'native/Credentials.swift').read_text():
         raise SystemExit('凭证助手源码已变化或无法核对；如需更换 helper，必须显式使用 --allow-credential-migration')
     expected_certificate = re.search(r'SHA-1 hash: ([0-9A-Fa-f]+)', certificate_info)
     if not expected_certificate:
@@ -71,7 +74,6 @@ if args.previous_app and args.sign_identity and not args.allow_credential_migrat
             raise SystemExit(f'{helper}: 发布证书已变化，必须显式使用 --allow-credential-migration')
         previous_helpers[helper] = old
     print(f'Credential helpers reused byte-for-byte: {args.previous_app}')
-# Publish only a successfully compiled, checked and signed app.
 build_directory = tempfile.TemporaryDirectory(prefix='.daylight-build-', dir=final_app.parent)
 app = pathlib.Path(build_directory.name) / final_app.name
 contents = app / 'Contents'
@@ -79,7 +81,7 @@ resources = contents / 'Resources'
 resources.mkdir(parents=True, exist_ok=True)
 (contents / 'MacOS').mkdir(exist_ok=True)
 module_cache = str(pathlib.Path(build_directory.name) / 'swift-cache')
-subprocess.run(['swiftc', '-module-cache-path', module_cache, '-O', '-whole-module-optimization', '-Xlinker', '-dead_strip', '-target', 'arm64-apple-macos13.0', *[str(root / 'native' / name) for name in ('Server.swift', 'Focus.swift', 'FocusTimeZone.swift', 'Proxy.swift', 'Launcher.swift', 'Updater.swift', 'main.swift')], '-o', str(contents / 'MacOS/Daylight')], check=True)
+subprocess.run(['swiftc', '-module-cache-path', module_cache, '-O', '-whole-module-optimization', '-Xlinker', '-dead_strip', '-target', 'arm64-apple-macos13.0', *[str(root / 'native' / name) for name in ('Server.swift', 'Proxy.swift', 'Launcher.swift', 'Updater.swift', 'main.swift')], '-o', str(contents / 'MacOS/Daylight')], check=True)
 subprocess.run(['strip', '-x', str(contents / 'MacOS/Daylight')], check=True)
 shutil.copytree(root / 'public', resources / 'public', dirs_exist_ok=True)
 shutil.copytree(root / 'core', resources / 'core', dirs_exist_ok=True)
@@ -114,19 +116,22 @@ subprocess.run(['swiftc', '-module-cache-path', module_cache, '-O', '-target', '
 shutil.copytree(root / 'skills' / 'daylight-workbench', resources / 'skills' / 'daylight-workbench', dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
 shutil.copytree(root / 'ai', resources / 'ai', dirs_exist_ok=True)
 shutil.copytree(root / 'extensions', resources / 'extensions', dirs_exist_ok=True)
-# Compile the adapter dependency graph instead of copying npm's installation tree.
 subprocess.run(['node', str(root / 'scripts/build-runtime.mjs'), str(resources)], check=True)
 subprocess.run(['node', str(root / 'scripts/trim-runtime.mjs'), str(resources), str(final_app.parent / 'runtime-files.json')], check=True)
 shutil.move(str(resources / 'runtime-build.json'), str(final_app.parent / 'runtime-build.json'))
-subprocess.run(['node', '--input-type=module', '-e', f'const adapter = await import({json.dumps((resources / "ai/adapters/qoder.mjs").as_uri())}); if (typeof adapter.run !== "function") throw new Error("Invalid Qoder bundle");'], check=True)
+subprocess.run(['node', '--input-type=module', '-e', f'const adapter = await import({json.dumps((resources / "ai/adapters/pi.mjs").as_uri())}); if (typeof adapter.run !== "function" || typeof adapter.discover !== "function") throw new Error("Invalid Pi adapter");'], check=True)
 
 (resources / 'package.json').write_text(json.dumps({'type': 'module'}))
-shutil.copy2(root / 'build/icon.icns', resources / 'icon.icns')
+icon_source = root / 'build/icon.icns'
+application_icon = f'Daylight-{hashlib.sha256(icon_source.read_bytes()).hexdigest()[:12]}.icns'
+shutil.copy2(icon_source, resources / application_icon)
+for icon in ('trayTemplate.png', 'trayTemplate@2x.png'):
+    shutil.copy2(root / 'build' / icon, resources / icon)
 update_key = (args.update_public_key or (root / 'build/update-public-key.txt').read_text()).strip()
 if len(base64.b64decode(update_key, validate=True)) != 32:
     raise SystemExit('Update public key must be a raw 32-byte Ed25519 key in base64')
 with (contents / 'Info.plist').open('wb') as stream:
-    plistlib.dump({'CFBundleExecutable': 'Daylight', 'CFBundleIdentifier': args.bundle_id, 'CFBundleName': 'Daylight', 'CFBundleDisplayName': 'Daylight', 'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version, 'CFBundleVersion': version, 'CFBundleIconFile': 'icon.icns', 'LSMinimumSystemVersion': '13.0', 'LSApplicationCategoryType': 'public.app-category.productivity', 'NSHighResolutionCapable': True, 'NSAppTransportSecurity': {'NSAllowsLocalNetworking': True}, 'DaylightDevelopment': args.development, 'DaylightUpdatePublicKey': update_key}, stream)
+    plistlib.dump({'CFBundleExecutable': 'Daylight', 'CFBundleIdentifier': args.bundle_id, 'CFBundleName': 'Daylight', 'CFBundleDisplayName': 'Daylight', 'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version, 'CFBundleVersion': version, 'CFBundleIconFile': application_icon, 'LSMinimumSystemVersion': '13.0', 'LSApplicationCategoryType': 'public.app-category.productivity', 'NSHighResolutionCapable': True, 'NSAppTransportSecurity': {'NSAllowsLocalNetworking': True}, 'DaylightDevelopment': args.development, 'DaylightUpdatePublicKey': update_key}, stream)
 
 def sign(path, extra=()):
     command = ['codesign', '--force', '--sign', args.sign_identity or '-']
@@ -134,7 +139,6 @@ def sign(path, extra=()):
         command += ['--keychain', args.keychain]
     subprocess.run([*command, *extra, str(path)], check=True)
 
-# Keychain ACLs can pin the helper CDHash, so normal upgrades reuse exact previous bytes.
 signature_identity = (args.sign_identity or 'ad-hoc') + ':' + args.bundle_id
 if args.sign_identity:
     signature_identity += certificate_info
@@ -153,7 +157,6 @@ for helper in ('DaylightCredentials', 'DaylightAgyCredentials'):
         shutil.copy2(resources / helper, cached)
 if args.sign_identity:
     sign(resources / 'DaylightUpdater')
-# Certificate migration is a manual-install operation, never silently shipped as a compatible build.
 for helper in ('DaylightCredentials', 'DaylightAgyCredentials'):
     old = (args.previous_app or final_app) / 'Contents/Resources' / helper
     current = resources / helper
@@ -164,7 +167,6 @@ for helper in ('DaylightCredentials', 'DaylightAgyCredentials'):
         raise SystemExit(f'{helper}: 缺少稳定的签名访问身份')
     if args.sign_identity and old.exists():
         old_info = subprocess.run(['codesign', '-dv', str(old)], capture_output=True, text=True).stderr
-        # Existing ad-hoc builds require one explicit authorization after migration.
         if 'Signature=adhoc' not in old_info and requirement(old) != requirement(current) and not args.allow_credential_migration:
             raise SystemExit(f'{helper}: 签名访问身份变化，需要显式迁移；未替换已有 App')
 print(f'Credential signatures: {signed_cache}')
@@ -181,7 +183,6 @@ if args.dmg:
         shutil.copytree(app, stage / app.name)
         (stage / 'Applications').symlink_to('/Applications')
         dmg = root / f'dist/Daylight-{version}-arm64.dmg'
-        # HFS+ reduces image metadata overhead; UDZO remains widely compatible.
         subprocess.run(['hdiutil', 'create', '-volname', 'Daylight', '-fs', 'HFS+', '-srcfolder', str(stage), '-ov', '-format', 'UDZO', '-imagekey', 'zlib-level=9', str(dmg)], check=True)
         subprocess.run(['hdiutil', 'verify', str(dmg)], check=True)
         print(dmg)

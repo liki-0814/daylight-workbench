@@ -1,6 +1,3 @@
-// Acceptance for the 更新 page: switches real pages, compares shared layout anchors, drives every state with a mocked native updater.
-// Usage: DAYLIGHT_PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node scripts/verify-update-browser.mjs [output-dir]
-// Runs its own isolated workbench on a temporary data directory; it never touches the user's live service.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
@@ -33,7 +30,7 @@ async function mock(page) {
     else if (body.action === 'mode') updater.mode = body.value;
     else if (body.action === 'ack') Object.assign(updater, { lastResult: null, error: null });
     else if (body.action === 'install' || body.action === 'rollback') {
-      if (updater.busy && !body.force) return json(route, { error: '有 1 个代理请求仍在进行', code: 'busy', proxyRequests: 1, aiConversations: 0 }, 409);
+      if (updater.busy && !body.force) return json(route, { error: '有 1 个代理请求仍在进行', code: 'busy', proxyRequests: 1, quickAnswers: 0 }, 409);
       updater.phase = 'installing';
     }
     return json(route, updater);
@@ -55,24 +52,22 @@ try {
     await mock(page);
     await page.goto(`${url}/#settings`);
     await page.locator('#settings-page:not([hidden])').waitFor();
-    const settingsLayout = await anchors(page, ['.topbar', '#settings-page .page-heading h1', '#settings-page .settings-panel', '#settings-page .workspace-footer']);
+    const settingsLayout = await anchors(page, ['#settings-page .topbar', '#settings-page .page-heading h1', '#settings-page .settings-panel', '#settings-page .workspace-footer']);
     const settingsNav = await navigation(page);
-    // 1) the badge and the nav entry live on 更新, not 设置
     await page.locator('[data-view="update"] [data-app-update]').waitFor();
     assert.equal(await page.locator('[data-view="settings"] [data-app-update]').count(), 0);
-    assert.deepEqual(settingsNav.map(item => item[0]), ['all', 'focus', 'ai', 'proxy', 'cli', 'extensions', 'update', 'settings']);
-    assert.equal(await page.locator('#settings-page').getByText('更新页面').count() > 0, true);
+    assert.deepEqual(settingsNav.map(item => item[0]), ['all', 'proxy', 'cli', 'extensions', 'update', 'settings']);
+    assert.equal(await page.getByRole('button', { name: '更新', exact: true }).getAttribute('data-view'), 'update');
     assert.equal(await page.locator('#settings-page [data-app-update], #settings-page .app-update-actions').count(), 0, 'settings no longer holds the update panel');
-    note(`${width}px 更新 sits before 设置, carries the badge; Settings only links to it`);
+    note(`${width}px 更新 sits before 设置, carries the badge; Settings leaves updates to the navigation entry`);
 
-    // 2) click through to the update page and compare shared anchors
     await page.locator('[data-view="update"]').click();
     await visible(page).waitFor();
     await page.locator('#update-page .settings-facts').waitFor();
     assert.equal(await page.locator('#settings-page').isHidden(), true);
     assert.equal(await page.title(), 'Daylight · 更新');
-    const updateLayout = await anchors(page, ['.topbar', '#update-page .page-heading h1', '#update-page .settings-panel', '#update-page .workspace-footer']);
-    const pairs = [['.topbar', '.topbar'], ['#settings-page .page-heading h1', '#update-page .page-heading h1']];
+    const updateLayout = await anchors(page, ['#update-page .topbar', '#update-page .page-heading h1', '#update-page .settings-panel', '#update-page .workspace-footer']);
+    const pairs = [['#settings-page .topbar', '#update-page .topbar'], ['#settings-page .page-heading h1', '#update-page .page-heading h1']];
     for (const [a, b] of pairs) { assert.deepEqual({ x: settingsLayout[a].x, y: settingsLayout[a].y, width: settingsLayout[a].width }, { x: updateLayout[b].x, y: updateLayout[b].y, width: updateLayout[b].width }, `${width}px ${b} moved versus settings`); }
     const updateColumns = await page.evaluate(() => [...document.querySelectorAll('#update-page .settings-panel')].map(element => { const { x, y } = element.getBoundingClientRect(); return { x: Math.round(x), y: Math.round(y) }; }));
     assert.equal(new Set(updateColumns.map(panel => panel.x)).size, 1, `${width}px update panels stay in one column`);
@@ -82,11 +77,10 @@ try {
     await page.locator('[data-view="settings"]').click();
     await page.locator('#settings-page:not([hidden])').waitFor();
     assert.deepEqual(await navigation(page), settingsNav);
-    await page.locator('#settings-page a[href="#update"]').click();
+    await page.locator('[data-view="update"]').press('Enter');
     await visible(page).waitFor();
-    note(`${width}px the Settings link opens the update page`);
+    note(`${width}px keyboard navigation from Settings opens the update page`);
 
-    // 3) content: repo, versions, notes safety
     await page.locator('#update-page a[href="https://github.com/liki-0814/daylight-workbench"]').first().waitFor();
     assert.match(await page.locator('#update-page .settings-facts').innerText(), /0\.6\.0[\s\S]*0\.7\.0/);
     await page.locator('[data-update-notes] h2').waitFor();
@@ -99,7 +93,6 @@ try {
     note(`${width}px repository address opens/copies; release notes render sanitized`);
     if (width === 1240) await shot(page, 'available-1240');
 
-    // 4) the manual check, then download → progress → ready → install
     const before = checkCalls;
     await page.locator('[data-update-check]').click();
     await page.waitForFunction(() => !document.querySelector('[data-update-check][disabled]'));
@@ -117,7 +110,6 @@ try {
     Object.assign(updater, { phase: 'ready', staged: { version: '0.7.0', size: 31457280, credentialsReset: false } });
     await page.locator('[data-update-install]').waitFor({ timeout: 20000 });
     if (width === 1240) await shot(page, 'ready-1240');
-    // busy → confirmation dialog, Escape keeps the old state and returns focus
     updater.busy = true;
     await page.locator('[data-update-install]').focus();
     await page.keyboard.press('Enter');
@@ -131,10 +123,9 @@ try {
     await page.locator('[data-update-confirm]').click();
     assert.equal(posts.at(-1).force, true);
     await page.locator('[data-update-check][disabled]').waitFor();
-    assert.match(await page.locator('#update-page .app-update-actions').innerText(), /正在重启/);
+    assert.match(await page.locator('#update-page .app-update-actions:has([data-update-check])').innerText(), /正在重启/);
     note(`${width}px check → download → progress → cancel → ready → busy confirm (Esc keeps state) → forced install`);
 
-    // 5) mode control by keyboard
     Object.assign(updater, { phase: 'idle', busy: false, staged: null });
     await page.locator('[data-view="settings"]').click(); await page.locator('[data-view="update"]').click();
     await page.locator('[data-segment-value="notify"]').waitFor();
@@ -147,7 +138,6 @@ try {
     assert.match(await page.locator('[data-update-mode-note]').innerText(), /退出 Daylight 时静默安装/);
     note(`${width}px mode control works with the keyboard and keeps focus`);
 
-    // 6) rollback and results
     Object.assign(updater, { backup: { version: '0.5.1', createdAt: '2026-10-28T00:00:00Z', sameSigner: true }, lastResult: { status: 'rolled-back', kind: 'install', from: '0.6.0', to: '0.6.1', at: '2026-10-29T00:00:00Z' }, error: { code: 'download', message: '下载中断' } });
     await page.locator('[data-view="settings"]').click(); await page.locator('[data-view="update"]').click();
     await page.locator('[data-update-rollback]').waitFor();
@@ -162,7 +152,6 @@ try {
     assert.equal(posts.at(-1).action, 'rollback');
     note(`${width}px notices, acknowledge and rollback confirmation work`);
 
-    // 7) states: current, unavailable, web edition fallback, loading
     reset(); release = { current: '0.6.0', status: 'current', checkedAt: new Date().toISOString(), latest: { ...release.latest, version: '0.6.0', install: undefined } };
     await page.locator('[data-view="settings"]').click(); await page.locator('[data-view="update"]').click();
     await page.locator('[data-update-check]').click();
@@ -181,7 +170,6 @@ try {
     if (width === 1240) await shot(page, 'web-fallback-1240');
     note(`${width}px current / unavailable / unsupported-edition states render and degrade to the DMG link`);
 
-    // 8) overflow and the native menu route
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${width}px horizontal overflow`);
     reset(); const calls = checkCalls;
     await page.goto(`${url}/#update&check=1`);

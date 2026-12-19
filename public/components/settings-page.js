@@ -1,14 +1,11 @@
-import { sectionHeading, settingToggleRow } from './section.js';
+import { sectionHeading } from './section.js';
+
 export const settingsPage = `
-    <header class="topbar"><span>我的工作空间 <span class="slash">/</span> 设置</span></header>
+    <header class="topbar"><span>工作空间<span class="slash">/</span>设置</span></header>
     <div class="workspace settings-workspace">
-      <section class="page-heading"><div><h1>设置</h1></div></section>
+      <section class="page-heading"><div><h1>设置</h1><p>快捷问答、代理参数与常用快捷键</p></div></section>
       <div class="ui-panel-grid settings-grid">
         <div class="ui-panel-stack">
-          <section class="settings-panel" aria-label="任务显示">
-            ${sectionHeading({title:'任务显示',className:'settings-heading'})}
-            ${settingToggleRow({name:'show-done-entry',label:'任务页底部显示「已完成」折叠区',description:'关闭后，任务页与搜索都不再显示已完成任务；刚完成的任务仍可用提示中的撤销恢复。'})}
-          </section>
           <section class="settings-panel" aria-label="快捷键">
             ${sectionHeading({title:'快捷键',className:'settings-heading'})}
             <ul class="shortcut-list">
@@ -22,11 +19,3 @@ export const settingsPage = `
         </div>
       </div>
     </div>`;
-
-/** Local display preferences live in localStorage; the owner re-renders on change. */
-export function mountSettingsPreferences(root, { isDoneEntryVisible, onDoneEntryChange }) {
-  const input = root.querySelector('[name=show-done-entry]');
-  if (!input) return;
-  input.checked = isDoneEntryVisible();
-  input.addEventListener('change', () => onDoneEntryChange(input.checked));
-}

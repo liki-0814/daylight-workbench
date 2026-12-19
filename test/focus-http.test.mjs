@@ -1,37 +1,87 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createTaskWorkbench, closeWorkbench } from '../fixtures/workbench.mjs';
 import { fixtureState } from './fixtures.mjs';
 
-test('real HTTP focus/calendar Web and Agent auth, receipts, task hook and undo contracts', async () => {
-  const dataDir = await mkdtemp(path.join(tmpdir(), 'daylight-focus-http-'));
-  const state = fixtureState(); state.plans['2026-10-06'] = ['task-1'];
-  await writeFile(path.join(dataDir, 'state.json'), JSON.stringify({ version: 0, state }));
-  const server = await createTaskWorkbench(dataDir);
-  try {
+async function fixture(t) {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'daylight-history-'));
+  let server;
+  t.after(async () => {
+    await closeWorkbench(server);
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  const state = fixtureState();
+  state.plans['2026-10-06'] = ['task-2', 'task-1'];
+  const stateFile = path.join(dataDir, 'state.json');
+  const seed = JSON.stringify({ version: 0, state });
+  await writeFile(stateFile, seed);
+  const id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  await mkdir(path.join(dataDir, 'ai/conversations'), { recursive: true });
+  const archives = {
+    'focus.json': '{"schema":1,"version":8,"sessions":[{"id":"unmodified"}]}\n',
+    'focus.previous.json': '{"schema":1,"version":7}\n',
+    ['ai/conversations/' + id + '.json']: JSON.stringify({ id, title: '历史会话', status: 'running', messages: [] }),
+  };
+  for (const [file, data] of Object.entries(archives)) await writeFile(path.join(dataDir, file), data);
+  async function boot() {
+    server = await createTaskWorkbench(dataDir);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const base = `http://127.0.0.1:${server.address().port}`, initial = await (await fetch(`${base}/api/state`)).json(), agent = (await readFile(path.join(dataDir, 'agent-token'), 'utf8')).trim();
-    const webHeaders = { 'X-Workbench-Token': initial.token, Origin: base }, agentHeaders = { Authorization: `Bearer ${agent}` };
-    const get = async (route, headers = agentHeaders) => { const response = await fetch(`${base}${route}`, { headers }); return { code: response.status, value: await response.json() }; };
-    const post = async (route, body, headers = agentHeaders) => { const response = await fetch(`${base}${route}`, { method: 'POST', headers, body: JSON.stringify(body) }); return { code: response.status, value: await response.json() }; };
-    assert.equal((await get('/api/focus/state', {})).code, 403); assert.equal((await get('/api/v1/focus/state', {})).code, 401);
-    const request = { requestId: 'http-focus-original', expectedVersion: 0, expectedTaskVersion: 0, action: { type: 'focus.start', phase: 'work', taskId: 'task-1' } };
-    assert.equal((await post('/api/focus/actions', request, { 'X-Workbench-Token': initial.token })).code, 403);
-    const started = await post('/api/focus/actions', request, webHeaders); assert.equal(started.code, 200); assert.equal(started.value.current.taskId, 'task-1');
-    const replay = await post('/api/v1/focus/actions', request); assert.equal(replay.value.replayed, true); assert.equal(replay.value.current.id, started.value.current.id);
-    const calendar = await get('/api/v1/calendar?from=2026-10-06&to=2026-10-07'); assert.equal(calendar.code, 200); assert.equal(calendar.value.days[0].preview[0].id, 'task-1');
-    assert.equal((await get('/api/calendar?from=2026-10-06&from=2026-10-06&to=2026-10-07', webHeaders)).code, 400);
-    const moved = await post('/api/task-actions', { requestId: 'http-calendar-move', expectedVersion: 0, action: { type: 'plan.reschedule', id: 'task-1', fromDay: '2026-10-06', toDay: '2026-10-07' } }, webHeaders);
-    assert.equal(moved.code, 200); assert.equal(moved.value.appliedVersion, 1); assert.equal((await get('/api/v1/focus/state')).value.current.id, started.value.current.id);
-    const done = await post('/api/v1/actions', { requestId: 'http-task-completed', expectedVersion: 1, action: { type: 'task.status', id: 'task-1', status: 'done' } }); assert.equal(done.code, 200);
-    const ended = await get('/api/v1/focus/state'); assert.equal(ended.value.current, null); assert.equal(ended.value.lastOutcome.endReason, 'task_completed');
-    const undo = await post('/api/task-actions', { requestId: 'http-task-undo-now', expectedVersion: 2, action: { type: 'undo' } }, webHeaders); assert.equal(undo.code, 200); assert.equal(undo.value.state.tasks[0].status, 'todo');
-    assert.equal((await get('/api/v1/focus/state')).value.current, null);
-    const capabilities = (await get('/api/v1/capabilities')).value; assert.equal(capabilities.taskPlanning.reschedule, true); assert.equal(capabilities.focus.taskStateMutation, false);
-    assert.equal((await get('/api/v1/focus/sessions?limit=1&limit=2')).code, 400);
-    assert.equal((await get('/api/v1/focus/export')).value.receipts, undefined);
-  } finally { await closeWorkbench(server); await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+    return 'http://127.0.0.1:' + server.address().port;
+  }
+  const base = await boot();
+  const initial = await (await fetch(base + '/api/state')).json();
+  const web = { 'X-Workbench-Token': initial.token, Origin: base };
+  return { base, initial, web, stateFile, seed, state, dataDir, id, archives, restart: async () => {
+    await closeWorkbench(server);
+    server = null;
+    return boot();
+  } };
+}
+
+test('retired HTTP endpoints cannot change tasks, focus archives or conversation history across restarts', async t => {
+  const { base, web, stateFile, seed, state, dataDir, id, archives, restart } = await fixture(t);
+  const agent = { Authorization: 'Bearer ' + (await readFile(path.join(dataDir, 'agent-token'), 'utf8')).trim() };
+  const routes = [
+    ['GET', '/calendar?from=2026-10-06&to=2026-10-07'],
+    ...['state', 'statistics', 'sessions', 'task-summary', 'export'].map(name => ['GET', '/focus/' + name]),
+    ['POST', '/focus/prepare'], ['POST', '/focus/actions'], ['GET', '/ai/state'], ['POST', '/ai/actions'],
+  ];
+  for (const [method, route] of routes) {
+    const url = base + '/api/v1' + route;
+    assert.equal((await fetch(url, { method })).status, 401, route);
+    assert.equal((await fetch(url, { method, headers: agent })).status, 404, route);
+    assert.equal((await fetch(base + '/api' + route, { method, headers: web })).status, 404, route);
+  }
+  assert.equal((await fetch(base + '/api/v1/ai/state', { headers: { ...agent, Origin: 'https://example.com' } })).status, 401);
+  const recovery = base + '/api/ai/conversations/' + id + '/focus-submission';
+  assert.equal((await fetch(recovery, { method: 'POST', headers: web })).status, 404);
+  assert.equal(await readFile(stateFile, 'utf8'), seed);
+  async function write(expectedVersion, action) {
+    const body = JSON.stringify({ requestId: 'test-history-' + expectedVersion, expectedVersion, action });
+    const response = await fetch(base + '/api/v1/actions', { method: 'POST', headers: agent, body });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const done = await write(0, { type: 'task.status', id: 'task-1', status: 'done' });
+  assert.equal(done.state.tasks[0].status, 'done');
+  assert.deepEqual(done.state.plans, state.plans);
+  assert.deepEqual((await write(1, { type: 'undo' })).state, state);
+  const restarted = await restart();
+  assert.deepEqual((await (await fetch(restarted + '/api/state')).json()).state, state);
+  for (const [file, data] of Object.entries(archives)) assert.equal(await readFile(path.join(dataDir, file), 'utf8'), data, file);
+});
+
+test('shared web task writes require origin and reject legacy rescheduling without a receipt', async t => {
+  const { base, web, initial, stateFile, seed } = await fixture(t);
+  const actionBody = JSON.stringify({
+    requestId: 'retired-web-action', expectedVersion: 0,
+    action: { type: 'plan.reschedule', id: 'task-1', fromDay: '2026-10-06', toDay: '2026-10-07' },
+  });
+  const webAction = headers => fetch(base + '/api/task-actions', { method: 'POST', headers, body: actionBody });
+  assert.equal((await webAction({ 'X-Workbench-Token': initial.token })).status, 403);
+  assert.equal((await webAction(web)).status, 400);
+  assert.equal(await readFile(stateFile, 'utf8'), seed);
 });

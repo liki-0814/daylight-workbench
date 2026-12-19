@@ -1,4 +1,3 @@
-// Synthetic test data only; never included in the application bundle.
 export function fixtureState() {
   return {
     schema: 1,
@@ -14,7 +13,6 @@ export function fixtureState() {
   };
 }
 
-// Explicit public descriptions supplied by fake providers (no production fallback).
 export const fixtureSources = () => [
  {id:'qoder',kind:'builtin',authentication:{operations:['login','poll','cancel','logout']}},
  {id:'agy',kind:'builtin',authentication:{operations:['refresh']}},

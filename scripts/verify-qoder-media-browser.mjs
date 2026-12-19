@@ -1,4 +1,3 @@
-// Desktop 1440 check of the Qoder 图像与视频 list with isolated data and a stub upstream (no network, no credits).
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import os from 'node:os';

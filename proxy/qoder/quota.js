@@ -22,26 +22,37 @@ function bucket(raw, usageType, id, label, totalField) {
   return { id, label, used, remaining, total };
 }
 
-export async function fetchCredits(http, session) {
+export async function fetchCredits(http, session, accountSignal) {
+  const deadline = AbortSignal.timeout(15000);
+  const signal = accountSignal ? AbortSignal.any([accountSignal, deadline]) : deadline;
   let body;
   try {
-    const response = await http.signedGet(http.algoUrl(USAGE_PATH), session);
-    if (!response.ok) throw new Error('upstream request failed');
+    signal.throwIfAborted();
+    const response = await http.signedGet(http.algoUrl(USAGE_PATH), session, {signal});
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error('upstream request failed');
+    }
     body = await response.json();
+    signal.throwIfAborted();
+    if (body?.success === false || body?.error || (body?.code != null && ![0, '0', 200, '200'].includes(body.code))) {
+      throw new Error('upstream rejected quota request');
+    }
   } catch {
-    throw Object.assign(new Error('Credits 用量获取失败，请稍后重试'), { status: 502 });
+    if (accountSignal?.aborted) throw Object.assign(new Error('Qoder 账号已切换，请重新请求'), {status:401});
+    if (deadline.aborted) throw Object.assign(new Error('Credits 用量获取超时，请稍后重试'), {status:504});
+    throw Object.assign(new Error('Credits 用量获取失败，请稍后重试'), {status:502});
   }
   const personal = bucket(body?.userQuota, body?.usageType, 'personal', '个人额度', 'total');
   const organization = bucket(body?.orgResourcePackage, body?.usageType, 'organization', '团队资源包', 'cap');
+  const addon = bucket(body?.addOnQuota, body?.usageType, 'addon', '加购额度', 'total');
   const buckets = [];
-  // Teams accounts can carry an empty personal quota alongside their real resource package.
   if (personal && !(organization && personal.used === 0 && personal.remaining === 0 && personal.total === 0)) buckets.push(personal);
   if (organization) buckets.push(organization);
+  if (addon) buckets.push(addon);
   return { buckets, updatedAt: new Date().toISOString() };
 }
 
-// Account-wide snapshots, never inferred per-request billing. One point per hour,
-// retained for 30 days; resets stay visible as changes in the recorded balance.
 export class CreditsHistory {
   constructor(file) { this.file = file; this.run = serial(); }
   record(identity, snapshot) {
@@ -56,7 +67,6 @@ export class CreditsHistory {
         rows.push(snapshot);
       }
       accounts[owner] = rows.slice(-721);
-      // Bound storage even when many accounts are switched locally.
       const bounded = Object.fromEntries(Object.entries(accounts).sort((a, b) => Date.parse(b[1].at(-1)?.updatedAt || 0) - Date.parse(a[1].at(-1)?.updatedAt || 0)).slice(0, 10));
       await writeJson(this.file, { accounts: bounded });
       return { ...snapshot, history: accounts[owner] };

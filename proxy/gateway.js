@@ -16,11 +16,9 @@ export function send(res, code, value) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(JSON.stringify(value));
 }
-// Management writes retain the smaller default; inference includes history and images.
 const inferenceBodyLimit = 32_000_000;
 export async function readBody(req, maxBytes = 4_000_000) {
   const tooLarge = (bytes, declared = false) => {
-    // Drain without buffering so HTTP clients can receive the 413 response.
     req.resume();
     throw Object.assign(new Error(`请求体超过 ${maxBytes / 1_000_000} MB 上限（${maxBytes} 字节），${declared ? '声明大小' : '已接收至少'} ${bytes} 字节；请缩减内容或附件后重试`), { status: 413 });
   };
@@ -164,7 +162,7 @@ export function createGateway({getSettings,router,registry,sourceState,records,a
       try {
         if (!res.headersSent) send(res, code, { error: detail });
         else if (!res.destroyed) { res.write(`event: error\ndata: ${JSON.stringify({ error: detail })}\n\n`); res.end(); }
-      } catch { /* the client already closed the socket */ }
+      } catch {   }
     } finally {
       clearTimeout(deadlineTimer);
       active.delete(controller); res.off('close', disconnected);

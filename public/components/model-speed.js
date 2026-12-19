@@ -1,4 +1,4 @@
-const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+import { esc } from './html.js';
 
 export function renderModelSpeed(model){return `<p class="proxy-hint ui-model-speed" data-model-speed="${esc(model.id)}" data-speed-upstream="${esc(model.upstreamId||model.id)}">生成速度：等待实际请求</p>`;}
 export function sortModelsByFrequency(models,getUsage){
@@ -19,7 +19,6 @@ export function updateModelSpeeds(root,stats=[],{stale=false,loading=false}={}){
  }
 }
 
-// Statistics have their own read lifecycle; they never enter Pi config/versioning.
 export function createModelSpeedFeed({api,onChange=()=>{},page=globalThis.document,repeat=globalThis.setInterval,stop=globalThis.clearInterval}){
  let sources=new Map(),usage=new Map(),loaded=false,error=false,visible=false,disposed=false,pending,controller,timer,epoch=0;
  const notify=()=>{if(!disposed)onChange();};

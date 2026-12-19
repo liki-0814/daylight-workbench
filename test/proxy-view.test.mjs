@@ -34,7 +34,7 @@ test('hiding a signed-in source removes it from the running gateway and Pi and s
  const base='http://127.0.0.1:'+server.address().port,token=(await(await fetch(base+'/api/state')).json()).token;
  async function api(route,body,authenticated=true){const r=await fetch(base+'/api/proxy/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(authenticated?{'X-Workbench-Token':token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return{status:r.status,value:await r.json()};}
  assert.equal((await api('view',undefined,false)).status,403);assert.deepEqual((await api('view')).value,{version:0,hiddenSources:[]});assert.equal(reads,0);
- const serviceFile=path.join(dir,'qoder/service.json');let runtime=JSON.parse(await readFile(serviceFile));runtime.port=0; // Pick a free port, then use the validated settings route.
+ const serviceFile=path.join(dir,'qoder/service.json');let runtime=JSON.parse(await readFile(serviceFile));runtime.port=0;
  const probe=(await import('node:net')).createServer();await new Promise(resolve=>probe.listen(0,'127.0.0.1',resolve));runtime.port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
  await api('settings',{port:runtime.port,autoStart:false});await api('service',{enabled:true});
  const pi=async(op,body)=>{const r=await fetch(base+'/api/cli/pi/'+op,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Workbench-Token':token},body:body&&JSON.stringify(body)});assert.equal(r.status,200);return r.json();};
@@ -72,4 +72,35 @@ test('startup applies saved source choices to shared names, custom sources and l
  assert.equal(hiddenReads,0);
  assert.equal(state.automatic.enabled,false);
  assert.deepEqual(JSON.parse(await readFile(path.join(piDir,'models.json'))).providers.daylight.models.map(m=>m.id),['hidden','legacy-custom']);
+});
+
+test('hidden sources migrate at startup without discovery and reopen without Keychain access',async t=>{
+ const home=await mkdtemp(path.join(os.tmpdir(),'daylight-hidden-logins-'));
+ t.after(()=>rm(home,{recursive:true,force:true}));
+ t.mock.method(os,'homedir',()=>home);
+ const {Secrets}=await import('../proxy/shared/secrets.js'),{createProxyService}=await import('../proxy/service.js');
+ const dir=path.join(home,'Library/Application Support/Daylight'),root=path.join(home,'.daylight/credentials');
+ const view={version:1,hiddenSources:['qoder','qoder-cn','qwenwork','custom','agy','codex','kimi','workbuddy','grok','copilot']};
+ await writeJson(path.join(dir,'qoder/view.json'),view);
+ const ref='codex-oauth-'+crypto.randomUUID(),manifest=path.join(dir,'proxy/credentials/codex-oauth.json');
+ await writeJson(manifest,{current:ref,retired:[]});
+ await writeJson(path.join(dir,'qwenwork/account.json'),{id:'acc_example',environment:'https://gateway.qwenwork.cn',credential:{access:'fixture',uid:'example',refresh:'fixture'}});
+ const calls=[];
+ t.mock.method(Secrets.prototype,'run',async(action,id,value,options)=>{
+  calls.push([action,id,options.interactive]);
+  if(action==='get'&&id===ref)return {value:JSON.stringify({account:{id:'example'},access_token:'fixture'})};
+  if(action==='delete'&&id===ref)return {};
+  throw Error('unexpected helper call');
+ });
+ const fetchImpl=async()=>{calls.push('network');throw Error('unexpected network');};
+ for(let i=0;i<2;i++){
+  const service=await createProxyService({dataDir:dir,includeGateway:true,includeGrok:true,includeAgy:true,fetchImpl,pricingOptions:{enabled:false},piOptions:{piDir:path.join(home,'pi'),getInfo:async()=>({installed:false})}});
+  try{await service.initialize();}finally{await service.close();}
+  assert.deepEqual(calls,i?[]:[['get',ref,false],['delete',ref,false]]);calls.length=0;
+  const {current}=JSON.parse(await readFile(manifest));
+  assert.match(current,/^local-codex-oauth-/);
+  assert.equal(JSON.parse(await readFile(path.join(root,current+'.json'))).account.id,'example');
+  assert.equal(JSON.parse(await readFile(path.join(root,'qwenwork.json'))).credential.uid,'example');
+  assert.deepEqual(JSON.parse(await readFile(path.join(dir,'qoder/view.json'))),view);
+ }
 });

@@ -44,7 +44,6 @@ test('route health uses connection diagnostics even when the configured catalog 
  let route=(await router.routes())[0];
  assert.equal(route.enabled,true);assert.equal(route.sources[0].available,false);assert.equal(route.sources[0].reason,'连接超时');assert.equal(route.sources[1].available,true);
  route=(await router.routes({retry:'shared'}))[0];assert.deepEqual(checks,[['a','shared']]);assert.ok(route.sources.every(s=>s.available));
- // A subsequent failed retry remains visible, with the original healthy backup.
  failed=true;router.retrySource=async()=>{throw Error('still offline');};
  route=(await router.routes({retry:'shared'}))[0];assert.equal(route.enabled,true);assert.equal(route.sources[0].available,false);assert.equal(route.sources[1].available,true);
 });

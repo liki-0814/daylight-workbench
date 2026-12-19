@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';import path from 'node:path';
 import {agyFixture} from '../fixtures/agy-account/upstream.mjs';
 import {AgyAuth} from '../proxy/agy/auth.js';

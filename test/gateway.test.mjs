@@ -32,13 +32,14 @@ test('Pi Responses cache and auto-summary hints work across protocols without ac
  assert.throws(()=>convertRequest({...history,input:[{type:'reasoning',id:'rs_daylight-test',summary:[],encrypted_content:'opaque'}]},'responses','chat'));
  for(const patch of [{include:['other']},{reasoning:{effort:'high',summary:'detailed'}},{input:[{type:'reasoning',encrypted_content:'private'}]},{tools:[{type:'function',name:'echo',strict:true}]},{previous_response_id:'upstream'}])assert.throws(()=>convertRequest({...raw,...patch},'responses','chat'));
 });
-test('custom gateway supports native JSON and SSE, cross protocol, mapped model and live removal',async t=>{
- const dataDir=await temp(t);const upstream=http.createServer(async(req,res)=>{let body='';for await(const c of req)body+=c;const b=JSON.parse(body);assert.equal(b.model,'private');assert.equal(req.headers.authorization,'Bearer test-key');
+test('custom gateway reloads private credentials and supports native JSON and SSE, cross protocol, mapped model and live removal',async t=>{
+ const dataDir=await temp(t);const upstream=http.createServer(async(req,res)=>{let body='';for await(const c of req)body+=c;const b=JSON.parse(body);assert.equal(b.model,'private');assert.equal(req.headers.authorization,'Bearer test-key');assert.equal(req.headers['x-project'],'test-project');
   const usage={prompt_tokens:10,completion_tokens:2,prompt_tokens_details:{cached_tokens:4}};
   if(b.stream){res.writeHead(200,{'content-type':'text/event-stream'});res.end('data: '+JSON.stringify({model:'private',choices:[{delta:{content:'OK'},finish_reason:'stop'}],usage})+'\n\ndata: [DONE]\n\n');}
   else{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({model:'private',choices:[{message:{role:'assistant',content:'OK'}}],usage,custom_field:'preserved'}));}});upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
- const custom=new CustomSources({dataDir,secrets:secrets()});const s=await custom.save({name:'test',baseUrl:`http://127.0.0.1:${upstream.address().port}/v1`,apiKey:'test-key',protocol:'chat',models:[{id:'public',upstreamId:'private'}]});
- const bridge=await createProxyService({dataDir,customSources:custom,provider:{listModels:async()=>[]}});const management=http.createServer((q,r)=>bridge.handle(q,r));management.listen(0,'127.0.0.1');await once(management,'listening');
+ const s=await new CustomSources({dataDir}).save({name:'test',extraHeaders:JSON.stringify({'X-Project':'test-project'}),baseUrl:`http://127.0.0.1:${upstream.address().port}/v1`,apiKey:'test-key',protocol:'chat',models:[{id:'public',upstreamId:'private'}]});
+ const custom=new CustomSources({dataDir});
+ const bridge=await createProxyService({dataDir,customSources:custom,provider:{listModels:async()=>[]},pricingOptions:{enabled:false},piOptions:{piDir:path.join(dataDir,'pi')}});const management=http.createServer((q,r)=>bridge.handle(q,r));management.listen(0,'127.0.0.1');await once(management,'listening');
  t.after(async()=>{await bridge.close();management.closeAllConnections();management.close();upstream.closeAllConnections();upstream.close();});
  const base=`http://127.0.0.1:${management.address().port}`;const api=async(route,b)=>{const r=await fetch(base+route,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});return r.json();};
  const sock=http.createServer();sock.listen(0,'127.0.0.1');await once(sock,'listening');const port=sock.address().port;await new Promise(r=>sock.close(r));await api('/api/qoder/settings',{port,autoStart:false});const key=(await api('/api/qoder/key')).apiKey;await api('/api/qoder/service',{enabled:true});

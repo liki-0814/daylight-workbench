@@ -10,7 +10,6 @@ export async function dependencyFiles(root, entries, platform) {
   return new Set(Object.keys(result.metafile.inputs).map(file=>path.resolve(root,file)));
 }
 
-// The checker and native packager use exactly the same browser entry points.
 export async function browserRuntime(publicDir) {
   const assets = new Set(htmlEntries.map(file=>path.join(publicDir,file))), entries=[];
   for (const file of htmlEntries) {

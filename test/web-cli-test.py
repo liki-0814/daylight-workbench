@@ -1,4 +1,3 @@
-"""Source Web entry -> installed CLI discovery. No App build or model inference."""
 import datetime
 import json
 import os
@@ -25,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='daylight-web-cli-') as temporary:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
-    environment = {**os.environ, 'PORT': str(port), 'WORKBENCH_DATA_DIR': str(directory / 'data'), 'WORKBENCH_AGENTS_ROOT': str(agents), 'WORKBENCH_EXTENSION_CLIENT_ROOTS': json.dumps({name: str(directory / name) for name in ['codex', 'qoder', 'pi']}), 'PI_CODING_AGENT_DIR': str(directory / 'pi')}
+    environment = {**os.environ, 'PORT': str(port), 'WORKBENCH_DATA_DIR': str(directory / 'data'), 'WORKBENCH_AGENTS_ROOT': str(agents), 'WORKBENCH_EXTENSION_CLIENT_ROOTS': json.dumps({name: str(directory / name) for name in ['codex', 'qoder', 'pi']}), 'PI_CODING_AGENT_DIR': str(directory / 'pi-runtime'), 'OPENAI_API_KEY': 'offline-catalog-fixture'}
     process = subprocess.Popen(['npm', 'run', 'web', '--', '--no-open'], cwd=root, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
 
     def request(route, body=None, token=None):
@@ -57,11 +56,16 @@ with tempfile.TemporaryDirectory(prefix='daylight-web-cli-') as temporary:
         assert sources['skills'][0]['name'] == 'web-fixture'
         assert not (directory / 'data/ai').exists()
         report['extensionSource'] = 'passed: fixture read; AIStore remains lazy'
+        status, backends = request('/api/ai/backends', token=token)
+        assert status == 200 and [b['id'] for b in backends['backends']] == ['pi']
         for backend in ['codex', 'qoder']:
-            status, result = request('/api/ai/discover', {'backend': backend, 'path': '', 'force': True}, token)
-            assert status == 200 and result.get('models'), f'{backend} discovery failed: {result.get("error", status)}'
-            report['results'].append({'backend': backend, 'status': 'passed', 'models': len(result['models']), 'skills': len(result.get('skills', []))})
-            print(f'PASS: source Web {backend} discovery ({len(result["models"])} models)')
+            status, _ = request('/api/ai/discover', {'backend': backend, 'path': '', 'force': True}, token)
+            assert status == 400
+        backend = 'pi'
+        status, result = request('/api/ai/discover', {'backend': backend, 'path': '', 'force': True}, token)
+        assert status == 200 and result.get('models'), f'{backend} discovery failed: {result.get("error", status)}'
+        report['results'].append({'backend': backend, 'status': 'passed', 'models': len(result['models']), 'skills': len(result.get('skills', []))})
+        print(f'PASS: source Web {backend} discovery ({len(result["models"])} models)')
         assert request('/api/state')[1]['version'] == 0
         assert skill.read_text() == content
         assert not any((directory / name).exists() for name in ['codex', 'qoder', 'pi'])

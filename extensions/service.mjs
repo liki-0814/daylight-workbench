@@ -21,7 +21,6 @@ const fields = {
   'client.save': ['type', 'client'], 'client.remove': ['type', 'clientId'], 'client.select': ['type', 'clientId', 'selected'],
 };
 export async function createExtensionsService({ agentsRoot = path.join(os.homedir(), '.agents'), clientRoots, home, environment = process.env, cacheMs, probeTimeoutMs, fault, onChanged = () => {} } = {}) {
-  // Canonicalize existing ancestors (macOS /var -> /private/var) without creating roots.
   let ancestor = path.resolve(agentsRoot); const missing = [];
   while (!(await stat(ancestor))) { missing.unshift(path.basename(ancestor)); ancestor = path.dirname(ancestor); }
   const root = path.join(await fs.realpath(ancestor), ...missing);
@@ -43,7 +42,7 @@ export async function createExtensionsService({ agentsRoot = path.join(os.homedi
   const publicState = value => { const { manifest, registry, clientConfig, clientDocuments, ...state } = value; return { ...state, servers: state.servers.map(server => ({ ...server, lastProbe: probeReport(server) })) }; };
   const getSkill = (state, id) => { const skill = state.skills.find(item => item.id === id); if (!skill) throw error('Skill 已归档、移动或不存在，请返回清单重新选择', 404, 'EXTENSIONS_OBJECT_MISSING'); return skill; };
   const getServer = (state, id) => { const server = state.servers.find(item => item.id === id); if (!server) throw error('MCP 服务已归档或不存在', 404, 'EXTENSIONS_OBJECT_MISSING'); if (server.scope === 'client') throw error('软件本地 MCP 的检测请在对应 CLI 中执行；管理配置不会启动服务'); const { kind, revision, dependencies, scope, ...config } = server; return config; };
-  const getClient = (state, id, requireSelected = true) => { if (!state.clientsValid) throw error(state.diagnostics.find(issue => issue.code === 'CLIENTS_FORMAT')?.message || 'CLI 登记文件无效', 409); const client = state.registry.find(item => item.id === id || item.registrationId === id); if (!client) throw error('软件未登记或已移除', 404, 'EXTENSIONS_OBJECT_MISSING'); if (requireSelected && !client.selected) throw error('请先在接入软件中选择此 CLI，再管理其 Skills 或 MCP', 409, 'EXTENSIONS_CLIENT_NOT_SELECTED'); return client; };
+  const getClient = (state, id, requireSelected = true) => { if (!state.clientsValid) throw error(state.diagnostics.find(issue => issue.code === 'CLIENTS_FORMAT')?.message || 'CLI 登记文件无效', 409); const client = state.registry.find(item => item.id === id || item.registrationId === id); if (!client) throw error('未检测到本机 CLI 命令，请安装或检查路径后刷新', 404, 'EXTENSIONS_OBJECT_MISSING'); if (requireSelected && !client.selected) throw error('请先在接入 CLI 中选择此命令，再管理其 Skills 或 MCP', 409, 'EXTENSIONS_CLIENT_NOT_SELECTED'); return client; };
   const generatedPath = client => path.join(root, 'mcp', 'generated', client.id, 'servers.' + (client.format === 'toml' ? 'toml' : 'json'));
   async function detail(id, file) {
     const state = await catalog.state();
@@ -146,7 +145,7 @@ export async function createExtensionsService({ agentsRoot = path.join(os.homedi
       if (action.type === 'client.select') {
         if (typeof action.selected !== 'boolean') throw error('接入选择需要明确布尔值');
         const client = getClient(state, action.clientId, false);
-        const selectedClients = state.registry.filter(item => item.selected && item.id !== client.id).map(item => item.id);
+        const selectedClients = state.clientConfig.selectedClients.filter(id => id !== client.id);
         if (action.selected) selectedClients.push(client.id);
         const config = normalizeClientConfig({ ...state.clientConfig, selectedClients });
         await validateClientRegistry(root, config, registryOptions);
@@ -154,13 +153,16 @@ export async function createExtensionsService({ agentsRoot = path.join(os.homedi
         impact.push(action.selected ? '选择接入 ' + client.name + '；开始读取其 Skills 和用户级 MCP。选择本身不会建立链接、改写软件配置或执行 CLI。' : '取消接入 ' + client.name + '；停止读取和管理其 Skills、MCP，保留原有文件、链接和管理记录。');
       } else if (action.type === 'client.save') {
         action.client = normalizeClient(action.client, home);
-        const index = profiles.findIndex(client => client.id === action.client.id), existing = index === -1 ? null : getClient(state, action.client.id, false);
+        const index = profiles.findIndex(client => client.id === action.client.id);
+        const matches = client => client.id === action.client.id || client.registrationId === action.client.id;
+        const existing = index === -1 ? null : (await validateClientRegistry(root, state.clientConfig, registryOptions)).find(matches);
         if (state.servers.some(server => server.id === action.client.id)) throw error('CLI ID 与现有 MCP 服务冲突');
         if (index === -1) profiles.push(action.client); else profiles[index] = action.client;
-        const selectedClients = state.registry.filter(client => client.selected).map(client => client.id);
+        const selectedClients = [...state.clientConfig.selectedClients];
         if (index === -1) selectedClients.push(action.client.id);
         const config = normalizeClientConfig({ schemaVersion: 1, clients: profiles, selectedClients });
-        const next = (await validateClientRegistry(root, config, registryOptions)).find(client => client.id === action.client.id || client.registrationId === action.client.id);
+        const next = (await validateClientRegistry(root, config, registryOptions)).find(matches);
+        if (!(next.registrationInstalled ?? next.detection.installed)) throw error('未找到可执行的 CLI 命令，请先安装或填写有效的绝对路径', 400, 'EXTENSIONS_COMMAND_NOT_FOUND');
         if (existing && existing.skillsRoot !== next.skillsRoot) {
           if (!manifest) throw error('请先修复接入记录，再修改 CLI 目录', 409);
           if (manifest.bindings.some(binding => binding.clientId === existing.id)) conflicts.push('请先解除该软件已管理的 Skill 链接，再修改接入目录');
@@ -178,7 +180,7 @@ export async function createExtensionsService({ agentsRoot = path.join(os.homedi
         }
         for (const binding of bindings) if (!client.registrationId && await stat(binding.target)) conflicts.push('请先解除已管理的 Skill 链接：' + binding.target);
         if (!client.registrationId && !conflicts.length && bindings.length) { manifest.bindings = manifest.bindings.filter(binding => binding.clientId !== client.id); manifestChanged = true; }
-        const selectedClients = state.registry.filter(item => item.selected && (item.id !== client.id || client.registrationId)).map(item => item.id);
+        const selectedClients = state.clientConfig.selectedClients.filter(id => id !== client.id || client.registrationId);
         await add(clientsFile(root), fileSnapshot(json({ schemaVersion: 1, clients: profiles.filter(profile => profile.id !== action.clientId), selectedClients }))); changedIds.push(client.id);
         impact.push('仅移除 ' + client.name + ' 的登记；CLI 程序、主来源、软件目录和未接管的链接保留。');
       }

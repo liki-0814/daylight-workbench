@@ -2,7 +2,6 @@ import AppKit
 import WebKit
 import Carbon.HIToolbox
 
-/// ⌥Space 全局唤出临时 AI 问答与 Google 搜索面板。
 final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -27,12 +26,11 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
 
     init(server: WorkbenchServer) { self.server = server; super.init() }
 
-    /// 注册全局快捷键；被其他应用占用时保持静默，菜单里的入口仍然可用。
     func install() {
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let installed = InstallEventHandler(GetApplicationEventTarget(), launcherHotKeyHandler, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
         guard installed == noErr else { return }
-        let identifier = EventHotKeyID(signature: OSType(0x44514C54), id: 1) // 'DQLT'
+        let identifier = EventHotKeyID(signature: OSType(0x44514C54), id: 1)
         if RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), identifier, GetApplicationEventTarget(), 0, &hotKeyRef) != noErr {
             if let handlerRef { RemoveEventHandler(handlerRef) }
             handlerRef = nil
@@ -46,7 +44,6 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     }
 
     func toggle() {
-        // 菜单项与全局快捷键可能同时触发，忽略紧随其后的重复调用。
         let now = Date()
         if now.timeIntervalSince(lastToggle) < 0.35 { return }
         lastToggle = now
@@ -60,7 +57,6 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
             let area = screen.visibleFrame, size = panel.frame.size
             panel.setFrameOrigin(NSPoint(x: (area.midX - size.width / 2).rounded(), y: (area.maxY - area.height * 0.28 - size.height).rounded()))
         }
-        // The nonactivating panel takes keyboard focus without raising the workbench.
         panel.makeKeyAndOrderFront(nil)
         panel.makeKey()
         web?.evaluateJavaScript("window.quickReset && window.quickReset()")
@@ -103,8 +99,6 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         background.blendingMode = .behindWindow
         background.state = .active
         background.autoresizingMask = [.width, .height]
-        // Mask the native blur as well as the web layer: otherwise the compositor
-        // can leave a rectangular rim outside the rounded panel.
         background.maskImage = mask(size: bounds.size)
         surface.addSubview(background)
 
@@ -113,8 +107,6 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         configuration.userContentController.add(self, name: "quick")
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self; web.uiDelegate = self
-        // WebKit exposes this through KVC, not a public setDrawsBackground:
-        // selector. Testing that selector skipped transparency and left white corners.
         web.setValue(false, forKey: "drawsBackground")
         web.underPageBackgroundColor = .clear
         web.translatesAutoresizingMaskIntoConstraints = false
@@ -128,8 +120,6 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.load(URLRequest(url: URL(string: server.endpoint + "/quick.html?embed=1")!))
 
         let panel = LauncherPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        // Keep the palette's light material and web color scheme in agreement,
-        // just like the main Daylight window, including on a dark desktop.
         panel.appearance = NSAppearance(named: .aqua)
         panel.contentView = surface
         panel.isOpaque = false

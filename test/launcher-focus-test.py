@@ -1,4 +1,3 @@
-"""Exercise launcher focus without registering global hotkeys or starting services."""
 import functools
 import http.server
 import pathlib
@@ -63,7 +62,6 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 app.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124)!)
                 web.evaluateJavaScript("document.querySelector('[data-segment-value=search]').getAttribute('aria-checked')") { value, error in
                     expect(error == nil && value as? String == "true", "Right switches empty input to Google")
-                    // Deliver native key events through AppKit/WebKit, not DOM dispatch.
                     for (characters, code) in [("a", UInt16(0)), ("b", UInt16(11))] {
                         app.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!)
                     }
@@ -71,7 +69,6 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         web.evaluateJavaScript("document.querySelector('#quick-input').value") { value, error in
                             expect(error == nil && value as? String == "ab", "native typing reaches palette input (value=\(value ?? "nil"), responder=\(String(describing: panel.firstResponder)))")
                             phase = 2
-                            // Debounce interval must have elapsed before toggling again.
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { launcher.toggle(); phase = 3 }
                         }
                     }

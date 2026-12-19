@@ -1,9 +1,5 @@
 import { mergeUsage } from "./usage.js";
 import { LLMError, resolveFinishReason } from "./canonical.js";
-// Some upstreams stream tool calls with an empty id or an empty name. Both poison the client:
-// an id-less call leaves an empty segment in the ids clients persist, and a name-less call can
-// never be dispatched. Treat blanks as absent and substitute a positional id, deterministic so
-// the streaming item and the completed response body describe the same call.
 const blank = (value)=>typeof value !== "string" || value.trim().length === 0;
 export class ToolCallAccumulator {
     calls = [];
@@ -14,8 +10,6 @@ export class ToolCallAccumulator {
         const callName = blank(name) ? undefined : name;
         let pos = this.currentByIndex.get(index);
         const existing = pos !== undefined ? this.calls[pos] : undefined;
-        // A call that changes identity mid-stream restarts the slot; an id we substituted for a
-        // call whose real id arrives in a later chunk does not.
         const restart = existing !== undefined && (callId !== undefined && !existing.substituted && callId !== existing.id || callName !== undefined && existing.name !== undefined && callName !== existing.name);
         if (existing === undefined || restart) {
             const occurrence = this.occurrences.get(index) ?? 0;

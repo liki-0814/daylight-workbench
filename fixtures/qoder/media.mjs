@@ -1,5 +1,3 @@
-// Redacted from live Qoder media probes (2026-10-29). Prompts, ids and signed URLs are synthetic;
-// the image is a 1x1 PNG instead of the real ~1.1MB data URL.
 export const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 export const imageResponse = { data: [{ url: `data:image/png;base64,${PNG_B64}` }], created: 1793244006, usage: { completion_tokens: 1120, prompt_tokens: 7 } };
 export const videoId = 'video_01m62vrk5xav6jm1r3akz57bpk';

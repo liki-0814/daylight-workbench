@@ -1,5 +1,4 @@
 import {booleanCapability,reasoningCapabilities} from '../../core/model-capabilities.js';
-// Kimi catalog fields and thinking capabilities; no credentials or I/O.
 export function parseModels(data){
  if(!Array.isArray(data.data))throw Error('Kimi 未返回有效模型列表');
  return data.data.filter(m=>typeof m.id==='string'&&m.id).map(m=>{

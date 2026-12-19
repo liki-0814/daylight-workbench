@@ -1,4 +1,3 @@
-// Parse upstream numbers without inventing a value; quota percentages are not counts.
 export const quotaNumber = value => {
   if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)) value=Number(value);
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -18,7 +17,7 @@ export function normalizeQuotaBucket(bucket,{allowZeroLimit=false}={}){
  const limit=quotaNumber(bucket.limit),used=quotaNumber(bucket.used),remaining=quotaNumber(bucket.remaining);
  if(!allowZeroLimit&&limit===0&&!used&&!remaining)return undefined;
  const percent=limit>0&&(used!==undefined||remaining!==undefined)?Math.max(0,used??limit-remaining)/limit*100:quotaNumber(bucket.usedPercent);
- if(['credits','tokens','requests'].includes(bucket.unit)){
+ if(['credits','tokens','requests','CNY','USD'].includes(bucket.unit)){
   result.unit=bucket.unit;
   for(const [key,value] of Object.entries({limit,used,remaining}))if(value!==undefined)result[key]=value;
   if(limit===undefined&&used===undefined&&remaining===undefined&&percent===undefined)return undefined;

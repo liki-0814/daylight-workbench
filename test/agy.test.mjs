@@ -267,7 +267,6 @@ test('AGY uses catalog preferred aliases and one preset parser for every family'
  assert.equal(models[0].effortRoutes.low.upstreamId,'backend-low');
  assert.equal(models[0].effortRoutes.high.upstreamId,'backend-high');
  assert.equal(models[1].isReasoning,false);assert.equal(models[0].maxOutputTokens,2048);assert.equal(models[0].isVL,false);
- // Ambiguous labels are not sufficient evidence to change a generation route.
  catalog.models.duplicate={displayName:'Future (High)',supportsThinking:true};catalog.agentModelSorts[0].groups[0].modelIds.push('duplicate');
  assert.equal(parseModels(discovered,catalog).find(m=>m.id==='future-vendor-7-high').upstreamId,'future-vendor-7-high');
 });

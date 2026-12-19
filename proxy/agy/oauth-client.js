@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {discoverOAuthClient,clientCandidates} from './client-discovery.js';
 
-// An explicit configuration wins; otherwise discover the installed public client.
 export async function loadOAuthClient(method,{file,readFileImpl=readFile,discoverClientImpl=discoverOAuthClient,env=process.env,home=os.homedir(),autoDiscover=true}={}){
  if(!['consumer','gcp'].includes(method))return null;
  const explicit=!!file||!!env.DAYLIGHT_AGY_OAUTH_CLIENTS_FILE;

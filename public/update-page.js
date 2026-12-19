@@ -1,18 +1,17 @@
+import { esc } from './components/html.js';
 import { actionButton } from './components/button.js';
 import { segmentedControl, mountSegmentedControl } from './components/segmented-control.js';
 import { createProgressMeter } from './components/progress-meter.js';
 import { createDialogShell } from './components/dialog-shell.js';
 import { sectionHeading } from './components/section.js';
-import { icon } from './components/icons.js';
 
-const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 export const repositoryURL = 'https://github.com/liki-0814/daylight-workbench';
 const releasePrefix = `${repositoryURL}/releases/`;
 const safeHref = value => typeof value === 'string' && value.startsWith(releasePrefix) ? value : '';
 export const updateModes = [
   { value: 'notify', label: '仅提醒', note: '发现新版本时只在更新页和侧栏提醒，由你决定何时下载和安装。' },
   { value: 'download-quit', label: '退出时安装', note: '自动下载并校验；下次退出 Daylight 时静默安装，下次启动即是新版本。' },
-  { value: 'download-prompt', label: '下载并提示重启', note: '自动下载并校验；准备好后询问是否立即重启（有代理请求或 AI 对话在进行时不会打扰）。' },
+  { value: 'download-prompt', label: '下载并提示重启', note: '自动下载并校验；准备好后询问是否立即重启（有代理请求或临时问答在进行时不会打扰）。' },
 ];
 const releaseStatusText = {
   available: report => `发现新版本 ${report.latest?.version || ''}`.trim(),
@@ -58,7 +57,6 @@ function resultLine(result) {
   return `${esc(text)}${result.at ? ` · ${esc(formatWhen(result.at))}` : ''}`;
 }
 
-/** Pure markup for the whole page; the controller only supplies data. */
 export function updateMarkup({ release = null, updater = null, checking = false, loadError = '', notesHtml = '' } = {}) {
   const latest = release?.latest;
   const phase = updater?.phase || 'idle';
@@ -100,24 +98,27 @@ export function updateMarkup({ release = null, updater = null, checking = false,
   const rollback = backup ? `<div class="app-update-actions">${actionButton({ label: `回滚到 ${backup.version}`, symbol: 'undo', variant: 'secondary', attrs: { 'data-update-rollback': true, disabled: working || !supported } })}${backup.sameSigner === false ? '<span class="update-inline-note">上一版本的签名与当前不同，回滚后可能需要重新授权。</span>' : ''}</div>` : '';
   const sourceLink = `<a href="${repositoryURL}" target="_blank" rel="noreferrer">liki-0814/daylight-workbench</a>`;
   const signing = ({ 'self-signed': '自签名发布证书', 'ad-hoc': '临时签名', developer: '开发者签名', unsigned: '未签名' })[updater?.current?.signing];
-  return `<header class="topbar"><span>我的工作空间 <span class="slash">/</span> 更新</span></header>
+  return `<header class="topbar"><span>工作空间<span class="slash">/</span>更新</span></header>
     <div class="workspace settings-workspace">
       <section class="page-heading"><div><h1>更新</h1></div></section>
-      <div class="ui-panel-stack settings-grid">
+      <div class="ui-panel-stack settings-grid update-stack">
         <section class="settings-panel" aria-label="版本">
-          ${sectionHeading({title:'版本',className:'settings-heading'})}
+          <div class="update-summary">
+            <img src="/favicon.svg" alt="" width="48" height="48">
+            <div><h2>Daylight</h2><p data-state="${esc(state)}">${esc(status)}</p></div>
+            <div class="app-update-actions">${actions.join('')}</div>
+          </div>
+          ${notices.join('')}
+          ${live}
           <dl class="settings-facts">
-            ${fact('GitHub 仓库', `${sourceLink} <span class="update-inline-actions">${actionButton({ label: '复制地址', symbol: 'copy', variant: 'text', attrs: { 'data-update-copy': true } })}</span>`)}
             ${fact('当前版本', esc(release?.current || updater?.current?.version || (loadError ? '未知' : '正在读取…')))}
             ${signing ? fact('当前签名', esc(signing)) : ''}
             ${fact('最新发布', esc(latest?.version || (release ? '无' : '正在检查…')), state)}
             ${latest?.publishedAt ? fact('发布时间', esc(formatWhen(latest.publishedAt))) : ''}
-            ${fact('状态', esc(status), state)}
             ${release?.checkedAt ? fact('上次检查', esc(formatWhen(release.checkedAt))) : ''}
+            ${fact('GitHub 仓库', `${sourceLink} <span class="update-inline-actions">${actionButton({ label: '复制地址', symbol: 'copy', variant: 'text', attrs: { 'data-update-copy': true } })}</span>`)}
           </dl>
-          ${notices.join('')}
-          ${live}
-          <div class="app-update-actions">${actions.join('')}${links.join('')}</div>
+          ${links.length ? `<div class="app-update-actions">${links.join('')}</div>` : ''}
           ${rollback}
         </section>
         <section class="settings-panel" aria-label="自动更新">
@@ -175,7 +176,7 @@ function mount(root, { getToken, getRelease, refreshRelease, notify, onChange })
     if (latest?.body && notesFor !== `${latest.version}:${latest.body.length}`) {
       notesFor = `${latest.version}:${latest.body.length}`;
       try {
-        const { markdown } = await import('./components/ai-message.js');
+        const { markdown } = await import('./components/markdown.js');
         const holder = document.createElement('div'); holder.innerHTML = markdown(latest.body);
         holder.querySelectorAll('a').forEach(link => { link.target = '_blank'; link.rel = 'noreferrer'; });
         notesHtml = holder.innerHTML;

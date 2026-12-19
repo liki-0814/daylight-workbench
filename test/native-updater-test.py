@@ -1,12 +1,3 @@
-"""End-to-end check of the in-app updater against two real builds and a local mock of GitHub Releases.
-
-Needs macOS plus two signed builds of the same identity (see docs/updates.md, "Testing the updater"):
-  DAYLIGHT_TEST_APP_OLD   Daylight.app of the older version, built with an isolated bundle id
-  DAYLIGHT_TEST_APP_NEW   Daylight.app of the newer version, same bundle id and signing identity
-  DAYLIGHT_TEST_UPDATE_DIR  output of scripts/release/package-update.mjs for the NEW build
-Everything runs in a temporary directory on random local ports. The installed /Applications copy and
-~/Library/Application Support/Daylight are never touched. GUI windows of the test copies open briefly.
-"""
 import hashlib
 import http.server
 import json
@@ -90,7 +81,7 @@ class Instance:
         return [int(pid) for pid in out]
     def start(self):
         process = subprocess.Popen([self.executable(), '--isolated-gui'], env={**os.environ, **self.env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); procs.append(process)
-        threading.Thread(target=process.wait, daemon=True).start()  # reap it: a zombie would look like a live parent to the updater
+        threading.Thread(target=process.wait, daemon=True).start()
         self.wait_ready(); return process
     def wait_ready(self, timeout=40):
         end = time.time() + timeout
@@ -140,7 +131,6 @@ def verify(app):
 
 instances = []
 try:
-    # 1. Download, verify, install, relaunch, health, backup.
     a = Instance('flow'); instances.append(a); a.start()
     status = a.wait(lambda s: s.get('reason') != 'checking', 30, 'environment check')
     checked(status['supported'] is True and status['current']['signing'] == 'self-signed' and status['current']['version'] == OLD and status['phase'] == 'idle', f'{OLD} reports an in-app-capable signed build {json.dumps(status)[:400]}')
@@ -164,21 +154,18 @@ try:
     checked(a.installed_version() == NEW and verify(a.app), f'installed bundle is {NEW} and validly signed')
     checked(result['lastResult']['status'] == 'success' and result['backup']['version'] == OLD, f'result success; {OLD} kept as the single backup')
     checked(not (a.updates / NEW).exists(), 'staged files are cleaned after success')
-    # 2. Manual rollback.
     code, answer = a.post(action='rollback'); checked(code == 200, 'rollback request accepted')
     rolled = a.wait(lambda s: s['current']['version'] == OLD and s.get('lastResult', {}).get('kind') == 'rollback', 90, 'rollback')
     checked(a.installed_version() == OLD and rolled['lastResult']['status'] == 'success', f'manual rollback returned to {OLD}')
     checked('history' not in rolled, 'update history is not returned')
     a.quit()
 
-    # 3. Rejections leave the installed app untouched.
     b = Instance('reject'); instances.append(b); b.start()
     b.wait(lambda s: s.get('reason') != 'checking', 30, 'environment check')
     Mock.state['tamper_zip'] = True
     b.check(); b.post(action='download'); failed = b.wait(lambda s: s.get('error'), 60, 'tampered download to fail')
     checked(failed['phase'] == 'idle' and b.installed_version() == OLD, f'tampered package rejected ({failed["error"]["code"]}); app unchanged')
     Mock.state['tamper_zip'] = False; Mock.state['bad_signature'] = True
-    # A forged manifest is refused already at the release check, so there is nothing to download.
     b.post(action='ack'); release = b.check(); code, answer = b.post(action='download')
     install = release['latest']['install']
     checked(install.get('ok') is False and install.get('code') == 'bad-signature' and code == 409 and b.get()['phase'] == 'idle', f'forged manifest signature rejected at check ({install.get("code")}); download refused ({code})')
@@ -189,7 +176,6 @@ try:
     Mock.state['tag'] = NEW
     b.quit()
 
-    # 4. A build that never reports healthy is rolled back automatically.
     c = Instance('health', extra_env={'DAYLIGHT_HELPER_HEALTH': '0.2'}); instances.append(c); c.start()
     c.wait(lambda s: s.get('reason') != 'checking', 30, 'environment check')
     c.check(); c.post(action='download'); c.wait(lambda s: s['phase'] == 'ready', 60, 'download')
@@ -198,7 +184,6 @@ try:
     checked(c.installed_version() == OLD and verify(c.app), 'unhealthy new build was rolled back to the old one automatically')
     c.quit()
 
-    # 5. Quit-time installs: the helper without a relaunch validates the new build headlessly before declaring success.
     d = Instance('quit'); instances.append(d)
     d.updates.mkdir(parents=True); staging = d.updates / NEW / 'extract'; staging.mkdir(parents=True)
     subprocess.check_call(['ditto', str(new_app), str(staging / 'Daylight.app')])
@@ -209,7 +194,6 @@ try:
     checked(code == 0 and result['status'] == 'success' and d.installed_version() == NEW and verify(d.app), 'quit-time (no relaunch) install swaps, smoke-tests and succeeds')
     checked(not d.pids(), 'quit-time install does not leave an app running')
 
-    # 6. An ad-hoc build cannot self-update; it is told to install the DMG once.
     e = Instance('adhoc'); instances.append(e)
     subprocess.check_call(['codesign', '--force', '--deep', '-s', '-', str(e.app)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     e.start(); adhoc = e.wait(lambda s: s.get('reason') != 'checking', 30, 'environment check')

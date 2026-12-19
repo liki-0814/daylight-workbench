@@ -38,7 +38,6 @@ test('frequency order uses calls rather than TPS samples, isolates sources and p
  assert.deepEqual(sorted.map(m=>m.id),['shared','alias','shared','unused','other-unused']);
  assert.equal(sorted[0].source,'qoder');assert.equal(models[0].id,'unused');
  assert.deepEqual(sortModelsByFrequency(models,()=>[]),models);
- // A source-local model ID takes precedence over an overlapping upstream name.
  assert.equal(sortModelsByFrequency([models[2],models[3]],()=>[{model:'alias',requests:1},{model:'actual',requests:100},{model:'shared',requests:2}])[0].id,'shared');
  const routed={id:'shared',source:'custom:one',usageSources:['custom:one','qoder','qoder']};
  assert.equal(sortModelsByFrequency([models[2],routed],source=>usage[source]||[])[0],routed);

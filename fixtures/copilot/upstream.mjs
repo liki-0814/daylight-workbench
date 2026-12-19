@@ -1,4 +1,3 @@
-// Synthetic GitHub/Copilot service. Never reads a real account, CLI or Keychain.
 import {CopilotAuth} from '../../proxy/copilot/auth.js';
 import {CopilotProvider} from '../../proxy/copilot/provider.js';
 export const catalog={data:[

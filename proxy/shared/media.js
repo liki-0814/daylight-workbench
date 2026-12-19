@@ -8,7 +8,6 @@ const RESPONSE_BYTES = 32_000_000;
 
 export const VIDEO_IMAGE_BUDGET_BYTES = 40_000_000;
 
-// Returns the decoded size of a data URI (0 for an https URL) so a caller sending several images can bound the total.
 export function assertImageUrl(url) {
   if (typeof url !== 'string' || !url) fail('图片地址无效');
   if (url.startsWith('https://')) {
@@ -24,7 +23,6 @@ export function assertImageUrl(url) {
   return bytes.length;
 }
 
-// Accumulates decoded data-URI bytes across one request; https URLs cost nothing here.
 export function imageBudget(max = VIDEO_IMAGE_BUDGET_BYTES) {
   let used = 0;
   return bytes => {
@@ -33,7 +31,6 @@ export function imageBudget(max = VIDEO_IMAGE_BUDGET_BYTES) {
   };
 }
 
-// Reads at most maxBytes: trusts a declared content-length only to reject early, then counts the bytes actually received.
 export async function readBytesLimited(response, maxBytes, message) {
   const declared = Number(response.headers?.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) { await response.body?.cancel(); fail(message); }

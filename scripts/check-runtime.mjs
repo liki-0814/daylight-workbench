@@ -13,9 +13,7 @@ async function visit(directory) {
   }
 }
 await visit(publicDir);
-// Child-process and JavaScriptCore entry points are explicit, because they are
-// launched by paths rather than imported by the HTTP server.
-const backend=await dependencyFiles(root,['server.mjs','proxy/sidecar.mjs','ai/sidecar.mjs','ai/mcp-server.mjs','ai/adapters/pi-extension.mjs','native/core-entry.js'],'node');
+const backend=await dependencyFiles(root,['server.mjs','proxy/sidecar.mjs','ai/sidecar.mjs','native/core-entry.js'],'node');
 const production=new Set([...reachable,...backend]);
 async function checkBackend(directory){
   for(const item of await readdir(directory,{withFileTypes:true})){
@@ -24,7 +22,7 @@ async function checkBackend(directory){
     else if(/\.(?:js|mjs)$/.test(file)&&!production.has(file))failures.push('无运行入口：'+path.relative(root,file));
   }
 }
-for(const folder of ['core','proxy','ai','cli','extensions','focus'])await checkBackend(path.join(root,folder));
+for(const folder of ['core','proxy','ai','cli','extensions'])await checkBackend(path.join(root,folder));
 const registry=JSON.parse(await readFile(path.join(root,'core/web-assets.json'),'utf8'));
 for (const [url,file] of Object.entries(registry))if(!reachable.has(path.resolve(publicDir,file)))failures.push('资源清单中的失效入口：'+url);
 for (const file of reachable)if(!Object.values(registry).some(value=>path.resolve(publicDir,value)===file))failures.push('资源未登记：'+path.relative(root,file));

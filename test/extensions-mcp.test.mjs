@@ -1,3 +1,4 @@
+import { commandEnvironment } from '../fixtures/extensions/commands.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -61,7 +62,7 @@ test('real Streamable HTTP MCP handshake lists tools; failed authorization conta
 });
 test('editing or archiving a MCP cancels only its obsolete diagnostic and marks old reports stale', async t => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'daylight-mcp-config-change-')));
-  const service = await createExtensionsService({ agentsRoot: path.join(dir, 'agents'), clientRoots: Object.fromEntries(['codex', 'qoder', 'pi'].map(id => [id, path.join(dir, id)])), environment: { PATH: process.env.PATH }, probeTimeoutMs: 10000 });
+  const service = await createExtensionsService({ agentsRoot: path.join(dir, 'agents'), clientRoots: Object.fromEntries(['codex', 'qoder', 'pi'].map(id => [id, path.join(dir, id)])), home: dir, environment: await commandEnvironment(dir), probeTimeoutMs: 10000 });
   t.after(async () => { await service.close(); await fs.rm(dir, { recursive: true, force: true }); });
   const apply = async action => { const plan = await service.prepare(action); return service.apply({ requestId: crypto.randomUUID(), expectedVersion: plan.expectedVersion, planId: plan.planId, action: plan.normalizedAction }); };
   const server = id => ({ id, name: id, transport: 'stdio', command: process.execPath, args: [fixture, path.join(dir, id), 'slow'], envRefs: {} });

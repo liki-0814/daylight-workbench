@@ -8,7 +8,7 @@ Node 22 is required. Older Node fails `npm ci` with `EBADENGINE` (engine-strict)
 
 Web 调试直接使用 `PORT=4328 WORKBENCH_DATA_DIR="$PWD/.local/web-dev" npm run dev`，不依赖 App 或 dist；前端修改刷新生效，后端由 Node watch 重启。`npm run dev:debug` 增加仅本机的 9229 断点入口。普通启动用 `npm run web` 自动打开浏览器。入口均复用 server.mjs 和本机 CLI 适配器，默认数据、CLI 登录和扩展主来源保持现有规则；隔离业务目录不自动隔离扩展写入。
 
-`npm run test:web-cli` 使用隔离业务/扩展/客户端目录，通过真正 `npm run web -- --no-open` 启动并检测本机 Codex/Qoder 模型，不执行推理，隔离 Daylight 管理写入；CLI 自身的认证和缓存遵循其原生规则。需本机已安装并登录 CLI，不属于离线 Node 单元测试。启动、端口冲突、浏览器时机和停止/重启覆盖在 test/web.test.mjs。
+`npm run test:web-cli` 使用隔离业务/扩展/客户端目录，通过真正 `npm run web -- --no-open` 启动并检测本机 Pi 模型，不执行推理，隔离 Daylight 管理写入；Pi 运行目录与被管理的客户端目录分离，使用占位凭据检测离线模型目录。需本机已安装 Pi，不属于离线 Node 单元测试。启动、端口冲突、浏览器时机和停止/重启覆盖在 test/web.test.mjs。
 
 ## 数据存储
 
@@ -36,15 +36,15 @@ Web 调试直接使用 `PORT=4328 WORKBENCH_DATA_DIR="$PWD/.local/web-dev" npm r
 
 ## 外部 AI skill
 
-Skill 源文件位于 `skills/daylight-workbench/`，随 App 和 DMG 打包。应用会在 AI 实际工作目录 `dataDir/ai/workspaces/<backend>` 中同步项目副本：Codex/Pi 为 `.agents/skills/daylight-workbench`，Qoder 为 `.qoder/skills/daylight-workbench`。Pi 显式传入该受管理 Skill 路径；副本修改检测和当前实例配置详见 [AI 文档](ai.md)。用户自行维护的全局副本不自动同步。
+Skill 源文件位于 `skills/daylight-workbench/`，随 App 和 DMG 打包。外部宿主的已安装副本由宿主管理。
 
-外部宿主可使用单独安装的副本，按实际目录定位 `scripts/workbench.py`，不假定全局发现位置。默认任务查询使用 `tasks --scope all --status all`；历史 today/calendar/focus API 仅作兼容，不对应现有页面。
+在实际使用的 Skill 目录调用 `scripts/workbench.py`，默认任务查询可用 `tasks --scope all --status all`。
 
-Skill 的 config.json 只保存本机地址和路径。服务自动生成权限为 0600 的 数据目录中的 `agent-token`，客户端直接读取，凭证不在 skill、Git 或模型服务中保存。使用其他数据目录或端口时同步修改 config，或传 `--url`、`--data-dir`。本机凭证给予整个工作台的管理权，仅供用户信任的本机 AI 使用。
+Skill 的 config.json 只保存本机地址和路径。服务在数据目录生成权限为 0600 的 `agent-token`，客户端直接读取，凭证不在 skill、Git 或模型服务中保存。使用其他数据目录或端口时同步修改 config，或传 `--url`、`--data-dir`。本机凭证给予整个工作台的管理权，仅供用户信任的本机 AI 使用。
 
 API 契约见 [skill 接口说明](../skills/daylight-workbench/references/api.md)。写接口必须提供 expectedVersion 与 requestId；最近 100 个成功请求可跨重启去重。网络不确定时保留原请求参数重试，冲突时重新读取后判断，不自动覆盖。
 
-API 只管理工作台数据，不执行关联目录中的代码或部署。不需要接入模型账号；现有 AI 使用自身模型与对话上下文。
+任务接口只管理工作台数据，不执行关联目录中的代码。
 
 ## 下拉组件
 
@@ -59,35 +59,15 @@ API 只管理工作台数据，不执行关联目录中的代码或部署。不�
 
 ## 统一任务视图
 
-`core/task-selection.js` 统一范围、项目、关键词、状态及计数，`public/task-view.js` 保留兼容导出；网页与 Node 直接复用，原生加载同一规则到 JavaScriptCore。`public/routes.js` 集中处理新旧 Hash。公开接口包括 `/api/v1/tasks` 和 `/api/v1/calendar`，旧业务 schema、actions 和 CLI state 语义不变。AI 关联位于 `ai/context.mjs` 和会话存档，不写入业务 state；导航条件也不写入业务 state。
+`core/task-selection.js` 与 `public/task-view.js` 共享任务筛选和计数。Node 与原生 JavaScriptCore 复用同一契约，公开任务查询为 `GET /api/v1/tasks`。
 
-视图规则、旧链接与删除恢复见 [任务与导航](tasks.md)，会话关联与草稿契约见 [AI 说明](ai.md)。
+旧链接和任务恢复规则见 [任务与导航](tasks.md)。`public/task-client.js` 维护最近一次本地快照撤销。外部版本变化使旧撤销失效。
 
-验证包括 `test/task-view.test.mjs`、Agent API/Skill 集成测试、AI 关联与草稿测试和 `test/native-test.py` 的原生查询契约。使用 WORKBENCH_DATA_DIR 临时目录测试，避免真实任务或会话数据。独立安装的 Skill 需另外更新，改仓库并不等于已安装 Skill 已更新。
+使用任务契约、Agent API、Skill 客户端和原生集成测试核验浏览器与原生行为。
 
 Pi 个性化配置：POST /api/cli/pi/configuration 接收 api、expectedVersion、modelOverrides，使用版本保护持久保存，不直接写 Pi 文件。每模型支持 contextWindow、maxTokens、reasoning、input 和 thinkingLevelMap；缺失映射使用目录/Pi 默认，null 表示不支持。GET state 返回 configuration（有效值）及 overrides（用户覆盖）；prepare/apply 可接受覆盖，自动同步复用持久覆盖。
 
 CLI 配置的每条模型显示当前所列来源的被动生成 TPS、首次输出耗时和最近样本数，并注明估算、服务/思考档位及包含首包等待的计时口径。与反向代理模型列表共用 `public/components/model-speed.js`；悬停可查看各组结果和更新时间。统计从已有 `/api/proxy/sources` 单独读取，每 3 秒刷新文字，不进入 Pi 模型配置、版本计算或同步文件。隐藏页面/窗口时暂停并取消请求，重新显示时恢复；失败保留旧值并标记暂未更新，没有样本时等待实际请求，不主动发起测速。
-
-## 日历与专注维护
-
-`public/task-client.js` 管理旧整体 PUT 的快照撤销与新 action 的服务端撤销，任何成功写入只保留对应的最近撤销来源。结果未知的 action 固定原请求重试；旧 PUT 通过读回确认，不能自动重放旧快照。`plan.reschedule` 原子完成移出/加入，各 action 可带独立 day，日历 remove 显式设置 preserveExecution，move 原本即保留执行状态。
-
-专注使用独立 focus.json 与版本，不进入任务撤销。`core/focus-*` 是纯业务模块，运行时提供时钟、任务快照、时区日期窗口、原子保存和串行调度。Node 在 focus/ 组装；Swift 在自己的 queue 中持有 JavaScriptCore 权威对象，不把全历史逐秒来回转成 Foundation。损坏 focus 文件仅降级专注模块。产品语义与文件职责见 [日历与专注](focus.md)。
-
-前端由唯一 focus/controller.js 持有轮询和显示时钟，各挂载组件订阅状态并提供 dispose；报表刷新与倒计时分别调度，settings 保留未保存输入。新增公共 UI 模块继续在 core/web-assets.json 登记；纯后端 core 模块不需要公开为静态资源。
-
-专注审阅内容来自 `prepareFocusAction` 的可信 `impact.current`/`impact.target`，包括标题/项目快照、阶段、目标、累计及剩余时长。`focusSubmission` 单独冻结 impact 用于重启恢复卡，批准的 request body 不变；恢复只能提交原请求。普通计划操作消息保留 envelope day，`actionLinks(action, day)` 优先使用批量子 action 的有效日期；旧消息缺日期时不猜测今天。
-
-`public/focus/presentation.js` 统一全局条和面板的冻结恢复条件及通知投递反馈；tick 在原节点更新继续按钮，设置页将投递错误与权限状态、dirty 输入分别维护。合法日期范围是 0001-01-01 至 9999-12-31，月历范围外补位为不可操作空格，查询只使用有效日期。
-
-构建后运行 `npm run test:focus-contracts` 对照 Node/实际原生 HTTP；`npm run test:native-focus-time-zone` 用真实 Foundation 校验 DST、半小时偏移和消失日期。Node focus 保存错误统一为 503/FOCUS_SAVE_FAILED；写入失败保留原权威和回执，故障解除后用原 body 重试。
-
-历史原生通知消费专项命令及 `FocusNotificationConsumer` 已随菜单栏通知功能移除，不再提供 `test:native-focus-notifications`。当前专注验证使用 `npm run test:focus-contracts` 和 `npm run test:native-focus-time-zone`；历史验证记录只用于追溯，不能作为当前可执行命令。
-
-`npm run benchmark:focus` 使用 1 万/5 万条合成历史、实际进程/HTTP/文件保存，报告状态大小、P95、同步占用、RSS、落盘到期延迟及通知消费成本。本轮增加 idle/报表/持续持久写入压力，409 只刷新版本，独立磁盘观察归档结果；RSS 采样覆盖重启与独立 consumer 子进程。它不代替真实 GUI 权限与系统通知展示验收，也不改用户数据。
-
-2026-10-07 回归记录：最终 `npm run check` 与 Node 292/292 无跳过，实际 Swift 任务、24 项任务合同、专注/时区/native AI/proxy/CLI conversations 回归通过，Codex/Qoder 的本地 HTTP/mock 模型持久恢复矩阵通过。最终 binary SHA256 为 `2f4bac81c44f40920d6e6ac968e2c05820c60986ef18fa677d9fdcffecad8f15`。独立 Chrome 19 条断言分为 6 真实、12 模拟和 1 异常守卫；新版性能 review-fix-performance.json 四组合全部预算通过，[App 安装读回](verification/calendar-focus/review-fix-install.json) 通过。81,865 个原有文件无丢失，业务/配置保留，缓存仅 /at 更新，初始化 focus.json。详细分层状态和 10-06 历史见[验证记录](verification/calendar-focus.md)，不得把历史预算或模拟通知视为本轮总验收通过。
 
 ## 中转代码结构
 
@@ -112,13 +92,13 @@ CLI 配置的每条模型显示当前所列来源的被动生成 TPS、首次输
 | `--font-page-*`、`--font-section-*`、`--font-body-*`、`--font-caption-*` | 页面标题、分区标题、正文与辅助文字的字号和行高 |
 | `--space-*`、`--paragraph-gap`、`--section-gap`、`--form-field-gap` | 通用留白、段间距、分区间距与字段间距 |
 | `--page-inline`、`--page-block-start`、`--page-max-width`、`--topbar-height` | topbar、工作区、页面标题与主要操作的共同锚点；页面框架默认最大宽度为 `1320px` |
-| `--ai-reading-width`、`--form-reading-width` | 对话正文与表单的阅读列。任务列表和对话工作区使用主栏的全部宽度 |
+| `--ai-reading-width`、`--form-reading-width` | 扩展弹窗与表单的阅读宽度。任务列表使用主栏的全部宽度 |
 | `--radius-control`、`--radius-panel`、`--radius-overlay` | 控件、面板与弹层的分层圆角 |
 | `--shadow-panel`、`--shadow-overlay` | 轻量面板阴影与弹层阴影 |
 | `--success`、`--warning`、`--danger` 及对应 `*-background`、`*-border` | 运行状态与反馈语义色 |
 | `--form-control-height`、`--button-height`、`--compact-button-height`、`--icon-button-size` | 输入框与下拉框、普通按钮、紧凑按钮及图标按钮的统一尺寸 |
 
-任务、AI、反向代理、CLI、扩展、设置和更新页面共用上述页面边距与标题锚点。任务列表和 AI 工作区随窗口变宽。回答和处理记录限制在靠左的阅读列内，用户消息靠聊天区域右侧。AI 保留全高度工作区，topbar 和水平边距使用同一变量。更新页是单列：版本、自动更新、更新说明；回滚在版本区，不保留更新历史。紧凑下拉触发器单行省略，完整选项仍在菜单中换行显示。滚动条不显示，内容仍可滚动。代理来源 Tab 使用明确的内部横向滚动区，键盘焦点仍由 `segmentedControl` 管理；移动导航与分段 Tab 在焦点进入时以即时、无平滑动画的方式滚入可视区。AI 的待确认区、错误区和输入区在矮窗口内可收缩，文本区内部滚动，发送与停止操作保持可达；键盘停止后焦点回到消息输入框。
+任务、反向代理、CLI、扩展、设置和更新页面共用页面边距与标题锚点。
 
 `public/components/button.js` 的 `actionButton` 生成原生按钮，支持 primary、secondary、text、icon、danger 变体；`button.css` 统一按钮、可操作链接、导航与选择控件的外观和交互状态，并兼容现有类名。该样式在各页面样式之后加载。新增操作优先复用这些组件，事件仍使用原来的点击代理、表单提交和键盘行为。
 
@@ -129,7 +109,7 @@ CLI 配置的每条模型显示当前所列来源的被动生成 TPS、首次输
 
 ## 扩展模块
 
-新增入口与领域代码见[本地扩展管理](extensions.md)。core/extensions-contracts.js 是纯契约；extensions/ 负责来源、适配和回执；public/extensions/ 负责页面、客户端、控制器及共用审阅；ai/extensions-submissions.mjs 只管理审批与提交恢复。Swift 复用通用 helper 转发。不要把源内容放入任务 state、Pi 模型配置或 AI provider。
+新增入口与领域代码见[本地扩展管理](extensions.md)。core/extensions-contracts.js 是纯契约；extensions/ 负责来源、适配和回执；public/extensions/ 负责页面、客户端、控制器及共用审阅。Swift 复用通用 helper 转发。不要把源内容放入任务 state、Pi 模型配置或 AI provider。
 
 新增文件系统测试必须同时注入 agentsRoot、clientRoots，原生测试用 WORKBENCH_AGENTS_ROOT、WORKBENCH_EXTENSION_CLIENT_ROOTS。只隔离 WORKBENCH_DATA_DIR 不足以隔离扩展写入。运行 npm run test:extensions-contracts 前先 pack:mac。浏览器与规模验收脚本仅运行在独立 fixture，见验收报告。
 

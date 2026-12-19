@@ -4,7 +4,6 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {Secrets} from '../proxy/shared/secrets.js';
 
-// Substitute a real child process; these tests never open the user's keychain.
 function fixture(source,options={}){
  let child;
  const secrets=new Secrets({...options,spawnImpl:(_helper,args,spawnOptions)=>{
@@ -16,8 +15,6 @@ function fixture(source,options={}){
 async function runningFixture(t,source,options){
  const child=spawn(process.execPath,['--input-type=module','-e',source],{stdio:['pipe','pipe','pipe']});
  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){child.kill('SIGKILL');await once(child,'close');}});
- // Start the operation deadline only after this synthetic helper is ready.
- // Node startup is unrelated to the SIGTERM/SIGKILL behavior under test.
  await once(child.stdout,'data');
  return {child,secrets:new Secrets({...options,spawnImpl:()=>child})};
 }

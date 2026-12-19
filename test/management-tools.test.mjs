@@ -7,16 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createProxyTools} from '../proxy/shared/tools.js';
 import {createPiConfig} from '../cli/pi-config.js';
-import {actionLinks} from '../public/components/action-links.js';
 
-test('operation links distinguish proxy, Pi, AI, projects and tasks',()=>{
-  assert.match(actionLinks({type:'model.setting',id:'m'}),/href="#proxy"/);
-  assert.doesNotMatch(actionLinks({type:'model.setting',id:'m'}),/#task=/);
-  assert.match(actionLinks({type:'pi.apply'}),/href="#cli"/);
-  assert.match(actionLinks({type:'ai.settings'}),/#settings/);
-  assert.match(actionLinks({type:'project.update',id:'p'}),/#project=p/);
-  assert.match(actionLinks({type:'task.update',id:'t'}),/#task=t/);
-});
 test('Qoder default context is part of the reviewed proxy version',async()=>{
   let context=1000,writes=0;
   const call=async(url,input)=>url==='/api/proxy/status'?{state:'stopped',port:4319,autoStart:false}:url.endsWith('/models')?{models:[{id:'m',enabled:true,contextWindows:[{length:1000,isDefault:context===1000},{length:2000,isDefault:context===2000}]}]}:(writes++,{});

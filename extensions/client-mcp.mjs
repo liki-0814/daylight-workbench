@@ -58,7 +58,6 @@ export function changeClientMcp(client, document, { type, server, key, enabled }
     }
     else for (const [name, ref] of Object.entries(server.envRefs || {})) changes.push([[...base, 'env', name], '${' + ref + '}']);
     if (Object.keys(server.headerRefs || {}).length) for (const [name, ref] of Object.entries(server.headerRefs)) changes.push([[...base, schema.headers, name], schema.headers === 'env_http_headers' ? ref : '${' + ref + '}']);
-    // Remove only old references omitted by the editor. Literal credentials stay opaque.
     const view = document.servers.find(item => item.serverKey === base[1]);
     for (const name of Object.keys(view?.envRefs || {})) if (!server.envRefs?.[name] && schema.env !== 'env_vars') changes.push([[...base, 'env', name], undefined]);
     for (const name of Object.keys(view?.headerRefs || {})) if (!server.headerRefs?.[name]) changes.push([[...base, schema.headers, name], undefined]);

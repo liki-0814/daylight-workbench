@@ -1,6 +1,4 @@
-// Shared with JavaScriptCore. Keep this module free of filesystem and SDK imports.
 export const extensionActions = ['skill.create', 'skill.update', 'skill.archive', 'mcp.save', 'mcp.archive', 'mcp.generate', 'mcp.probe', 'mcp.install', 'mcp.toggle', 'binding.connect', 'binding.adopt', 'binding.disconnect', 'client.save', 'client.remove', 'client.select', 'operation.restore'];
-// Swift JSONSerialization and JS may order keys differently. Identity is semantic.
 export function canonicalJSON(value, space) {
   const sorted = input => Array.isArray(input) ? input.map(sorted) : input && typeof input === 'object' ? Object.fromEntries(Object.keys(input).sort().map(key => [key, sorted(input[key])])) : input;
   return JSON.stringify(sorted(value), null, space);
@@ -17,5 +15,5 @@ export const extensionsCapability = {
   reads: 'GET /api/v1/extensions/state', prepare: 'POST /api/v1/extensions/prepare',
   writes: 'POST /api/v1/extensions/actions {requestId, expectedVersion, planId, action}',
   recovery: 'GET /api/v1/extensions/operations/:requestId', operations: extensionActions,
-  clients: ['codex', 'qoder', 'pi', 'grok', 'claude', 'hermes'], discovery: 'Known CLI candidates; only user-selected clients are scanned and managed', clientMcp: 'User-level native configuration via verified adapters', clientRegistration: '~/.agents/daylight/clients.json', approval: 'AI proposals require user review; queries never start MCP',
+  clients: ['codex', 'qoder', 'pi', 'grok', 'claude', 'hermes'], discovery: 'Only clients with an executable local command are listed. Skills and MCP require explicit selection.', clientMcp: 'User-level native configuration via verified adapters', clientRegistration: '~/.agents/daylight/clients.json', approval: 'AI proposals require user review; queries never start MCP',
 };

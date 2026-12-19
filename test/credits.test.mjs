@@ -90,3 +90,38 @@ test('Credits history isolates accounts, survives restart and retains bounded ho
     assert.equal(retained.history.length,1);
   } finally { await rm(dir,{recursive:true,force:true}); }
 });
+
+test('Credits handle add-ons independently of personal and team balances without publishing metadata', async () => {
+  const addOnQuota = {...personal, detailUrl:'https://private.invalid', expiresAt:'2099-01-01'};
+  const result = await fetchCredits(httpFor({orgResourcePackage:organization, addOnQuota}), {});
+  assert.deepEqual(result.buckets, [expectedOrganization, {id:'addon', label:'加购额度', used:20, remaining:80, total:100}]);
+  for (const invalid of [{unit:'tokens'}, {remaining:-1}, {total:null}, {used:true}]) {
+    const snapshot = await fetchCredits(httpFor({userQuota:personal, addOnQuota:{...addOnQuota, ...invalid}}), {});
+    assert.deepEqual(snapshot.buckets, [{id:'personal', label:'个人额度', used:20, remaining:80, total:100}]);
+  }
+});
+
+test('Credits reject upstream failures even if a 200 payload carries stale balances', async () => {
+  for (const failure of [{success:false}, {code:403}, {error:'private-invalid'}]) {
+    await assert.rejects(fetchCredits(httpFor({...failure, userQuota:personal}), {}), {status:502, message:'Credits 用量获取失败，请稍后重试'});
+  }
+});
+
+test('the quota deadline also covers a stalled response body', async t => {
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    assert.ok(ms > 0 && ms <= 30000);
+    return deadline.signal;
+  });
+  const http = httpFor(null);
+  let received;
+  http.signedGet = async (_url, _session, {signal}) => {
+    received = signal;
+    return {ok:true, json:async () => {
+      deadline.abort();
+      return {userQuota:personal};
+    }};
+  };
+  await assert.rejects(fetchCredits(http, {}, new AbortController().signal), {status:504});
+  assert.equal(received.aborted, true);
+});

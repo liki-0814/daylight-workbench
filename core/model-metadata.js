@@ -2,15 +2,12 @@ import {capacityLimit,positiveCapacity,reasoningCapabilities,resolveReasoningCap
 const fields=['input','output','cacheRead','cacheWrite'];
 export const validRate=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-// A reference snapshot is derived data. Remove unchanged fills before refreshing or saving.
 export function stripModelMetadata(model){
  const next={...model};
  for(const [field,value] of Object.entries(model.modelMetadata?.filled||{}))if(same(next[field],value)){if(Object.hasOwn(model.modelMetadata.base||{},field))next[field]=model.modelMetadata.base[field];else delete next[field];}
  delete next.modelMetadata;delete next.priceInfo;return next;
 }
 const rates=pricing=>({input:validRate(pricing?.input)?pricing.input:null,output:validRate(pricing?.output)?pricing.output:null,cacheRead:validRate(pricing?.cached_input)?pricing.cached_input:null,cacheWrite:validRate(pricing?.cache_write)?pricing.cache_write:null});
-// Complete tier schedule for reference-cost statistics. Unlike Pi `cost.tiers` it keeps upper bounds,
-// so bounded or gapped catalog tiers stay interpretable. A tier applies when `above < input <= atMost`.
 export function referenceTierSchedule(reference,{cacheWriteIncluded=false}={}){
  if(!Array.isArray(reference?.pricing_tiers)||!reference.pricing_tiers.length)return undefined;
  const includes=cacheWriteIncluded||reference.billing?.cache_write_mode==='included_in_input';
@@ -48,12 +45,10 @@ export function fillModelMetadata(model,reference,{referenceId='',version='',upd
  if(fallback)for(const [field,source] of [['input','input'],['output','output'],['cacheRead','cached_input'],['cacheWrite','cache_write']])if(reference.pricing_status?.[source]&&!['verified','reference'].includes(reference.pricing_status[source]))fallback[field]=null;
  if(original||fallback){
   const cost=Object.fromEntries(fields.map(field=>[field,validRate(original?.[field])?original[field]:fallback?.[field]??null]));
-  // Grok cache establishment is ordinary input, not a separate unknown/free charge.
   if(includedCacheWrite&&!next.pricingConflict&&!validRate(cost.cacheWrite))cost.cacheWrite=cost.input;
   if(original?.tiers!==undefined)cost.tiers=structuredClone(original.tiers);
   else if(reference?.pricing_tiers?.length&&!next.pricingConflict){
    cost.tiers=reference.pricing_tiers.map(tier=>{const rate=rates(tier);if(includedCacheWrite&&!validRate(rate.cacheWrite))rate.cacheWrite=rate.input;return{inputTokensAbove:tier.input_tokens_gt,...rate};});
-   // Pi tiers have no upper bound; unsupported gaps/bounded final tiers cannot be exported.
    if(reference.pricing_tiers.some((t,i,all)=>t.input_tokens_lte!=null&&t.input_tokens_lte!==all[i+1]?.input_tokens_gt))cost.tiers=null;
   }
   fill('cost',cost);
@@ -75,7 +70,6 @@ export function modelPriceLabel(model){
  const label=value=>validRate(value)?'$'+value:'未知';
  return `${info.referenceEstimate?'参考估算':'价格'} / 百万 token：输入 ${label(cost.input)} · 输出 ${label(cost.output)} · 缓存读取 ${label(cost.cacheRead)} · ${info.cacheWriteIncluded?'缓存建立计入普通输入':'缓存写入 '+label(cost.cacheWrite)}${cost.tiers?.length?' · '+cost.tiers.length+' 档长上下文价':''}${!piModelCost(cost)?' · 价表不完整，Pi 沿用默认':''}${info.referenceEstimate?'（不代表订阅实际扣费）':''}`;
 }
-// Discovery replaces upstream declarations; only explicit prior settings survive.
 export function mergeDiscoveredModels(discovered,prior){
  return discovered.map(row=>{
   const model=stripModelMetadata(row),previous=prior.map(stripModelMetadata).find(p=>p.upstreamId===model.upstreamId);

@@ -1,4 +1,3 @@
-// Preserve controls for providers that support them; Qoder keeps its existing contract.
 export function additionalOptions(req, protocol) {
   const options = {
     thinking: req.thinking,

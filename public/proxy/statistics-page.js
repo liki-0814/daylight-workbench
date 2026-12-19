@@ -1,5 +1,6 @@
 import {sectionHeading,refreshButton,setRefreshState,disclosureSection,mountDisclosures} from '../components/section.js';
-import {actionButton,escapeButtonText as esc} from '../components/button.js';
+import { esc } from '../components/html.js';
+import { actionButton } from '../components/button.js';
 import {updateSelectField} from '../components/select.js';
 import {createDateRange} from '../components/date-range.js';
 import {formatTokens,formatUsd} from '../components/format-number.js';
@@ -8,11 +9,9 @@ import {createBarChart} from '../components/bar-chart.js';
 import {createDistributionList} from '../components/distribution-list.js';
 import {segmentedControl,mountSegmentedControl} from '../components/segmented-control.js';
 import {proxySourceNames} from '../../core/proxy-sources.js';
-import {addCivilDays} from '../../core/date.js';
 
 const number=value=>Number(value).toLocaleString('zh-CN',{maximumFractionDigits:1});
 const tokens=formatTokens;
-// Reference amounts are exact only when every covered request has a known price tier; otherwise they are a lower–upper range.
 const estimated=row=>!!row?.estimatedRequests;
 const costText=row=>row?.pricedRequests?estimated(row)?`≈ ${formatUsd(row.referenceCostMinUsd)} – ${formatUsd(row.referenceCostMaxUsd)}`:formatUsd(row.referenceCostUsd):'—';
 const costValue=row=>row?.pricedRequests?(row.referenceCostMinUsd+row.referenceCostMaxUsd)/2:null;

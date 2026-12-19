@@ -1,10 +1,10 @@
 import {operationError} from '../shared/operation-error.js';
-import {bindAccountCatalog,checkAccountCatalog} from '../shared/account-catalog.js';
+import {accountCatalogSnapshot,bindAccountCatalog,checkAccountCatalog} from '../shared/account-catalog.js';
 import {parseModels} from './models.js';
 import {agyQuota} from './quota.js';
 import {decodeRequest} from '../shared/protocol.js';
 import {CatalogCache} from '../shared/catalog-cache.js';
-import {sourceSnapshot,modelCapabilities} from '../shared/contracts.js';
+import {modelCapabilities} from '../shared/contracts.js';
 import {modelSettings,applyCapacitySettings} from '../shared/model-settings.js';
 import { compileRequest, agyUsage } from './protocol.js';
 import path from 'node:path';
@@ -22,7 +22,7 @@ export class AgyProvider {
   async listModels(force=false){return modelCapabilities(await this.catalogModels(typeof force==='object'?force.refresh===true:force),['enabled', 'effort']);}
   close(){this.catalogCache.invalidate();this.signatures.clear();this.auth.close?.();}
   async execute({raw,protocol},context){const request=decodeRequest(raw,protocol);return{kind:'events',events:this.stream(request,context)};}
-  snapshot(){return{...sourceSnapshot({...sourceDescription,identityKey:this.auth.identity,configured:!!this.auth.account,connected:!!this.cache&&this.cache.identity===this.auth.identity&&!this.lastError,error:this.lastError,checkedAt:this.cache?.at}),account:this.auth.account?{login:this.auth.account.login}:undefined};}
+  snapshot(){return accountCatalogSnapshot(sourceDescription, this);}
   constructor({ dataDir, fetchImpl = fetch, auth, lookup }) {
     Object.assign(this, { fetchImpl, lookup, auth:auth||new AgyAuth({dataDir,fetchImpl}) });
     this.file = path.join(dataDir, 'agy/settings.json'); this.catalogCache=new CatalogCache();this.signatures = new Map(); this.settings=modelSettings(this.file);bindAccountCatalog(this,{reset:()=>this.signatures.clear()});
@@ -32,8 +32,6 @@ export class AgyProvider {
   async call(method, body, signal, owner) {
     const token = await this.auth.token();
     if(owner&&(owner.identity!==this.auth.identity||owner.epoch!==this.auth.epoch))throw Object.assign(Error('AGY 账号已切换，请重新请求'),{status:401});
-    // Catalog metadata and CLI generation use different services. The hub client
-    // version selects the generation routing contract, including public preset IDs.
     const generating = method.startsWith('streamGenerateContent');
     const host = generating ? 'daily-cloudcode-pa.googleapis.com' : 'cloudcode-pa.googleapis.com';
     const deadline = headerDeadline(signal, generating ? 300000 : 45000);

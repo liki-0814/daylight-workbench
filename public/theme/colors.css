@@ -1,152 +1,71 @@
-/* Workbench theme: sky-blue accent family; tinted page ground with white card surfaces.
-   Loaded last; overrides the neutral tokens defined by design-system.css. */
 :root {
-  --workbench-background: #F2F5F8;
+  --workbench-background: #FAF9F5;
   --paper: #FFFFFF;
-  --workbench-text: #17181A;
+  --workbench-text: #292824;
   --ink: var(--workbench-text);
-  --muted: #6B7075;
+  --muted: #686760;
   --secondary: var(--muted);
-  --line: #E7E9EC;
-  --control-border: #D8DCDF;
+  --line: #E6E5DE;
+  --control-border: #D6D4CB;
+  --control-border-hover: #B6B3A8;
   --control-background: #FFFFFF;
-  --control-text: #17181A;
-  --selection-background: #DDEEFA;
-  --soft: #F3F6F9;
-  --accent: #1773BE;
-  --accent-ink: #0F62A6;
-  --accent-border: #BBD9F2;
-  --accent-soft: #F0F7FD;
-  --hover-tint: rgba(23, 115, 190, .10);
-  --focus-ring: #4FA3E8;
-  --composer-background: #F4F8FB;
-  --done-ink: #8A9097;
-  --done-fill: #B7BDC4;
-  --success: #2F7D5C;
-  --success-background: #EDF7F1;
-  --success-border: #C9E5D6;
-  --warning: #8A5A18;
-  --warning-background: #FFF6E7;
-  --warning-border: #E8D3AA;
-  --danger: #A4473B;
-  --danger-background: #FCEFED;
-  --danger-border: #EDcbc5;
-}
+  --control-text: #292824;
+  --selection-background: #EBE7DE;
+  --soft: #F1F0EB;
+  --accent: #A75032;
+  --accent-bright: #D17756;
+  --accent-hover: #8F4228;
+  --accent-ink: #93442B;
+  --accent-border: #DFC5B5;
+  --accent-soft: #F6EEE6;
+  --sun: #E7D2A4;
+  --sun-soft: #F6EFDC;
+  --sun-ink: #554021;
+  --hover-tint: rgba(201, 109, 77, .075);
+  --focus-ring: #C36948;
+  --focus-halo: rgba(201, 109, 77, .18);
+  --scrim: rgba(41, 40, 36, .28);
+  --composer-background: #F6F5F0;
+  --done-ink: #79786F;
+  --done-fill: #C36948;
+  --success: #516175;
+  --success-background: #EFF2F5;
+  --success-border: #D2D9E1;
+  --warning: #78602C;
+  --warning-background: #F8F4E8;
+  --warning-border: #E5D9B9;
+  --danger: #A7362E;
+  --danger-hover: #852C24;
+  --danger-background: #F9F1ED;
+  --danger-border: #E9CEC4;
 
-.sidebar {
-  background: linear-gradient(180deg, #F5FAFE 0%, #EFF4FA 52%, #EAF0F8 100%);
-  border-right-color: var(--line);
-}
-
-.brand small,
-.capture>span,
-.nav-item,
-.nav-item small,
-.topbar,
-.search,
-.search input::placeholder,
-.page-heading p,
-.empty p,
-.dialog-header p,
-.form-body>label>span,
-.form-body input::placeholder,
-.form-body textarea::placeholder,
-.field-note,
-.notes-editor:empty:before,
-.cli-source,
-.cli-source small,
-.cli-table-head {
-  color: var(--muted);
-}
-
-.search input,
-.settings-facts dd,
-.keys kbd,
-.ai-suggestions button,
-.ai-references>span {
-  color: var(--workbench-text);
-}
-
-.slash {
-  color: var(--line);
-}
-
-.nav-item.active,
-.ai-history-item.selected,
-.cli-source.selected,
-.cli-model-row.is-selected {
-  background: var(--selection-background);
-}
-
-.ai-history-item.selected,
-.cli-source.selected {
-  color: var(--accent-ink);
-}
-
-.nav-item:hover,
-.ai-new:hover,
-.ai-history-item:hover,
-.ai-history-action:hover,
-.ai-mention-menu button:hover,
-.ai-mention-menu button:focus-visible,
-.cli-source:hover,
-.cli-model-row:hover {
-  background: var(--hover-tint);
-}
-
-.keys kbd,
-.notes-editor,
-.update-notes pre,
-.update-notice,
-.ai-suggestions button,
-.ai-stop,
-.ai-card,
-.ai-references>span,
-.ai-markdown th,
-.ai-markdown pre,
-.ai-markdown code,
-.ai-process-content,
-.proxy-copy,
-.proxy-model[data-editing],
-.image-preview-viewport {
-  background: var(--soft);
-}
-
-.capture,
-.search kbd,
-dialog,
-.check-button,
-.keys kbd,
-.ai-suggestions button,
-.ai-composer,
-.proxy-copy {
-  border-color: var(--control-border);
-}
-
-.task-row,
-.shortcut-list li,
-.settings-facts>div,
-.cli-model-row {
-  border-color: var(--line);
-}
-
-.done .check-button {
-  background: var(--done-fill);
-  border-color: var(--done-fill);
-}
-
-.ai-composer:focus-within {
-  border-color: var(--focus-ring);
+  --rail-background: #F1F0EA;
+  --rail-surface: rgba(41, 40, 36, .055);
+  --rail-border: #E3E1D8;
+  --rail-text: #292824;
+  --rail-muted: #66645D;
+  --rail-active-bg: #E6E4DB;
+  --rail-active-ink: var(--ink);
+  --rail-focus: #C36948;
+  --rail-amber: #E7D2A4;
 }
 
 #toast {
-  background: var(--workbench-text);
-  color: var(--paper);
+  background: #292824;
+  color: #FAF9F5;
+}
+
+#toast .icon {
+  color: var(--sun);
 }
 
 #toast button {
-  color: var(--paper);
-  border-left-color: var(--muted);
+  color: var(--sun);
+  border-left-color: rgba(250, 249, 245, .22);
+}
+
+#toast button:hover {
+  color: #FFFFFF;
 }
 
 @media (prefers-reduced-transparency: reduce) {

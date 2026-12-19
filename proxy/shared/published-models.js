@@ -1,5 +1,3 @@
-// Chat catalogs omit media models. These parsers read the catalogs that do list them.
-// A failed refresh keeps the last good list; the caller supplies a seed only when there is none.
 
 export async function cachedIds(cache, { identity, refresh, load, fallback }) {
   try {

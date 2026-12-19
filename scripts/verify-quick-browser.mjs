@@ -1,4 +1,3 @@
-// Isolated quick-palette acceptance; model replies are synthetic.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -22,7 +21,7 @@ try {
     if (route.request().method() === 'POST') {
       count++; polls = 0;
       if (gate) await gate.promise;
-      return route.fulfill({ json: { id: 'fixture-' + count, backend: 'qoder', model: 'DeepSeek-Flash' } });
+      return route.fulfill({ json: { id: 'fixture-' + count, backend: 'pi', model: 'fixture/DeepSeek-Flash' } });
     }
     polls++;
     return route.fulfill({ json: { status: state, text: state === 'error' ? '' : polls === 1 ? '正在写答案' : '## 临时回答\n\n只回答这一轮。\n\n```js\nconst answer = 42;\n```\n\n[参考](https://example.com)', error: state === 'error' ? '模拟模型不可用' : '' } });

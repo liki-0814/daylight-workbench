@@ -1,6 +1,3 @@
-// Compile the npm dependency graph at the adapter boundary. Node and qodercli
-// remain external runtimes; no node_modules tree or hand-maintained package list
-// is shipped. esbuild resolves ESM/CJS exports and retains required code/assets.
 import { build } from 'esbuild';
 import { isBuiltin } from 'node:module';
 import { mkdir, readFile, readdir, copyFile, writeFile } from 'node:fs/promises';
@@ -11,7 +8,7 @@ import { createHash } from 'node:crypto';
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export async function buildRuntime(resources, root = project) {
-  const entries = ['ai/adapters/qoder.mjs', 'extensions/skill-files.mjs', 'extensions/mcp-probes.mjs', 'extensions/config-document.mjs', 'proxy/shared/network.js'];
+  const entries = ['extensions/skill-files.mjs', 'extensions/mcp-probes.mjs', 'extensions/config-document.mjs', 'proxy/shared/network.js'];
   const results = [], artifacts = [];
   for (const entry of entries) {
   const output = path.join(resources, entry);
@@ -29,13 +26,11 @@ export async function buildRuntime(resources, root = project) {
     legalComments: 'external',
     metafile: true,
     logLevel: 'silent',
-    // Bundled CommonJS dependencies may require Node builtins inside an ESM file.
     banner: { js: 'import { createRequire as __daylightCreateRequire } from "node:module"; const require = __daylightCreateRequire(import.meta.url);' },
   });
   if (result.warnings.length) throw new Error(result.warnings.map(w => w.text).join('\n'));
   for (const artifact of Object.values(result.metafile.outputs)) {
     for (const dependency of artifact.imports) {
-      // Node 22's list omits prefix-only builtins such as node:sqlite.
       if (dependency.external && !isBuiltin(dependency.path)) {
         throw new Error(`Unbundled runtime dependency: ${dependency.path}`);
       }
@@ -47,8 +42,6 @@ export async function buildRuntime(resources, root = project) {
   artifacts.push({entry, bytes:code.length, sha256:createHash('sha256').update(code).digest('hex')});
   }
 
-  // Preserve complete licenses for every npm package used by this build, not just
-  // comments surviving tree shaking. The metafile also supplies an auditable graph.
   const packages = new Map();
   for (const input of new Set(results.flatMap(result=>Object.keys(result.metafile.inputs)))) {
     if (!input.includes('node_modules/')) continue;
@@ -75,7 +68,7 @@ export async function buildRuntime(resources, root = project) {
   }
   const report = {
     schemaVersion: 1,
-    entry: 'ai/adapters/qoder.mjs',
+    entry: artifacts[0].entry,
     bytes: artifacts[0].bytes,
     sha256: artifacts[0].sha256,
     entries: artifacts,
@@ -89,5 +82,5 @@ export async function buildRuntime(resources, root = project) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   if (!process.argv[2]) throw new Error('Usage: node scripts/build-runtime.mjs <Resources directory>');
   const report = await buildRuntime(path.resolve(process.argv[2]));
-  console.log(`Runtime bundle: ${report.bytes} bytes, ${report.packages.length} npm packages compiled; no node_modules shipped`);
+  console.log(`Runtime bundle: ${report.entries.reduce((total, file) => total + file.bytes, 0)} bytes, ${report.packages.length} npm packages compiled; no node_modules shipped`);
 }

@@ -1,10 +1,10 @@
 import {savedWithPiStatus} from './api.js';
 import {createDialogShell} from '../components/dialog-shell.js';
-import {actionButton,escapeButtonText as esc} from '../components/button.js';
+import { esc } from '../components/html.js';
+import { actionButton } from '../components/button.js';
 import {segmentedControl,mountSegmentedControl,setSegmentedValue,segmentKeyboardValue} from '../components/segmented-control.js';
 import {proxySourceTabs} from '../../core/proxy-sources.js';
 
-// One registration drives page creation, display choices and keyboard order.
 export const proxyTabs=[
  ...proxySourceTabs,
  {id:'routes',name:'模型路由',kind:'utility'},

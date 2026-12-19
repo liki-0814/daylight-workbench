@@ -14,9 +14,11 @@ import { applyAction } from '../agent-api.mjs';
 const run = promisify(execFile);
 const client = fileURLToPath(new URL('../skills/daylight-workbench/scripts/workbench.py', import.meta.url));
 
-test('agent operations cover explicit states, project updates, plans, deletion and atomic batches', () => {
+test('agent operations cover explicit states, project updates, historical plans, deletion and atomic batches', () => {
   const day = '2026-09-07';
   let state = fixtureState();
+  state.plans['2026-09-06'] = ['task-7', 'task-1'];
+  const history = structuredClone(state.plans);
   const apply = action => { state = applyAction(state, action, day); };
   apply({ type: 'project.create', id: 'new-project', name: '测试项目', path: '/tmp/example' });
   apply({ type: 'project.update', id: 'new-project', name: '更名项目', path: '/tmp/changed' });
@@ -33,16 +35,12 @@ test('agent operations cover explicit states, project updates, plans, deletion a
   apply({ type: 'task.status', id: 'task-1', status: 'done' });
   assert.equal(state.tasks[0].completedAt, completedAt);
   apply({ type: 'task.status', id: 'task-1', status: 'todo' });
-  apply({ type: 'plan.set', ids: ['new-task', 'task-1'] });
-  apply({ type: 'plan.move', id: 'task-1', direction: -1 });
-  assert.deepEqual(state.plans[day], ['task-1', 'new-task']);
-  apply({ type: 'plan.remove', id: 'task-1' });
-  assert.throws(() => apply({ type: 'plan.set', ids: ['new-task', 'new-task'] }));
+  assert.deepEqual(state.plans, history);
   const before = structuredClone(state);
   assert.throws(() => apply({ type: 'batch', actions: [{ type: 'task.delete', id: 'new-task' }, { type: 'task.status', id: 'missing', status: 'done' }] }));
   assert.deepEqual(state, before);
   apply({ type: 'task.delete', id: 'new-task' });
-  assert.deepEqual(state.plans[day], []);
+  assert.deepEqual(state.plans, history);
   apply({ type: 'project.delete', id: 'new-project' });
   assert.equal(state.projects.length, 2);
 });
@@ -80,7 +78,7 @@ test('agent API auth, idempotency across restart, conflicts, atomic failure and 
     const replay = await (await post(body)).json();
     assert.equal(replay.replayed, true);
     assert.equal(replay.state.tasks.length, 9);
-    const fail = { expectedVersion: 1, requestId: randomUUID(), action: { type: 'batch', actions: [{ type: 'task.create', title: '不应保存' }, { type: 'plan.add', id: 'missing' }] } };
+    const fail = { expectedVersion: 1, requestId: randomUUID(), action: { type: 'batch', actions: [{ type: 'task.create', title: '不应保存' }, { type: 'task.delete', id: 'missing' }] } };
     assert.equal((await post(fail)).status, 400);
     const undo = await (await post({ expectedVersion: 1, requestId: randomUUID(), action: { type: 'undo' } })).json();
     assert.equal(undo.version, 2);
@@ -104,13 +102,14 @@ test('installed-format Python skill client performs real reads, writes, filterin
     assert.equal((await cli('capabilities')).apiVersion, 1);
     const state = await cli('state');
     const actionFile = path.join(dataDir, 'action.json');
-    await writeFile(actionFile, JSON.stringify({ type: 'batch', actions: [{ type: 'task.create', id: 'cli-task', title: '来自外部 AI 的任务', projectId: 'project-b' }, { type: 'plan.add', id: 'cli-task' }] }));
+    await writeFile(actionFile, JSON.stringify({ type: 'batch', actions: [{ type: 'task.create', id: 'cli-task', title: '来自外部 AI 的任务', projectId: 'project-b' }, { type: 'task.update', id: 'cli-task', notes: '批量备注' }] }));
     const requestId = randomUUID();
     const result = await cli('apply', '--expected-version', String(state.version), '--request-id', requestId, '--file', actionFile, '--date', '2026-09-07');
     assert.equal(result.state.tasks.at(-1).title, '来自外部 AI 的任务');
     assert.equal((await cli('apply', '--expected-version', String(state.version), '--request-id', requestId, '--file', actionFile, '--date', '2026-09-07')).replayed, true);
-    const today = await cli('state', '--view', 'today', '--date', '2026-09-07', '--query', '外部 AI');
-    assert.equal(today.matchingTasks.length, 1);
+    const filtered = await cli('state', '--view', 'all', '--query', '外部 AI');
+    assert.deepEqual(filtered.matchingTasks.map(t => t.notes), ['批量备注']);
+    assert.deepEqual(result.state.plans, state.state.plans);
     const outfile = path.join(dataDir, 'export.json');
     await cli('export', '--out', outfile);
     assert.equal(JSON.parse(await readFile(outfile, 'utf8')).tasks.length, 9);
@@ -164,7 +163,7 @@ test('project editing shares UI/API behavior without changing tasks or plans', a
 });
 
 
-test('unified task API and new CLI query preserve legacy state views and read-only versions', async t => {
+test('unified task API and new CLI query preserve ordinary state views and read-only versions', async t => {
   const dir=await mkdtemp(path.join(tmpdir(),'daylight-task-query-'));
   const state=fixtureState(); state.tasks[0].status='done';state.tasks[0].completedAt='2026-10-01T00:00:00Z';state.tasks[7].projectId=null;state.plans['2026-10-01']=['task-2','task-1'];
   await writeFile(path.join(dir,'state.json'),JSON.stringify({version:0,state}));
@@ -173,8 +172,10 @@ test('unified task API and new CLI query preserve legacy state views and read-on
   const url=`http://127.0.0.1:${server.address().port}`, token=(await readFile(path.join(dir,'agent-token'),'utf8')).trim();
   const get=async route=>{const r=await fetch(url+route,{headers:{Authorization:'Bearer '+token}});return {status:r.status,...await r.json()};};
   assert.equal((await fetch(url+'/api/v1/tasks')).status,401);
-  const today=await get('/api/v1/tasks?scope=today&status=open&day=2026-10-01');
-  assert.deepEqual(today.counts,{open:1,done:1,total:2}); assert.deepEqual(today.tasks.map(t=>t.id),['task-2']);
+  assert.equal((await get('/api/v1/tasks?scope=today&status=open&day=2026-10-01')).status,400);
+  const result=await get('/api/v1/tasks?scope=all&status=open&day=2026-10-01');
+  assert.deepEqual(result.counts,{open:7,done:1,total:8});
+  assert.deepEqual(result.tasks.map(t=>t.id),state.tasks.slice(1).map(t=>t.id));
   assert.equal((await get('/api/v1/tasks?projectId=missing')).status,404);
   assert.equal((await get('/api/v1/tasks?day=2026-02-30')).status,400);
   assert.equal((await get('/api/v1/tasks?status=invalid')).status,400);
@@ -182,31 +183,6 @@ test('unified task API and new CLI query preserve legacy state views and read-on
   const cli=async(...args)=>JSON.parse((await run('python3',[client,'--url',url,'--data-dir',dir,...args])).stdout);
   assert.equal((await cli('tasks','--unassigned','--status','open')).tasks[0].id,'task-8');
   assert.equal((await cli('state','--view','all')).matchingTasks.length,8);
-  assert.deepEqual((await cli('state','--view','today','--date','2026-10-01')).matchingTasks.map(t=>t.id),['task-2','task-1']);
+  assert.deepEqual((await cli('state','--view','done')).matchingTasks.map(t=>t.id),['task-1']);
   assert.equal((await get('/api/v1/state')).version,0);
-});
-
-test('external Skill conversation API enforces auth, deletion, restart replay and preserves business state', async () => {
-  const dataDir=await mkdtemp(path.join(tmpdir(),'daylight-chat-cli-'));
-  let server;
-  try {
-    const {AIStore}=await import('../ai/store.mjs');const store=new AIStore(dataDir);
-    const id=randomUUID();store.save({id,title:'待删除聊天',backend:'codex',config:{model:'test'},scope:{kind:'workspace'},status:'idle',messages:[],createdAt:new Date().toISOString()});
-    const boot=async()=>{server=await createTaskWorkbench(dataDir);await new Promise(r=>server.listen(0,'127.0.0.1',r));return `http://127.0.0.1:${server.address().port}`;};
-    let url=await boot();
-    const cli=async(...args)=>JSON.parse((await run('python3',[client,'--url',url,'--data-dir',dataDir,...args])).stdout);
-    assert.equal((await fetch(url+'/api/v1/ai/state')).status,401);
-    const token=(await readFile(path.join(dataDir,'agent-token'),'utf8')).trim();
-    assert.equal((await fetch(url+'/api/v1/ai/state',{headers:{Authorization:'Bearer '+token,Origin:'https://example.com'}})).status,401);
-    assert.deepEqual((await cli('capabilities')).aiConversations.operations,['ai.conversation.delete']);
-    const before=await cli('state'),snapshot=await cli('conversations');
-    assert.equal(snapshot.conversations[0].id,id);
-    const args=['delete-conversation','--id',id,'--updated-at',snapshot.conversations[0].updatedAt,'--expected-version',snapshot.version,'--request-id',randomUUID()];
-    assert.equal((await cli(...args)).ok,true);
-    assert.equal((await cli('conversations')).conversations.length,0);
-    assert.deepEqual((await cli('state')).state,before.state);
-    await closeWorkbench(server);url=await boot();
-    assert.equal((await cli(...args)).ok,true);
-    assert.equal((await cli('conversations')).conversations.length,0);
-  } finally {await closeWorkbench(server);await rm(dataDir,{recursive:true,force:true});}
 });

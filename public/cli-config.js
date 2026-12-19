@@ -1,6 +1,8 @@
+import { esc } from './components/html.js';
 import {piSourceTypes} from '../core/proxy-sources.js';
 import {modelPriceLabel} from '../core/model-metadata.js';
 import { actionButton } from './components/button.js';
+import { buttonSwitch } from './components/switch.js';
 import { segmentedControl, mountSegmentedControl } from './components/segmented-control.js';
 import { icon } from './components/icons.js';
 import { refreshButton, setRefreshState } from './components/section.js';
@@ -9,7 +11,6 @@ import { createProxyDrawer } from './components/proxy-drawer.js';
 import {createProxyApi} from './proxy/api.js';
 import {renderModelSpeed,updateModelSpeeds,createModelSpeedFeed,sortModelsByFrequency} from './components/model-speed.js';
 
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const apis = [{ value: 'openai-responses', label: 'Responses' }, { value: 'openai-completions', label: 'Chat Completions' }, { value: 'anthropic-messages', label: 'Messages' }];
 const sourceTypes = piSourceTypes;
 const sourceType = model => model.source.startsWith('custom:') ? 'custom' : model.source;
@@ -23,19 +24,21 @@ export function createCLIPage({ getToken }) {
   const levels = ['off','minimal','low','medium','high','xhigh','max'];
   let snapshot, busy = false, refreshing = false, pendingAutomatic, loadedAt = 0, poll;
   root.innerHTML = `
-    <header class="topbar"><span>我的工作空间 <span class="slash">/</span> CLI 配置</span></header>
+    <header class="topbar"><span>工作空间<span class="slash">/</span>CLI 配置</span></header>
     <div class="workspace cli-workspace">
       <section class="page-heading cli-heading"><div><h1>CLI 配置</h1></div><div class="cli-header-actions"><a class="text-button" href="#extensions&tab=clients&client=pi">扩展接入</a>${refreshButton({ariaLabel:'重新读取代理目录与 Pi 配置',attrs:{'data-refresh':true,title:'重新读取代理目录与 Pi 配置'}})}</div></section>
-      <section class="cli-client" aria-label="Pi 接入信息">
-        <div class="cli-client-identity"><span class="cli-pi-mark" aria-hidden="true">π</span><div><h2>Pi <span class="cli-version" data-pi-version>正在检测</span></h2><span class="cli-subtext" data-pi-path>~/.pi/agent/models.json</span></div></div>
-        <div class="cli-client-default"><span class="cli-caption">默认模型</span><strong data-current-default>正在读取</strong></div>
-        <div class="cli-client-count"><span class="cli-caption">已接入</span><strong data-imported-count>—</strong><span class="cli-subtext" data-obsolete-count></span></div>
-        ${actionButton({variant:'icon',className:'cli-history',iconOnly:true,symbol:'undo',label:'恢复上次接入',attrs:{'data-restore':true,disabled:true}})}
+      <section class="cli-overview" aria-label="Pi 接入信息">
+        <div class="cli-client">
+          <div class="cli-client-identity"><span class="cli-pi-mark" aria-hidden="true">π</span><div><h2>Pi <span class="cli-version" data-pi-version>正在检测</span></h2><span class="cli-subtext" data-pi-path>~/.pi/agent/models.json</span></div></div>
+          <div class="cli-client-default"><span class="cli-caption">默认模型</span><strong data-current-default>正在读取</strong></div>
+          <div class="cli-client-count"><span class="cli-caption">已接入</span><strong data-imported-count>—</strong><span class="cli-subtext" data-obsolete-count></span></div>
+          ${actionButton({variant:'icon',className:'cli-history',iconOnly:true,symbol:'undo',label:'恢复上次接入',attrs:{'data-restore':true,disabled:true}})}
+        </div>
+        <div class="cli-connection"><span class="cli-connection-label"><span class="cli-online-dot" data-service-dot></span><span data-service-state>Daylight 代理</span></span><code data-base-url>正在读取</code>${buttonSwitch({label:'自动同步',ariaLabel:'自动同步',checked:false,compact:true,className:'cli-auto-setting',attrs:{'data-automatic':true}})}<div class="cli-api-picker">${selectField({ id: 'cli-api', label: 'Pi 接口', options: apis, value: api, compact: true })}</div>${actionButton({variant:'text',label:'查看反向代理',symbol:'arrow',attrs:{'data-view':'proxy'}})}</div>
       </section>
-      <div class="cli-connection"><span class="cli-connection-label"><span class="cli-online-dot" data-service-dot></span><span data-service-state>Daylight 代理</span></span><code data-base-url>正在读取</code><button type="button" class="cli-auto-setting" role="switch" aria-label="自动同步" aria-checked="false" data-automatic><span class="cli-auto-track" aria-hidden="true"><span></span></span><span>自动同步</span></button><div class="cli-api-picker">${selectField({ id: 'cli-api', label: 'Pi 接口', options: apis, value: api, compact: true })}</div>${actionButton({variant:'text',label:'查看反向代理',symbol:'arrow',attrs:{'data-view':'proxy'}})}</div>
       <section class="cli-catalog" aria-label="接入模型">
         <div class="cli-catalog-heading"><div><h2>接入模型</h2><span data-catalog-count></span></div><div class="cli-tools"><label class="cli-search">${icon('search')}<input type="search" placeholder="搜索模型或 ID" aria-label="搜索模型或 ID">${actionButton({variant:'icon',iconOnly:true,symbol:'close',label:'清空搜索',attrs:{'data-clear-search':true,hidden:true}})}</label><label class="cli-pending-filter"><input type="checkbox" data-pending>待接入</label></div></div>
-        <div class="cli-model-browser"><nav class="cli-source-nav" aria-label="模型来源"></nav><div class="cli-model-list"><div class="cli-table-head"><span>模型</span><span>状态</span><span></span></div><div data-models></div></div></div>
+        <div class="cli-model-browser"><nav class="cli-source-nav" aria-label="模型来源"></nav><div class="cli-model-list"><div class="cli-table-head"><span>模型</span><span>状态</span><span class="sr-only">配置</span></div><div data-models></div></div></div>
       </section>
       <div class="cli-apply-bar"><div class="cli-apply-left"><div class="cli-selection"><strong data-selection-count>同步全部中转模型</strong><span data-selection-note>正在读取目录</span></div><div class="cli-default-setting"><label><input type="checkbox" data-default>同时设为 Pi 默认模型</label><div data-default-picker hidden></div></div></div><div class="cli-apply-actions">${actionButton({label:'查看变更',symbol:'copy',attrs:{'data-preview':true,disabled:true}})}${actionButton({variant:'primary',label:'一键同步 Pi',symbol:'refresh',attrs:{'data-apply':true,disabled:true}})}</div></div>
       <p class="cli-feedback" data-feedback role="status" aria-live="polite">正在读取 Pi 配置与代理模型…</p>

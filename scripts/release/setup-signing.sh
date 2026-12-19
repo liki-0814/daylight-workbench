@@ -1,9 +1,4 @@
 #!/bin/bash
-# One-time setup of Daylight's release signing material on the release machine.
-#  1. A 10-year self-signed code-signing certificate "Daylight Release Code Signing" in a dedicated
-#     keychain (never the login keychain).
-#  2. An Ed25519 key pair that signs update manifests.
-# Secrets are written with mode 600 and are never printed. Existing material is never overwritten.
 set -euo pipefail
 umask 077
 DIR="${DAYLIGHT_SIGNING_DIR:-$HOME/.daylight-signing}"
@@ -20,12 +15,10 @@ fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/daylight-signing.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-# Keychain password: random, stored only in a 600 file.
 head -c 32 /dev/urandom | base64 | tr -d '\n=/+' | head -c 40 > "$PASSWORD_FILE"
 chmod 600 "$PASSWORD_FILE"
 PASSWORD="$(cat "$PASSWORD_FILE")"
 
-# Use the system LibreSSL: its PKCS#12 output is what `security import` accepts.
 OPENSSL=/usr/bin/openssl
 cat > "$WORK/cert.cnf" <<CNF
 [req]
@@ -46,18 +39,15 @@ P12_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '\n=/+')"
 "$OPENSSL" pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" -name "$NAME" -out "$WORK/identity.p12" -passout "pass:$P12_PASSWORD"
 
 security create-keychain -p "$PASSWORD" "$KEYCHAIN"
-# No auto-lock: unattended release builds must not stall on a locked keychain.
 security set-keychain-settings "$KEYCHAIN"
 security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
 security import "$WORK/identity.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
-# Let codesign use the key without an interactive prompt.
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASSWORD" "$KEYCHAIN" >/dev/null
 
 cp "$WORK/cert.pem" "$DIR/release-cert.pem"; chmod 644 "$DIR/release-cert.pem"
 SHA1="$("$OPENSSL" x509 -in "$WORK/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
 printf '%s\n' "$SHA1" > "$DIR/release-cert.sha1"; chmod 644 "$DIR/release-cert.sha1"
 
-# Ed25519 update-signing key pair. The private half stays here; the public half is committed.
 node --input-type=module - "$DIR" <<'NODE'
 import { generateKeyPairSync } from 'node:crypto';
 import { writeFileSync, chmodSync } from 'node:fs';

@@ -54,7 +54,6 @@ test('grok video submit passes supported reference inputs per model and rejects 
   const url = n => ({ url: `https://example.com/${n}.png` });
   const V15 = 'grok-imagine-video-1.5', LITE = 'grok-imagine-video-1.5-lite', CLASSIC = 'grok-imagine-video';
 
-  // 1.5: every supported field is forwarded exactly; the prompt is optional once an image input is present.
   const full = { prompt: 'p', duration: 15, aspect_ratio: '9:16', resolution: '720p', generate_audio: false, reference_images: Array.from({ length: 14 }, (_, i) => url(i)), reference_audios: [{ voice_id: 'eve' }, { voice_id: 'ara' }, { voice_id: 'leo' }] };
   assert.equal((await submit(V15, full)).status, 'in_progress');
   assert.deepEqual(sent.at(-1), { model: V15, ...full });
@@ -68,7 +67,6 @@ test('grok video submit passes supported reference inputs per model and rejects 
   await submit(V15, { prompt: 'x', generate_audio: true });
   assert.equal(sent.at(-1).generate_audio, true);
 
-  // Field validation on 1.5.
   await reject(V15, {}, /prompt/);
   await reject(V15, { reference_audios: [{ voice_id: 'eve' }] }, /prompt/);
   await reject(V15, { prompt: '' , image: url(1) }, /prompt/);
@@ -90,13 +88,11 @@ test('grok video submit passes supported reference inputs per model and rejects 
   await reject(V15, { prompt: 'x', keyframes: [{ image: url(1), timestamp_s: 2, extra: 1 }] });
   await reject(V15, { prompt: 'x', duration: 16 }, /duration/);
 
-  // Still-unsupported fields; voices/voice point at reference_audios, first_frame at image.
   await reject(V15, { prompt: 'x', voices: ['eve'] }, /reference_audios/);
   await reject(V15, { prompt: 'x', voice: 'eve' }, /reference_audios/);
   await reject(V15, { prompt: 'x', first_frame: url(1) }, /image/);
   for (const key of ['extend', 'video', 'video_url', 'mode', 'size', 'n', 'response_format', 'file_id', 'seed', 'negative_prompt', 'unknown']) await reject(V15, { prompt: 'x', [key]: 1 }, /不支持的字段/);
 
-  // lite takes no reference inputs; classic has its own caps.
   await reject(LITE, { prompt: 'x', reference_images: [url(1)] }, /不支持/);
   await reject(LITE, { prompt: 'x', reference_audios: [{ voice_id: 'eve' }] }, /不支持/);
   await reject(LITE, { prompt: 'x', last_frame: url(1) }, /不支持/);
@@ -112,7 +108,6 @@ test('grok video submit passes supported reference inputs per model and rejects 
   await submit(CLASSIC, { prompt: 'x', duration: 15 });
   await reject('grok-imagine-image-2.0', { prompt: 'x' }, /视频模型/);
 
-  // Embedded data URIs: 8 MB each, ~40 MB in total per request; https URLs do not count.
   const big = { url: png(7_900_000) };
   await submit(V15, { prompt: 'x', reference_images: [big, big, big, big, big] });
   await reject(V15, { prompt: 'x', reference_images: [big, big, big, big, big, big] }, /40 MB/);
@@ -120,7 +115,6 @@ test('grok video submit passes supported reference inputs per model and rejects 
   await reject(V15, { prompt: 'x', reference_images: [{ url: png(8_100_000) }] }, /8 MB/);
   await submit(V15, { prompt: 'x', reference_images: [big, big, big, big, big, ...Array.from({ length: 9 }, (_, i) => url(i))] });
 
-  // A done video that the upstream flags as not respecting moderation is a failure, not a success.
   const job = await jobs.create({ provider: 'grok', account: 'user-1', model: V15, upstreamId: 'req-moderated' });
   const moderated = await provider.executeMedia({ operation: 'video.poll', body: { id: job.id }, model: V15 }, { signal: AbortSignal.timeout(1000), observe() {}, jobs });
   assert.equal(moderated.status, 'failed');

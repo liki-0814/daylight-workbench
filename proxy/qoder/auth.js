@@ -1,7 +1,6 @@
 import {randomBytes, createHash, randomUUID} from 'node:crypto';
 import {sessionFromAccount} from './transport.js';
-import {unlink} from 'node:fs/promises';
-import {readJson, writeJson, serial} from '../shared/store.js';
+import {FileAccountStore} from '../shared/credential-files.js';
 
 export function startAuthorize(config) {
   const verifier = randomBytes(32).toString('base64url');
@@ -13,7 +12,6 @@ export function startAuthorize(config) {
 const accessOf = data => data.token || data.device_token || data.access_token || data.accessToken;
 function expiry(data, access) {
   if (data.expires_at && Number.isFinite(Date.parse(data.expires_at))) return Date.parse(data.expires_at);
-  // Qoder expires_in is milliseconds, unlike standard OAuth seconds.
   if (Number.isFinite(data.expires_in)) return Date.now() + data.expires_in;
   if (Number.isFinite(data.expires)) return data.expires;
   try { const exp = JSON.parse(Buffer.from(access.split('.')[1], 'base64url').toString()).exp; if (Number.isFinite(exp)) return exp * 1000; } catch {}
@@ -68,22 +66,21 @@ export async function refreshCredential(http, credential) {
   return { ...credential, access, refresh: data.refresh_token || data.refreshToken || credential.refresh, expires: expiry(data, access) };
 }
 
-export class AccountStore {
-  constructor(file) { this.file = file; this.run = serial(); }
-  async load() {
-    const account = await readJson(this.file, null);
-    if (account && (!account.credential?.access || !account.credential?.uid)) throw new Error('账号文件无效，请重新登录');
-    this.current=account;return account;
+export class AccountStore extends FileAccountStore {
+  constructor(file) { super(file, 'qoder'); }
+  validAccount({id, serviceID, profile, credential, environment}, production) {
+    const {access, uid, refresh, type} = credential || {};
+    if (!production) return !!access && !!uid;
+    return typeof access === 'string' && !!access.trim() && typeof uid === 'string' && !!uid.trim() &&
+      (refresh === undefined || typeof refresh === 'string') && (type === undefined || type === 'oauth') &&
+      environment === undefined && (serviceID === undefined || serviceID === 'qoder') &&
+      (profile === undefined || profile === 'qoder') && id === 'acc_' + uid;
   }
   async require() { const value = await this.load(); if (!value) throw new Error('请先登录 Qoder'); return value; }
-  async save(account) { await writeJson(this.file, account);this.current=account; }
-  logout() { return this.run(async () => {await unlink(this.file).catch(error => { if (error.code !== 'ENOENT') throw error; });this.current=null;}); }
 }
 
-// The provider owns login state; management owns the stop-before-account-change policy.
 export class QoderAuth {
  constructor({accounts,http,config,fetchImpl,onChange=()=>{}}){Object.assign(this,{accounts,http,config,fetchImpl,onChange});}
- // Media jobs are keyed by account id; logout reads it before the file is removed.
  async accountKey(){try{return(this.accounts.current??await this.accounts.load())?.id;}catch{return undefined;}}
  async login(){this.pending=startAuthorize(this.config);return{url:this.pending.url,expiresAt:this.pending.expiresAt};}
  async poll(){

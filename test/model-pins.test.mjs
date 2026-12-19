@@ -14,7 +14,7 @@ test('unpinned rows are grouped by enabled state', () => {
 
 test('a pinned row keeps its previous group until the pin is cleared', () => {
   const pins = new Map();
-  pinToggle(pins, 'c', true); // user disabled c: it was enabled before the click
+  pinToggle(pins, 'c', true);
   const toggled = models.map(m => (m.id === 'c' ? { ...m, enabled: false } : m));
   assert.deepEqual(order(modelGroups(toggled, row, { pins })), ['a', 'c', 'b']);
   assert.match(modelGroups(toggled, row, { pins }), /data-id="c" data-pending="true"/);
@@ -30,10 +30,10 @@ test('toggling a pinned row back removes the pin (net no change)', () => {
 });
 
 test('pending heading names the new state and exposes an undo button', () => {
-  const html = modelHeading({ id: 'a' }, '<input type="checkbox">', { pending: true, selected: false });
+  const html = modelHeading({ id: 'a' }, {}, { pending: true, selected: false });
   assert.match(html, /已停用/);
   assert.match(html, /class="proxy-undo"/);
-  assert.doesNotMatch(modelHeading({ id: 'a' }, ''), /proxy-undo/);
+  assert.doesNotMatch(modelHeading({ id: 'a' }, {}), /proxy-undo/);
 });
 
 test('regroupPins clears every pin, repaints once, and reports whether anything moved', () => {
@@ -60,7 +60,6 @@ test('onTabReturn fires only when the browser tab becomes visible and can be uns
   assert.equal(calls, 1);
 });
 
-// Drives the real media list component against a minimal DOM stand-in.
 function mediaHarness(initial) {
   const doc = Object.assign(new EventTarget(), { hidden: false, activeElement: null, scrollingElement: { scrollTop: 0 }, documentElement: { scrollTop: 0 } });
   globalThis.document = doc;
@@ -94,7 +93,6 @@ test('media list defers regrouping after a toggle until page entry, refresh or t
     assert.match(h.html(), /已停用/);
     assert.match(h.html(), /proxy-undo/);
     assert.doesNotMatch(h.html(), /proxy-disabled-models/);
-    // A passive reload (e.g. the source revision bumps after our own save) must not regroup.
     await component.refresh();
     assert.deepEqual(h.rows(), ['a', 'b', 'c'], `${reentry}: passive reload keeps the row in place`);
     assert.match(h.html(), /proxy-undo/);

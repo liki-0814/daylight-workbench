@@ -25,14 +25,11 @@ export class ModelRouter {
     let changed = false;
     for (const [id, models] of groups) {
       if (!Object.hasOwn(this.preferences,id)) {
-        // Carry forward route choices saved under the native catalog keys.
         const prior = models.flatMap(model => (model.aliases || []).flatMap(alias => Object.hasOwn(this.preferences,alias) ? [this.preferences[alias]] : []));
         Object.defineProperty(this.preferences,id,{value:{order:[...new Set(prior.flatMap(p=>p.order))],excluded:[...new Set(prior.flatMap(p=>p.excluded))]},enumerable:true,writable:true,configurable:true}); changed = true;
       }
       for (const model of models) if (!this.preferences[id].order.includes(model.provider)) {
         this.preferences[id].order.push(model.provider);
-        // Sources may recover after the new group was first published. Import
-        // their prior exclusion once, when they first join the renamed route.
         if ((model.aliases || []).some(alias=>Object.hasOwn(this.preferences,alias) && this.preferences[alias].excluded.includes(model.provider)) && !this.preferences[id].excluded.includes(model.provider)) this.preferences[id].excluded.push(model.provider);
         changed = true;
       }
@@ -78,7 +75,6 @@ export class ModelRouter {
     const models = await this.publishModels(); this.discoveredAt = Date.now(); return models;
   }
   async cachedModels() {
-    // The CLI consumes the proxy catalog; only undiscovered/invalidated sources need I/O.
     const missing = Object.keys(this.providers).filter(source => !this.known.has(source));
     if (missing.length) await Promise.allSettled(missing.map(source => this.refreshSource(source)));
     return this.routeModels || this.publishModels();
@@ -122,12 +118,9 @@ export class ModelRouter {
       await this.cachedModels();
       const models = this.groups.get(retry), pref = this.preferences[retry];
       if (!models || !models.some(m => m.enabled && !pref.excluded.includes(m.provider))) throw bad('模型未启用或已移除，请刷新后重试');
-      // An explicit retry bypasses failure backoff, without rediscovering healthy sources.
       const health = new Map((await this.getSourceHealth()).map(s => [s.id, s]));
       const failed = models.filter(m => m.enabled && !pref.excluded.includes(m.provider) && (!this.available.has(m.provider) || health.get(m.provider)?.state === 'unavailable'));
       await Promise.allSettled(failed.map(async m => {
-        // Configured catalogs can succeed even when inference cannot connect.
-        // The service supplies the appropriate connection check per source.
         await this.retrySource?.(m.provider, retry);
         return this.refreshSource(m.provider, true);
       }));

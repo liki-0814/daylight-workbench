@@ -85,7 +85,6 @@ export function modelConfig(model, previous = {}, api = 'openai-responses', over
   }
   if (model.thinkingLevelMap) next.thinkingLevelMap = { ...next.thinkingLevelMap, ...model.thinkingLevelMap };
   const levelMap = next.thinkingLevelMap;
-  // Personal capability values are fallbacks after the effective upstream/reference catalog.
   for (const key of ['contextWindow','maxTokens','reasoning','input']) if (next[key] === undefined && override[key] !== undefined) next[key] = override[key];
   if (override.cost) next.cost = override.cost;
   if (override.thinkingLevelMap && !model.reasoningEfforts?.length && !model.reasoningEffortsProvided && model.isReasoning !== false) next.thinkingLevelMap = {...override.thinkingLevelMap, ...levelMap};
@@ -125,15 +124,12 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
   async function snapshot(api = sync.api, force = false) {
     if (!piAPIs.includes(api)) fail('Pi 接口无效');
     const [files, result, rawGateway, latest] = await Promise.all([currentFiles(), getCatalog(force), getGateway(), readJson(latestFile, null)]);
-    // Anthropic's SDK appends /v1/messages itself; OpenAI SDKs expect the /v1 base.
     const gateway = {...rawGateway,baseUrl:api==='anthropic-messages'?rawGateway.baseUrl.replace(/\/v1\/?$/,''):rawGateway.baseUrl};
     const catalog = Array.isArray(result) ? result : result.models;
     const models = parse(files[0], 0), settings = parse(files[1], 1), provider = models.providers?.daylight || {};
     const failed = (result.failedSources || []).filter(s => !s.unconfigured || sync.sources?.includes(s.id) || (!sync.lastModelHash || !catalog.length) && provider.models?.length);
     const failedIds=new Set(failed.map(s=>s.id));
     const healthy=catalog.filter(m=>!failedIds.has(m.source));
-    // A failed catalog can retain an existing model only on a participating route.
-    // Older catalog adapters without a route snapshot use the saved ownership.
     const owners=id=>result.modelSources ? result.modelSources[id] || [] : sync.modelSources?.[id];
     const retained=(provider.models||[]).filter(m=>!healthy.some(row=>matchesModel(row,m.id))&&failed.length&&(!owners(m.id)||owners(m.id).some(id=>failedIds.has(id))));
     const catalogWarning=failed.length?`来源 ${failed.map(s=>s.name).join('、')} 的目录读取失败；健康来源继续同步，${retained.length} 个已有模型保留配置。`:'';
@@ -147,7 +143,6 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     });
     for(const model of retained){
       const source=modelSources[model.id]?.[0]||'unknown';
-      // Only public model fields enter the browser/AI preview; saved headers stay on disk.
       const configuration=Object.fromEntries(['id','name','api','contextWindow','maxTokens','reasoning','input','cost','thinkingLevelMap'].filter(key=>model[key]!==undefined).map(key=>[key,model[key]]));
       rows.push({id:model.id,name:model.name||model.id,source,sourceName:failed.find(s=>s.id===source)?.name||'来源待恢复',state:'retained',retained:true,configuration,overrides:sync.modelOverrides?.[model.id]||{}});
     }
@@ -245,7 +240,6 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       await saveSync({...sync,modelOverrides});
       return {ok:true,message:'个性化配置已保存，后续同步将使用这些设置。'};
     }),
-    // Reads must not queue behind network discovery or configuration commits.
     state: async (api, force) => (await snapshot(api, force)).public,
     prepare: input => run(async () => {
       if (!object(input)) fail('Pi 配置操作需为对象');
@@ -262,8 +256,6 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     }),
     autoSync: async () => {
       if (closed || !sync.enabled) return { skipped: true };
-      // A change during an active snapshot needs a fresh pass. Coalesce changes
-      // waiting behind that pass so the last committed edit always reaches Pi.
       if (queuedSync) return queuedSync;
       queuedSync=run(async () => {
         queuedSync=undefined;

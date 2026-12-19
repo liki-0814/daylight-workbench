@@ -67,7 +67,6 @@ export function toolConfig(request) {
 export function agyUsage(u) {
   const count = v => Number.isFinite(v) && v >= 0 ? v : undefined;
   const output = count(u.candidatesTokenCount), thought = count(u.thoughtsTokenCount);
-  // Stream counters are snapshots. Missing fields must not reset earlier usage to zero.
   return Object.fromEntries(Object.entries({
     inputTokens: count(u.promptTokenCount),
     outputTokens: output === undefined ? undefined : output + (thought ?? 0),

@@ -1,6 +1,5 @@
-import {escapeButtonText as esc} from './button.js';
+import { esc } from './html.js';
 
-/** Numeric distributions; the consumer supplies labels, formatting (or per-row `valueText`) and selection. */
 export function createDistributionList({label,format=value=>value.toLocaleString(),onSelect=()=>{},limit=8}){
  const element=document.createElement('section');element.className='ui-distribution';element.setAttribute('aria-label',label);
  let data=[],expanded=false;

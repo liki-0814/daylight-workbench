@@ -1,4 +1,3 @@
-"""Packaged Swift -> authenticated Node helper -> isolated Pi configuration."""
 import hashlib
 import http.server
 import json
@@ -34,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-cli-') as tmp:
     (directory / 'qoder/runtime.json').write_text(json.dumps({'nodePath': node}))
     (directory / 'qoder/account.json').write_text(json.dumps({'id': 'test', 'credential': {'uid': 'test', 'access': 'test-access', 'refresh': 'test-refresh', 'expires': int(time.time()*1000)+3600000, 'machineId': 'test', 'machineToken': 'test'}}))
     (directory / 'custom-proxy').mkdir()
-    (directory / 'custom-proxy/sources.json').write_text(json.dumps([{'id': 'test', 'name': 'CLI Test', 'baseUrl': 'https://example.invalid/v1', 'protocol': 'messages', 'auth': 'none', 'enabled': True, 'models': [{'id': 'cli-model', 'upstreamId': 'upstream-model', 'enabled': True, 'contextWindow': 256000, 'maxOutputTokens': 32000}]}]))
+    (directory / 'custom-proxy/sources.json').write_text(json.dumps([{'id': 'test', 'name': 'CLI Test', 'baseUrl': 'https://example.invalid/v1', 'protocol': 'messages', 'auth': 'none', 'enabled': True, 'models': [{'id': 'cli-model', 'upstreamId': 'upstream-model', 'enabled': True, 'contextWindow': 256000, 'maxOutputTokens': 32000}, {'id': 'manual-model', 'upstreamId': 'manual-model', 'enabled': True}]}]))
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
@@ -62,14 +61,14 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-cli-') as tmp:
             process.terminate(); process.wait(timeout=5)
     try:
         boot()
-        for asset in ['/cli-config.js', '/cli-config.css', '/components/action-links.js']:
+        for asset in ['/cli-config.js', '/cli-config.css', '/components/model-row.js']:
             assert request(asset)[0] == 200
         assert request('/api/cli/pi/state', headers={})[0] == 403
         assert request('/api/cli/pi/state', headers={'x-workbench-token': token, 'Origin': 'https://example.com'})[0] == 403
         state = request('/api/cli/pi/state')[1]
         assert state['pi']['modelsPath'] == str(pi / 'models.json')
         assert state['models'][0]['id'] == 'cli-model'
-        code, result = request('/api/cli/pi/configuration', {'expectedVersion': state['version'], 'modelOverrides': {'cli-model': {'contextWindow': 999999, 'maxTokens': 65432, 'reasoning': True, 'thinkingLevelMap': {'max': 'high'}}}})
+        code, result = request('/api/cli/pi/configuration', {'expectedVersion': state['version'], 'modelOverrides': {'cli-model': {'contextWindow': 999999, 'maxTokens': 65432}, 'manual-model': {'contextWindow': 999999, 'maxTokens': 65432, 'reasoning': True, 'thinkingLevelMap': {'max': 'high'}}}})
         assert code == 200, result
         assert (pi / 'models.json').read_bytes() == before_models
         for index, api in enumerate(['openai-responses', 'openai-completions', 'anthropic-messages']):
@@ -83,9 +82,12 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-cli-') as tmp:
             code, result = request('/api/cli/pi/apply', body); assert code == 200, result
             saved = json.loads((pi / 'models.json').read_text())
             assert saved['providers']['daylight']['models'][0]['api'] == api
-            assert saved['providers']['daylight']['models'][0]['contextWindow'] == 999999
-            assert saved['providers']['daylight']['models'][0]['maxTokens'] == 65432
-            assert saved['providers']['daylight']['models'][0]['thinkingLevelMap']['max'] == 'high'
+            models = {entry['id']: entry for entry in saved['providers']['daylight']['models']}
+            assert models['cli-model']['contextWindow'] == 256000
+            assert models['cli-model']['maxTokens'] == 32000
+            assert models['manual-model']['contextWindow'] == 999999
+            assert models['manual-model']['maxTokens'] == 65432
+            assert models['manual-model']['thinkingLevelMap']['max'] == 'high'
             assert saved['providers']['other']['models'][0]['id'] == 'keep'
             assert json.loads((pi / 'settings.json').read_text())['defaultModel'] == 'cli-model'
             assert request('/api/cli/pi/apply', body)[1]['replayed']

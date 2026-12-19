@@ -14,11 +14,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var launcher: Launcher!
     var timer: Timer?
     var wakeObserver: NSObjectProtocol?
-    var traySnapshot: [String: Any]?
     var pendingTraySnapshot: [String: Any]?
     var menuTracking = false
     init(_ server: WorkbenchServer) { self.server = server }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let url = Bundle.main.resourceURL?.appendingPathComponent(name),
+           let icon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = icon
+        }
         do { try server.start { error in
             if let error { self.fail(error); NSApp.terminate(nil); return }
             self.setup()
@@ -27,8 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func fail(_ error: Error) { let alert = NSAlert(); alert.messageText = "Daylight"; alert.informativeText = error.localizedDescription; alert.runModal() }
     func item(_ title: String, key: String = "", action: @escaping () -> Void) -> NSMenuItem {
         let result = NSMenuItem(title: title, action: #selector(performItem(_:)), keyEquivalent: key)
-        // AppKit can deliver the action after menuDidClose has rebuilt the menu.
-        // Its sender owns the callback until delivery, independently of the current menu.
         result.target = self; result.representedObject = MenuAction(action); return result
     }
     @objc func performItem(_ sender: NSMenuItem) { (sender.representedObject as? MenuAction)?.invoke() }
@@ -48,13 +50,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         for (title, selector, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] { em.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key) }
         NSApp.mainMenu = menu
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .aqua); window.backgroundColor = NSColor(calibratedRed: 0.97, green: 0.98, blue: 0.96, alpha: 1); window.title = "Daylight · 任务管理"; window.minSize = NSSize(width: 760, height: 560); window.isReleasedWhenClosed = false; window.center()
+        window.appearance = NSAppearance(named: .aqua); window.backgroundColor = NSColor(calibratedRed: 0.980, green: 0.976, blue: 0.961, alpha: 1); window.title = "Daylight · 任务管理"; window.minSize = NSSize(width: 760, height: 560); window.isReleasedWhenClosed = false; window.center()
         let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
         web = WKWebView(frame: .zero, configuration: config); web.navigationDelegate = self; web.uiDelegate = self; window.contentView = web
         web.load(URLRequest(url: URL(string: server.endpoint + "/")!))
         launcher = Launcher(server: server); launcher.install()
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        status.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "Daylight")
+        let mark = Bundle.main.image(forResource: "trayTemplate") ?? NSImage(systemSymbolName: "sunrise.fill", accessibilityDescription: "Daylight")
+        mark?.isTemplate = true
+        mark?.size = NSSize(width: 19, height: 19)
+        status.button?.image = mark
         server.onChange = { [weak self] in self?.updateTray() }
         updateTray()
         timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.updateTray() }
@@ -64,7 +69,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         server.updater.start()
         show()
     }
-    /// "Download automatically, prompt to restart" mode: only asked while no proxy request or AI conversation is running.
     func promptRestart(_ version: String) {
         let alert = NSAlert()
         alert.messageText = "Daylight \(version) 已准备好"
@@ -82,7 +86,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate(); launcher?.stop()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
-        server.queue.async { self.server.focus.close() }
         server.updater.installOnQuit()
         server.proxy.shutdown(); server.ai.shutdown()
     }
@@ -108,7 +111,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         else { updateTray() }
     }
     func rebuildTray(_ snapshot: [String: Any]) {
-        traySnapshot = snapshot
         let state = snapshot["state"] as! [String: Any], version = snapshot["version"] as! Int
         guard let tray = snapshot["tray"] as? [String: Any] else { return }
         let tasks = tray["pending"] as! [[String: Any]]
@@ -172,7 +174,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
 let env = ProcessInfo.processInfo.environment
 let headless = CommandLine.arguments.contains("--headless")
-// GUI acceptance may use a separate temporary directory and port without disturbing an installed instance.
 let isolatedGUI = CommandLine.arguments.contains("--isolated-gui") && env["WORKBENCH_DATA_DIR"] != nil && env["PORT"] != nil && env["PORT"] != "4318"
 if !headless && !isolatedGUI, let existing = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == Bundle.main.bundleIdentifier && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) { existing.activate(options: [.activateAllWindows]); exit(0) }
 let resources = Bundle.main.resourceURL!

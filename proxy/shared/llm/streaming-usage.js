@@ -1,8 +1,5 @@
 import {mergeUsage} from './usage.js';
 
-// Display-only estimates. Never feed them into the assembler or authoritative usage.
-// Count visible text, reasoning summaries and tool arguments; hidden reasoning,
-// images and prompt serialization cannot be inferred from output deltas.
 export class StreamingUsage {
   weight = 0;
   baseline = 0;
@@ -37,7 +34,7 @@ export class StreamingUsage {
   async complete(finish) {
     if (!['stop','tool_calls'].includes(finish) || !Number.isFinite(this.usage?.outputTokens) || this.usage.estimated || this.baseline !== this.weight || this.missingFinalUsage) return;
     try { await this.calibration?.observe({estimated:this.weight,actual:this.usage.outputTokens,reasoningVisible:this.reasoningVisible,reasoningSummary:this.reasoningSummary,reasoningTokens:this.usage.outputDetails?.reasoning_tokens}); }
-    catch { /* Display calibration must not fail a completed response. */ }
+    catch {   }
   }
 }
 
@@ -60,8 +57,6 @@ export async function* withStreamingUsage(events, options) {
   if (!failed) await counter.complete(finish);
 }
 
-// Native wire events keep their identity and opaque payloads. usage on delta
-// events is a Daylight extension; terminal usage remains upstream-authoritative.
 export function nativeStreamingUsage(event, protocol, counter, usage) {
   if (protocol === 'responses' && event.type === 'response.reasoning_summary_text.delta') counter.reasoningSummary = true;
   if (protocol === 'messages' && (event.content_block?.type === 'thinking' || event.delta?.type === 'thinking_delta')) counter.reasoningVisible = true;

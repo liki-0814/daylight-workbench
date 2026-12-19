@@ -1,4 +1,3 @@
-// Fully isolated OAuth + inference fixture. Never touches a real CLI, Keychain or account.
 import {generateKeyPairSync,sign} from 'node:crypto';
 import {KimiAuth} from '../../proxy/kimi/auth.js';
 import {GrokAuth} from '../../proxy/grok/auth.js';

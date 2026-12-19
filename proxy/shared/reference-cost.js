@@ -2,10 +2,6 @@ import {validBins} from './usage-tiers.js';
 const rate=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 const bound=value=>Number.isSafeInteger(value)&&value>=0;
 const tierRate=tier=>({input:rate(tier?.input)?tier.input:null,output:rate(tier?.output)?tier.output:null,cacheRead:rate(tier?.cacheRead)?tier.cacheRead:null,cacheWrite:rate(tier?.cacheWrite)?tier.cacheWrite:null});
-// Price segments from the current catalog. Input length is the whole prompt (plain input + cache read + cache write).
-// A tier applies when above < length <= atMost and, because the catalog notes describe "the whole request", then prices
-// every component of that request. The catalog has no field for excess-only pricing, so that rule is not modelled.
-// Gaps and ranges above the last bounded tier become unpriceable segments rather than guesses.
 export function priceSchedule(reference){
  if(!reference||reference.info?.currency!=='USD'||reference.info.unit!=='per_1M_tokens'||!['official-reference','llm-pricing'].includes(reference.info.basis)||!reference.info.sources?.some(url=>typeof url==='string'&&url.startsWith('https://')))return null;
  const cost=reference.cost;
@@ -28,8 +24,6 @@ export function priceSchedule(reference){
 }
 export const tierRules=reference=>{const schedule=priceSchedule(reference);return schedule?.filter(segment=>segment.above>=0&&segment.rates).map(segment=>({above:segment.above,atMost:Number.isFinite(segment.atMost)?segment.atMost:null}))||[];};
 const components=[['normal','input'],['read','cacheRead'],['write','cacheWrite'],['output','output']];
-// Same-request components cannot be separated, so bounds use the cheapest/dearest rate of each component independently.
-// This stays valid when some rates rise and others fall between tiers; it may be wider than the true amount.
 function price(sums,schedule,lo,hi){
  const feasible=schedule.filter(segment=>hi>segment.above&&lo<=segment.atMost);
  if(!feasible.length||feasible.some(segment=>!segment.rates||!rate(segment.rates.input)||!rate(segment.rates.output)))return null;
@@ -41,13 +35,10 @@ function price(sums,schedule,lo,hi){
  }
  return Number.isFinite(min)&&Number.isFinite(max)?{min,max,exact:feasible.length===1}:null;
 }
-// Returns lower/upper USD bounds and the request counts they cover. Requests in `tiers` have an observed input-length
-// range; requests without one (older aggregates) are bounded by every tier their count and token sum make possible.
 export function referenceCostRange(bucket,reference){
  const schedule=priceSchedule(reference);
  if(!schedule||!bucket.tokenRequests)return null;
  const stored=bucket.tiers===undefined?[]:validBins(bucket.tiers)?bucket.tiers:[];
- // Detail that does not fit inside the bucket totals cannot be trusted; fall back to the aggregate-only estimate.
  const result=evaluate(bucket,schedule,stored);
  return result===undefined?evaluate(bucket,schedule,[]):result;
 }
@@ -66,7 +57,6 @@ function evaluate(bucket,schedule,bins){
  const covered=exact+estimated;
  return covered&&Number.isFinite(min)&&Number.isFinite(max)?{minUsd:min/1e6,maxUsd:max/1e6,exactRequests:exact,estimatedRequests:estimated,coveredRequests:covered}:null;
 }
-// A comparison against published API rates, never an account charge. Exact amount only; null while any part is estimated or unpriceable.
 export function referenceCost(bucket,reference){
  const result=referenceCostRange(bucket,reference);
  return result&&result.coveredRequests===bucket.tokenRequests&&!result.estimatedRequests?result.minUsd:null;

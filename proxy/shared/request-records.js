@@ -7,13 +7,11 @@ import { mergeUsage } from './llm/usage.js';
 import { diagnosticError, protocolFor } from './contracts.js';
 import {GenerationSpeed,summarizeSpeeds} from './generation-speed.js';
 
-// Select fields here rather than persisting event payloads from five protocols.
 const metadata = ['origin', 'provider', 'model', 'sourceModel', 'streaming', 'sourceRevision', 'upstreamModel', 'reportedModel', 'upstreamProtocol', 'execution', 'effort', 'requestedTier', 'actualTier', 'upstreamStatus', 'retries', 'keyId', 'requestedTemperature', 'effectiveTemperature', 'promptCacheTtl', 'promptCacheReason', 'mediaOperation'];
 const counters = ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'cacheWriteTokens', 'costUsdTicks'];
 const count = n => Number.isFinite(n) && n >= 0;
 const detailCounters = ['cached_tokens', 'cache_write_tokens', 'audio_tokens', 'reasoning_tokens', 'accepted_prediction_tokens', 'rejected_prediction_tokens'];
 
-/** One trace per authenticated inference request; observe never changes execution. */
 export class RequestTrace {
   constructor(endpoint, {now = () => performance.now()} = {}) {
     this.now = now;
@@ -103,7 +101,6 @@ export class RequestRecords {
   setModelCatalog(source,models) {
     this.history?.setModelCatalog(source,models);
   }
-  // Drains queued appends, then writes any coalesced statistics still pending.
   async close() { await this.write(() => {}); await this.history?.close(); }
   statistics(query={}) { if(!this.history)throw Object.assign(Error('历史统计未启用'),{status:503});return this.history.report(query,this.rows); }
   speeds(source, revision) { return summarizeSpeeds(this.rows, source, revision); }

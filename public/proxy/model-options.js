@@ -1,4 +1,3 @@
-// Display presets are shared by every model editor; upstream limits remain authoritative.
 import {positiveCapacity as positive,capacityLimit} from '../../core/model-capabilities.js';
 export {capacityLimit};
 export const contextPresets=[256000,353000,500000,1000000];

@@ -1,8 +1,8 @@
 import {operationError} from '../shared/operation-error.js';
-import {bindAccountCatalog,checkAccountCatalog} from '../shared/account-catalog.js';
+import {accountCatalogSnapshot,bindAccountCatalog,checkAccountCatalog} from '../shared/account-catalog.js';
 import {parseModels} from './models.js';
 import {CatalogCache} from '../shared/catalog-cache.js';
-import {sourceSnapshot,modelCapabilities} from '../shared/contracts.js';
+import {modelCapabilities} from '../shared/contracts.js';
 import {CodexAuth} from './auth.js';
 import {modelSettings,applyModelSettings} from '../shared/model-settings.js';
 import path from 'node:path';
@@ -14,7 +14,7 @@ export const sourceDescription = {id:'codex',name:'Codex',authentication:{mode:'
 export class CodexProvider {
   async listModels(force=false){return modelCapabilities(await this.catalogModels(typeof force==='object'?force.refresh===true:force),['enabled', 'effort', 'serviceTier']);}
   async execute({raw,protocol},context){return{kind:'response',...await this.forward(raw,protocol,context)};}
-  snapshot(){return{...sourceSnapshot({...sourceDescription,identityKey:this.auth.identity,configured:!!this.auth.account,connected:!!this.cache&&this.cache.identity===this.auth.identity&&!this.lastError,error:this.lastError,checkedAt:this.cache?.at}),account:this.auth.account?{login:this.auth.account.login}:undefined};}
+  snapshot(){return accountCatalogSnapshot(sourceDescription, this);}
   constructor({dataDir,fetchImpl=fetch,auth,...options}) {
     this.fetchImpl=fetchImpl;this.auth=auth||new CodexAuth({dataDir,fetchImpl,...options});this.settings=modelSettings(path.join(dataDir,'codex-proxy/settings.json'));this.catalogCache=new CatalogCache();bindAccountCatalog(this);attachCodexMedia(this);
   }
