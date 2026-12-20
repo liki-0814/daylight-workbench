@@ -361,10 +361,10 @@ try {
       };
     })));
     const unique = await images.evaluateAll(items => new Set(items.map(img => img.currentSrc)).size);
-    assert.equal(unique, 9, 'only the two Qoder regions share an icon');
+    assert.equal(unique, 10, 'Qoder CN must have its own regional icon');
     for (const brand of brands) {
       const { id, client, text, local, decoded, visible, size, inset } = brand;
-      assert.equal(client, id === 'qoder-cn' ? 'qoder' : id, id);
+      assert.equal(client, id, id);
       assert.equal(text, proxySourceTabs.find(t => t.id === id).name, 'unexpected placeholder for ' + id);
       assert.ok(local && decoded && visible && !inset, JSON.stringify(brand));
       assert.deepEqual(size, [28, 28], id);

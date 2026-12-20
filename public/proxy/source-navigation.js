@@ -16,7 +16,7 @@ export const proxyTabs=[
 export function visibleTabs(tabs,hiddenSources=[]){return tabs.filter(tab=>tab.kind==='utility'||!hiddenSources.includes(tab.id));}
 export function resolveTab(tabs,selected){return tabs.some(tab=>tab.id===selected)?selected:tabs[0]?.id;}
 export function keyboardTab(tabs,selected,key){return segmentKeyboardValue(tabs.map(tab=>({...tab,value:tab.id})),selected,key);}
-const sourceIconMarkup=tab=>clientIcon(tab.id==='qoder-cn'?'qoder':tab.id,'source-brand');
+const sourceIconMarkup=tab=>clientIcon(tab.id,'source-brand');
 function sortManagedTabs(managedTabs,hiddenSources){
  if(!Array.isArray(hiddenSources))return managedTabs;
  const hidden=new Set(hiddenSources),enabled=[],disabled=[];
