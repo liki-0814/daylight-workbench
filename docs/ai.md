@@ -7,7 +7,7 @@
 
 临时问答仅在内存中传递问题与答案。Pi 使用独立临时目录，禁用会话保存、工具、扩展、MCP、Skill、上下文文件与提示模板。回答交付后服务端释放内容，面板失联超过 30 秒或运行超过 5 分钟时取消请求并清理。
 
-旧设置中的 Pi 模型和路径继续使用。缺少可用模型时请在设置中选择 Pi 模型。模型 ID 包含供应商前缀。旧版 Codex 与 Qoder 问答后端不再接受新请求，其他来源的模型中转不受影响。
+设置中的 Pi 模型按「模型名称 · 来源」展示。成功读取目录后，上次保存但已不在目录中的模型会单独标为「已失效」。读取失败可刷新重试。重新选择并保存前，快捷问答沿用原配置，不会自动切换模型。模型 ID 包含供应商前缀。旧版 Codex 与 Qoder 问答后端不再接受新请求，其他来源的模型中转不受影响。
 
 ## 服务边界
 
@@ -15,7 +15,7 @@
 
 | 功能 | 服务 | Web 接口 | Agent、客户端和 Skill | 验证 |
 | --- | --- | --- | --- | --- |
-| Pi 与设置 | `createAIService` | `GET /api/ai/backends`、`GET /api/ai/settings`、`POST /api/ai/settings` | 仅工作台 | 设置页浏览器测试 |
+| Pi 与设置 | `createAIService` | `GET /api/ai/backends`、`GET /api/ai/settings`、`POST /api/ai/settings` | 仅工作台 | `scripts/verify-quick-browser.mjs` |
 | 模型发现 | `createModelDiscovery` | `POST /api/ai/discover` | 仅工作台，可能启动本机 CLI | `test/web-cli-test.py` |
 | 临时问答 | `createQuickAnswers` | `POST /api/ai/quick`、`GET /api/ai/quick/:id`、`POST /api/ai/quick/:id/cancel` | 仅工作台，提交问题会调用所选模型 | `scripts/verify-quick-browser.mjs` |
 | 历史对话 | 已退役 | 旧会话接口返回 404 | 旧命令已退役 | `test/native-conversations-test.py` |
