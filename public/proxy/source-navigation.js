@@ -1,9 +1,12 @@
 import {savedWithPiStatus} from './api.js';
-import {createDialogShell} from '../components/dialog-shell.js';
-import { esc } from '../components/html.js';
-import { actionButton } from '../components/button.js';
+import {createProxyDrawer} from '../components/proxy-drawer.js';
+import {esc} from '../components/html.js';
+import {actionButton} from '../components/button.js';
+import {toggleSwitch} from '../components/switch.js';
+import {icon} from '../components/icons.js';
+import {clientIcon} from '../components/client-icons.js';
 import {segmentedControl,mountSegmentedControl,setSegmentedValue,segmentKeyboardValue} from '../components/segmented-control.js';
-import {proxySourceTabs} from '../../core/proxy-sources.js';
+import {proxySources,proxySourceTabs} from '../../core/proxy-sources.js';
 
 export const proxyTabs=[
  ...proxySourceTabs,
@@ -11,60 +14,157 @@ export const proxyTabs=[
  {id:'quota',name:'账户额度',kind:'utility'},
  {id:'statistics',name:'使用统计',kind:'utility'},
 ];
+const sourceMeta=new Map(proxySources.map(source=>[source.id,source]));
 export function visibleTabs(tabs,hiddenSources=[]){return tabs.filter(tab=>tab.kind==='utility'||!hiddenSources.includes(tab.id));}
 export function resolveTab(tabs,selected){return tabs.some(tab=>tab.id===selected)?selected:tabs[0]?.id;}
 export function keyboardTab(tabs,selected,key){return segmentKeyboardValue(tabs.map(tab=>({...tab,value:tab.id})),selected,key);}
+function sourceIconMarkup(tab){
+ if(tab.kind==='source')return `<span class="source-manager-icon is-glyph" aria-hidden="true">${icon('plug')}</span>`;
+ const logo=clientIcon(tab.id==='qoder-cn'?'qoder':tab.id,'source-brand');
+ const mark=sourceMeta.get(tab.id)?.mark||tab.name.slice(0,1);
+ return `<span class="source-manager-icon" aria-hidden="true">${logo||esc(mark)}</span>`;
+}
 
 export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
+ const managedTabs=tabs.filter(tab=>tab.kind!=='utility');
  const element=document.createElement('div');element.className='proxy-navigation';
- element.innerHTML=`<div class="proxy-navigation-row">${segmentedControl({id:'proxy-source-tabs',label:'反向代理页面',value:tabs[0]?.id,mode:'tabs',className:'proxy-tabs',hidden:true,options:tabs.map(tab=>({value:tab.id,label:tab.name,id:'proxy-tab-'+tab.id,controls:'proxy-panel-'+tab.id}))})}${actionButton({label:'显示来源',attrs:{'data-source-display':true}})}</div><p class="proxy-hint sr-only" data-navigation-status role="status">正在读取来源显示设置…</p>`;
- const $=selector=>element.querySelector(selector),trigger=$('[data-source-display]'),tablist=$('[role=tablist]');
- const dialog=createDialogShell({title:'显示来源',description:'取消勾选会停止使用该来源转发，账号保持登录。已开启自动同步的 Pi 会移除仅由该来源提供的模型。'});
- dialog.setContent(`<form data-display-form><fieldset class="proxy-source-choices" disabled><legend class="sr-only">显示的来源</legend>${tabs.filter(tab=>tab.kind!=='utility').map(tab=>`<label class="proxy-checkbox"><input type="checkbox" value="${esc(tab.id)}">${esc(tab.name)}</label>`).join('')}</fieldset><p class="proxy-hint">${tabs.filter(tab=>tab.kind==='utility').map(tab=>esc(tab.name)).join('、')}始终显示。</p><p class="proxy-error" data-display-error role="alert" hidden></p><p class="proxy-hint" data-display-status role="status"></p><div class="dialog-footer">${actionButton({label:'重新读取',attrs:{'data-display-reload':true,hidden:true}})}${actionButton({label:'全部显示',attrs:{'data-display-all':true,disabled:true}})}${actionButton({label:'保存',variant:'primary',attrs:{type:'submit','data-display-save':true,disabled:true}})}</div></form>`);
- const d=selector=>dialog.element.querySelector(selector),choices=[...dialog.element.querySelectorAll('input[type=checkbox]')];
- let snapshot,selected=tabs[0].id,ready=false,disposed=false,controller,pending,saving=false;
+ element.innerHTML=`<div class="proxy-navigation-row">${segmentedControl({id:'proxy-source-tabs',label:'反向代理页面',value:tabs[0]?.id,mode:'tabs',className:'proxy-tabs',hidden:true,options:tabs.map(tab=>({value:tab.id,label:tab.name,id:'proxy-tab-'+tab.id,controls:'proxy-panel-'+tab.id}))})}${actionButton({label:'来源管理',attrs:{'data-source-display':true}})}</div><p class="proxy-hint sr-only" data-navigation-status role="status">正在读取来源管理设置…</p>`;
+ const $=selector=>element.querySelector(selector),trigger=$('[data-source-display]'),tablist=$('[role=tablist]'),navStatus=$('[data-navigation-status]');
+ const drawer=createProxyDrawer(element);drawer.element.classList.add('source-manager-drawer');
+ const drawerMarkup=`<div class="proxy-drawer-form"><header class="dialog-header proxy-drawer-header source-manager-header"><div class="source-manager-heading"><h2 id="source-manager-title">来源管理</h2><p class="source-manager-summary" data-display-count role="status">正在读取…</p></div><button type="button" data-close aria-label="关闭"></button></header><div class="form-body proxy-drawer-body source-manager-body"><div class="source-manager-feedback" data-display-feedback hidden><p class="proxy-error" data-display-error role="alert" hidden></p><p class="source-manager-status" data-display-status role="status" hidden></p>${actionButton({label:'重新读取',className:'small-button',attrs:{'data-display-reload':true,hidden:true}})}</div><ul class="source-manager-list" aria-label="来源开关">${managedTabs.map(tab=>`<li class="source-manager-row" data-source-row="${esc(tab.id)}" data-enabled="false">${toggleSwitch({labelHtml:`${sourceIconMarkup(tab)}<span class="source-manager-name">${esc(tab.name)}</span>`,labelPosition:'start',compact:true,ariaLabel:tab.name,className:'source-manager-toggle',inputAttrs:{value:tab.id,'data-source-switch':tab.id,disabled:true}})}</li>`).join('')}</ul></div><footer class="source-manager-footer"><p>关闭来源会停止转发和额度查询，账号保持登录。Pi 自动同步时会移除该来源独有的模型。</p></footer></div>`;
+ const d=selector=>drawer.element.querySelector(selector);
+ let snapshot,verified=false,selected=tabs[0].id,ready=false,disposed=false,pendingRead,saving=false,savingId=null,pendingHidden=null,readEpoch=0,displayError='',displayStatus='',displayTone='',reloadVisible=false;
+ const lifetime=new AbortController();
  const available=()=>visibleTabs(tabs,snapshot?.hiddenSources);
+ const activeHidden=()=>pendingHidden??snapshot?.hiddenSources??[];
  function paint(){
   const active=document.activeElement,wasFocused=tablist.contains(active),shown=available();selected=resolveTab(shown,selected);
   for(const tab of tabs){const button=$('#proxy-tab-'+tab.id),visible=shown.includes(tab);button.hidden=!visible;}
-  setSegmentedValue(tablist,selected);tablist.hidden=!ready;onChange({selected,ready});
+  setSegmentedValue(tablist,selected);tablist.hidden=!ready;
+  onChange({selected,ready,hiddenSources:snapshot?[...snapshot.hiddenSources]:undefined});
   if(ready&&wasFocused&&active.hidden)$('#proxy-tab-'+selected)?.focus({preventScroll:true});
  }
  function select(id){selected=resolveTab(available(),id);paint();}
- function editable(value){d('fieldset').disabled=!value;d('[data-display-save]').disabled=!value;d('[data-display-all]').disabled=!value;}
- function fill(){for(const choice of choices)choice.checked=!snapshot.hiddenSources.includes(choice.value);}
- async function read(){
-  if(disposed||saving)return;if(pending)return pending;controller=new AbortController();
-  pending=(async()=>{
-   try{
-    const result=await api.request('view',undefined,{signal:controller.signal});if(disposed)return;
-    snapshot=result;ready=true;paint();$('[data-navigation-status]').hidden=true;
-    if(dialog.element.open){fill();editable(true);d('[data-display-status]').textContent='选择后保存，下次打开仍按此设置显示。';d('[data-display-error]').hidden=true;d('[data-display-reload]').hidden=true;}
-   }catch(error){
-    if(disposed||error.name==='AbortError')return;
-    ready=true;paint();$('[data-navigation-status]').hidden=false;$('[data-navigation-status]').classList.remove('sr-only');$('[data-navigation-status]').textContent='来源显示设置读取失败，已保留当前显示；可在“显示来源”中重试。';
-    if(dialog.element.open){editable(false);d('[data-display-error]').textContent=error.message;d('[data-display-error]').hidden=false;d('[data-display-reload]').hidden=false;d('[data-display-status]').textContent='读取成功后才能保存。';}
-   }finally{pending=null;}
-  })();return pending;
+ function syncFeedback(){
+  const errorEl=d('[data-display-error]'),statusEl=d('[data-display-status]'),reloadEl=d('[data-display-reload]'),feedback=d('[data-display-feedback]');
+  if(!feedback)return;
+  errorEl.textContent=displayError;errorEl.hidden=!displayError;
+  statusEl.textContent=displayStatus;statusEl.hidden=!displayStatus;
+  if(displayTone)statusEl.dataset.tone=displayTone;else statusEl.removeAttribute('data-tone');
+  reloadEl.hidden=!reloadVisible;
+  feedback.hidden=!displayError&&!displayStatus&&!reloadVisible;
  }
- async function loadDialog(){if(saving)return;editable(false);d('[data-display-status]').textContent='正在读取已保存的设置…';d('[data-display-error]').hidden=true;d('[data-display-reload]').hidden=true;await read();}
- trigger.onclick=()=>{if(dialog.open())void loadDialog();};
- d('[data-display-reload]').onclick=()=>void loadDialog();
- d('[data-display-all]').onclick=()=>{for(const choice of choices)choice.checked=true;};
- d('[data-display-form]').onsubmit=async event=>{
-  event.preventDefault();if(saving||d('[data-display-save]').disabled)return;
-  saving=true;editable(false);dialog.setBusy(true);d('[data-display-error]').hidden=true;d('[data-display-status]').textContent='正在保存…';
+ function syncDrawer(){
+  if(!drawer.element.open)return;
+  const hidden=activeHidden(),count=d('[data-display-count]');
+  const enabledCount=managedTabs.filter(tab=>!hidden.includes(tab.id)).length;
+  if(count)count.textContent=snapshot?(verified||saving?`已启用 ${enabledCount} 个来源${saving?" · 正在保存…":""}`:'未能核实最新设置'):(reloadVisible?'暂未读取到设置':'正在读取…');
+  for(const tab of managedTabs){
+   const row=d(`[data-source-row="${CSS.escape(tab.id)}"]`),input=d(`[data-source-switch="${CSS.escape(tab.id)}"]`);
+   if(!row||!input)continue;
+   const enabled=Boolean(snapshot)&&!hidden.includes(tab.id),isBusy=saving&&savingId===tab.id;
+   input.checked=enabled;
+   row.dataset.enabled=String(enabled);
+   row.dataset.busy=String(isBusy);
+   input.disabled=!verified&&!saving;
+   if(saving){input.setAttribute('aria-disabled','true');}else{input.removeAttribute('aria-disabled');}
+   if(isBusy){input.setAttribute('aria-busy','true');}else{input.removeAttribute('aria-busy');}
+  }
+  syncFeedback();
+  drawer.setBusy(saving);
+ }
+ const fetchView=()=>api.request('view',undefined,{signal:lifetime.signal});
+ async function read({fromDrawer=false}={}){
+  if(disposed||saving)return;
+  if(pendingRead)return pendingRead;
+  const epoch=readEpoch;
+  if(fromDrawer){displayError='';displayStatus=snapshot?'':'正在读取已保存的设置…';displayTone='';reloadVisible=false;syncDrawer();}
+  pendingRead=(async()=>{
+   try{
+    const result=await fetchView();
+    if(disposed||epoch!==readEpoch||saving)return;
+    readEpoch++;snapshot=result;verified=true;ready=true;
+    displayError='';displayStatus='';displayTone='';reloadVisible=false;
+    paint();navStatus.hidden=true;navStatus.classList.add('sr-only');
+    syncDrawer();
+   }catch(error){
+    if(disposed||error.name==='AbortError'||epoch!==readEpoch||saving)return;
+    verified=false;ready=true;
+    displayError=error.message;displayStatus='读取成功后才能切换来源。';displayTone='';reloadVisible=true;
+    paint();navStatus.hidden=false;navStatus.classList.remove('sr-only');
+    navStatus.textContent='来源管理设置读取失败，已保留当前显示；可在“来源管理”中重试。';
+    syncDrawer();
+   }finally{pendingRead=null;}
+  })();
+  return pendingRead;
+ }
+ async function saveToggle(id,nextChecked){
+  if(disposed||saving||!verified||!snapshot){syncDrawer();return;}
+  const nextHidden=snapshot.hiddenSources.filter(item=>item!==id);
+  if(!nextChecked)nextHidden.push(id);
+  const expectedVersion=snapshot.version;
+  saving=true;savingId=id;pendingHidden=nextHidden;
+  displayError='';displayStatus='';displayTone='';reloadVisible=false;
+  syncDrawer();
+  let verifyFailed=false;
   try{
-   const managed=new Set(choices.map(choice=>choice.value));
-   const hiddenSources=[...snapshot.hiddenSources.filter(id=>!managed.has(id)),...choices.filter(choice=>!choice.checked).map(choice=>choice.value)];
-   const result=await api.request('view',{version:snapshot.version,hiddenSources},{signal:controller.signal});if(disposed)return;
-   snapshot=result;paint();
-   const status=$('[data-navigation-status]');status.hidden=false;status.classList.toggle('sr-only',!result.piSyncError);
-   status.textContent=savedWithPiStatus('来源设置已保存',result);
-   dialog.setBusy(false);dialog.close();
-  }catch(error){if(!disposed&&error.name!=='AbortError'){d('[data-display-error]').textContent=error.message;d('[data-display-error]').hidden=false;d('[data-display-reload]').hidden=false;d('[data-display-status]').textContent='未保存，选择已保留。';}}
-  finally{saving=false;if(!disposed){dialog.setBusy(false);editable(true);}}
- };
+   const result=await api.request('view',{version:expectedVersion,hiddenSources:nextHidden},{signal:lifetime.signal});
+   if(disposed)return;
+   readEpoch++;snapshot=result;verified=true;pendingHidden=null;
+   displayError='';
+   displayStatus=result.piSyncError?savedWithPiStatus('已保存',result):'';
+   displayTone=result.piSyncError?'warning':'';
+   reloadVisible=false;
+   paint();
+   navStatus.hidden=false;navStatus.classList.toggle('sr-only',!result.piSyncError);
+   navStatus.textContent=savedWithPiStatus('来源设置已保存',result);
+  }catch(error){
+   if(disposed||error.name==='AbortError')return;
+   pendingHidden=null;displayError=error.message;displayTone='';
+   navStatus.hidden=false;navStatus.classList.remove('sr-only');
+   navStatus.textContent=`来源设置保存结果待核实：${error.message}`;
+   try{
+    const latest=await fetchView();
+    if(disposed)return;
+    readEpoch++;snapshot=latest;verified=true;reloadVisible=false;
+    displayStatus='已重新核对最新设置。';
+    navStatus.textContent=displayError+'。'+displayStatus;
+    paint();
+   }catch(verifyError){
+    if(disposed||verifyError.name==='AbortError')return;
+    verified=false;reloadVisible=true;verifyFailed=true;
+    displayStatus='未能核实最新设置，请重新读取后再试。';
+   }
+  }finally{
+   saving=false;savingId=null;pendingHidden=null;
+   if(!disposed){
+    const active=document.activeElement,hadSwitchFocus=drawer.element.open&&Boolean(active?.matches?.('[data-source-switch]'));
+    syncDrawer();
+    const after=document.activeElement;
+    if(verifyFailed&&drawer.element.open&&hadSwitchFocus&&(after===document.body||after===drawer.element||after?.disabled))d('[data-display-reload]')?.focus({preventScroll:true});
+   }
+  }
+ }
+ function bindDrawer(){
+  d('[data-display-reload]').onclick=()=>void read({fromDrawer:true});
+  for(const input of drawer.element.querySelectorAll('[data-source-switch]')){
+   input.addEventListener('click',event=>{
+    if(saving||!verified||!snapshot)event.preventDefault();
+   });
+   input.addEventListener('change',()=>{
+    if(saving||!verified||!snapshot){syncDrawer();return;}
+    void saveToggle(input.value,input.checked);
+   });
+  }
+ }
+ function openDrawer(){
+  if(drawer.element.open)return;
+  drawer.open(drawerMarkup,{titleId:'source-manager-title',returnFocus:trigger,trackDirty:false,allowCloseWhileBusy:true});
+  bindDrawer();
+  if(saving||pendingRead){syncDrawer();return;}
+  void read({fromDrawer:true});
+ }
+ trigger.onclick=openDrawer;
  const unmountTabs=mountSegmentedControl(tablist,{onChange:select});
- return{element,select,load:read,get ready(){return ready;},dispose(){disposed=true;controller?.abort();unmountTabs();dialog.dispose();}};
+ return{element,select,load:read,get ready(){return ready;},dispose(){disposed=true;lifetime.abort();unmountTabs();drawer.dispose();}};
 }

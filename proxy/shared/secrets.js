@@ -22,7 +22,8 @@ export class Secrets {
  }
  previous(dataDir){
   if(!dataDir)return undefined;
-  const helperPath=path.join(dataDir,'updates/backup/Daylight.app/Contents/Resources',this.helperName);
+  const saved=path.join(dataDir,'updates/credential-helpers',this.helperName);
+  const helperPath=fs.existsSync(saved)?saved:path.join(dataDir,'updates/backup/Daylight.app/Contents/Resources',this.helperName);
   try{const stat=fs.lstatSync(helperPath);if(!stat.isFile()||stat.isSymbolicLink())return undefined;}catch{return undefined;}
   return new Secrets({spawnImpl:this.spawnImpl,timeoutMs:this.timeoutMs,killGraceMs:this.killGraceMs,helperName:this.helperName,interactiveTimeoutMs:this.interactiveTimeoutMs,helperPath,referenceHelperPath:this.currentHelper(),verifyHelper:this.verifyHelper});
  }

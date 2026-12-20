@@ -16,7 +16,18 @@ export function createProxyPage({getToken}){
  const pages=Object.fromEntries(proxyTabs.filter(tab=>tab.kind==='provider').map(({id:source,name})=>[source,createSourcePage({store,source,name,confirmAction:service.confirmAction})]));
  pages.custom=createCustomPage({store,onRoutes:()=>select('routes')});pages.routes=createRoutesPage({api});
  pages.quota=createQuotaPage({store});pages.statistics=createStatisticsPage({api,store});
- const navigation=createSourceNavigation({api,onChange({selected:source,ready}){selected=source;for(const [name,page] of Object.entries(pages))page.setVisible(visible&&ready&&name===source);}});
+ let exclusions;
+ const navigation=createSourceNavigation({api,onChange({selected:source,ready,hiddenSources}){
+  const changed=exclusions && hiddenSources && (exclusions.length!==hiddenSources.length || exclusions.some(id=>!hiddenSources.includes(id)));
+  exclusions=hiddenSources;
+  selected=source;
+  for(const [name,page] of Object.entries(pages)){
+   const show=visible&&ready&&name===source;
+   if(page===pages.quota)page.setVisible(show,hiddenSources);
+   else if(page.element.hidden===show)page.setVisible(show);
+  }
+  if(changed)void store.refresh({afterPending:true});
+ }});
  root.querySelector('.proxy-heading').append(service.element,navigation.element);for(const page of Object.values(pages))root.append(page.element);
  async function refresh(){if(disposed||!(visible||settingsVisible)||document.hidden||!getToken())return;await store.refresh();await store.pollLogins();}
  function select(source){navigation.select(source);}

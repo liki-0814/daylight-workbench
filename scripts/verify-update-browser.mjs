@@ -29,7 +29,7 @@ async function mock(page) {
     else if (body.action === 'cancel' || body.action === 'discard') Object.assign(updater, { phase: 'idle', progress: null, staged: null });
     else if (body.action === 'mode') updater.mode = body.value;
     else if (body.action === 'ack') Object.assign(updater, { lastResult: null, error: null });
-    else if (body.action === 'install' || body.action === 'rollback') {
+    else if (body.action === 'install') {
       if (updater.busy && !body.force) return json(route, { error: '有 1 个代理请求仍在进行', code: 'busy', proxyRequests: 1, quickAnswers: 0 }, 409);
       updater.phase = 'installing';
     }
@@ -138,19 +138,20 @@ try {
     assert.match(await page.locator('[data-update-mode-note]').innerText(), /退出 Daylight 时静默安装/);
     note(`${width}px mode control works with the keyboard and keeps focus`);
 
-    Object.assign(updater, { backup: { version: '0.5.1', createdAt: '2026-10-28T00:00:00Z', sameSigner: true }, lastResult: { status: 'rolled-back', kind: 'install', from: '0.6.0', to: '0.6.1', at: '2026-10-29T00:00:00Z' }, error: { code: 'download', message: '下载中断' } });
+    Object.assign(updater, { backup: { version: '0.5.1', createdAt: '2026-10-28T00:00:00Z', sameSigner: false }, lastResult: { status: 'rolled-back', kind: 'install', from: '0.6.0', to: '0.6.1', at: '2026-10-29T00:00:00Z' }, error: { code: 'download', message: '下载中断' } });
     await page.locator('[data-view="settings"]').click(); await page.locator('[data-view="update"]').click();
-    await page.locator('[data-update-rollback]').waitFor();
+    await page.locator('[data-update-result]').waitFor();
+    assert.equal(await page.locator('[data-update-rollback]').count(), 0);
+    assert.doesNotMatch(await page.locator('#update-page').innerText(), /回滚到 0\.5\.1|签名与当前不同/);
+    assert.match(await page.locator('[data-update-result]').innerText(), /0\.6\.1 启动后未通过健康检查，已自动回滚到 0\.6\.0/);
+    assert.equal(await page.locator('#update-page a', { hasText: '查看发布页' }).count(), 1);
     assert.equal(await page.locator('[data-update-history]').count(), 0);
-    assert.equal(await page.locator('[data-update-result]').count(), 1);
     assert.equal(await page.locator('[role="alert"]').count() >= 1, true);
-    if (width === 1240) await shot(page, 'rollback-1240');
+    if (width === 1240) await shot(page, 'auto-recovery-1240');
     await page.locator('[data-update-ack]').first().click();
     await page.waitForFunction(() => !document.querySelector('[data-update-result]'));
-    await page.locator('[data-update-rollback]').click();
-    await page.locator('dialog[open]').getByRole('button', { name: '回滚并重启' }).click();
-    assert.equal(posts.at(-1).action, 'rollback');
-    note(`${width}px notices, acknowledge and rollback confirmation work`);
+    assert.equal(posts.some(item => item.action === 'rollback'), false);
+    note(`${width}px legacy backup stays hidden; automatic recovery notice, release link and acknowledge work`);
 
     reset(); release = { current: '0.6.0', status: 'current', checkedAt: new Date().toISOString(), latest: { ...release.latest, version: '0.6.0', install: undefined } };
     await page.locator('[data-view="settings"]').click(); await page.locator('[data-view="update"]').click();

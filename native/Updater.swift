@@ -38,7 +38,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
     private var currentDR: String?
     private var signing = "unknown"
     private var support: [String: Any] = ["supported": false, "reason": "checking", "message": "正在检查安装环境…"]
-    private var backupInfo: [String: Any]?
     private var lastResult: [String: Any]?
     private var acknowledgedResult: String?
     private var installing = false
@@ -83,7 +82,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
 
     private func directory(_ version: String) -> URL { updates.appendingPathComponent(version) }
     private func stagedApp(_ version: String) -> URL { directory(version).appendingPathComponent("extract/Daylight.app") }
-    private var backupDirectory: URL { updates.appendingPathComponent("backup") }
     private var settingsFile: URL { updates.appendingPathComponent("settings.json") }
     private var healthFile: URL { updates.appendingPathComponent("health.json") }
     private var resultFile: URL { updates.appendingPathComponent("last-result.json") }
@@ -159,7 +157,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
             self.lock.unlock()
             self.loadLastResult()
             self.refreshEnvironment()
-            self.refreshBackup()
             self.recoverStaged()
             if self.backgroundEnabled { self.scheduleBackground() }
         }
@@ -188,22 +185,14 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         lock.lock(); currentDR = dr; signing = kind; support = value; lock.unlock()
     }
 
-    private func refreshBackup() {
-        let app = backupDirectory.appendingPathComponent("Daylight.app")
-        guard FileManager.default.fileExists(atPath: app.path), let info = readJSON(backupDirectory.appendingPathComponent("backup.json")) as? [String: Any], let version = info["version"] as? String else {
-            lock.lock(); backupInfo = nil; lock.unlock(); return
-        }
-        let matches = designatedRequirement(app).map { $0 == currentDR } ?? false
-        lock.lock(); backupInfo = ["version": version, "createdAt": info["createdAt"] as? String ?? "", "sameSigner": matches]; lock.unlock()
-    }
-
     private func recoverStaged() {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: updates.path) else { return }
         for name in names where name.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil {
             let folder = directory(name)
             let info = readJSON(folder.appendingPathComponent("staged.json")) as? [String: Any]
             if let order = compare(currentVersion, name), order < 0, let info, info["version"] as? String == name,
-               FileManager.default.fileExists(atPath: stagedApp(name).path), supportedNow(),
+               supportedNow(), let bundle = plist(stagedApp(name)), bundle["CFBundleIdentifier"] as? String == bundleID,
+               bundle["CFBundleShortVersionString"] as? String == name,
                run("/usr/bin/codesign", ["--verify", "--strict", "--deep", stagedApp(name).path], timeout: 60).status == 0,
                designatedRequirement(stagedApp(name)) == currentDR {
                 lock.lock(); if staged == nil { staged = info; phase = "ready" }; lock.unlock()
@@ -219,7 +208,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
     private func pickUpHelperOutcome() {
         let stamp = (try? FileManager.default.attributesOfItem(atPath: resultFile.path))?[.modificationDate] as? Date
         lock.lock(); let changed = stamp != nil && stamp != resultStamp; if changed { resultStamp = stamp }; lock.unlock()
-        if changed { queue.async { self.loadLastResult(); self.refreshBackup() } }
+        if changed { queue.async { self.loadLastResult() } }
     }
 
     func status() -> [String: Any] {
@@ -236,7 +225,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         if let failure { out["error"] = failure }
         if let reauth { out["needsReauth"] = reauth }
         if let staged { out["staged"] = ["version": staged["version"] ?? "", "size": staged["size"] ?? 0, "credentialsReset": staged["credentialsReset"] ?? false] }
-        if let backupInfo { out["backup"] = backupInfo }
         if let lastResult, lastResult["id"] as? String != acknowledgedResult { out["lastResult"] = lastResult }
         return out
     }
@@ -251,7 +239,6 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
             case "cancel": self.cancelDownload(completion)
             case "discard": self.discardStaged(); completion(200, self.status())
             case "install": self.requestInstall(force: force, completion)
-            case "rollback": self.requestRollback(force: force, completion)
             case "ack":
                 self.lock.lock(); self.acknowledgedResult = self.lastResult?["id"] as? String; self.failure = nil; self.reauth = nil; self.lock.unlock()
                 self.saveSettings(); completion(200, self.status())
@@ -476,19 +463,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         guard supported, let version = ready else { completion(409, ["error": "没有已准备好的更新", "code": "not-ready"]); return }
         activity { proxy, ai in
             if proxy + ai > 0 && !force { completion(409, ["error": "有 \(proxy) 个代理请求和 \(ai) 个临时问答正在进行，重启会中断它们", "code": "busy", "proxyRequests": proxy, "quickAnswers": ai]); return }
-            if self.launchHelper(kind: "install", source: self.stagedApp(version), version: version, relaunch: true) {
-                completion(200, self.status())
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
-            } else { completion(500, ["error": "无法启动更新程序", "code": "helper-failed"]) }
-        }
-    }
-
-    private func requestRollback(force: Bool, _ completion: @escaping (Int, Any) -> Void) {
-        lock.lock(); let backup = backupInfo; let idle = phase == "idle" || phase == "ready"; let supported = support["supported"] as? Bool == true; lock.unlock()
-        guard supported, idle, let version = backup?["version"] as? String else { completion(409, ["error": "没有可回滚的版本", "code": "no-backup"]); return }
-        activity { proxy, ai in
-            if proxy + ai > 0 && !force { completion(409, ["error": "有 \(proxy) 个代理请求和 \(ai) 个临时问答正在进行，重启会中断它们", "code": "busy", "proxyRequests": proxy, "quickAnswers": ai]); return }
-            if self.launchHelper(kind: "rollback", source: self.backupDirectory.appendingPathComponent("Daylight.app"), version: version, relaunch: true) {
+            if self.launchHelper(version: version, relaunch: true) {
                 completion(200, self.status())
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NSApp.terminate(nil) }
             } else { completion(500, ["error": "无法启动更新程序", "code": "helper-failed"]) }
@@ -502,12 +477,17 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
             let version = staged?["version"] as? String
             lock.unlock()
             guard eligible, let version else { return }
-            _ = launchHelper(kind: "install", source: stagedApp(version), version: version, relaunch: false)
+            _ = launchHelper(version: version, relaunch: false)
         }
     }
 
-    private func launchHelper(kind: String, source: URL, version: String, relaunch: Bool) -> Bool {
-        lock.lock(); if installing { lock.unlock(); return true }; lock.unlock()
+    private func launchHelper(version: String, relaunch: Bool) -> Bool {
+        lock.lock()
+        let ready = !installing && phase == "ready" && staged?["version"] as? String == version
+        lock.unlock()
+        let source = stagedApp(version)
+        guard ready, let info = plist(source), info["CFBundleShortVersionString"] as? String == version,
+              info["CFBundleIdentifier"] as? String == bundleID else { return false }
         let bundled = bundleURL.appendingPathComponent("Contents/Resources/DaylightUpdater")
         let folder = updates.appendingPathComponent("helper")
         let copy = folder.appendingPathComponent("DaylightUpdater")
@@ -515,8 +495,8 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
         try? FileManager.default.removeItem(at: copy)
         do { try FileManager.default.copyItem(at: bundled, to: copy) } catch { return false }
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: copy.path)
-        var arguments = ["--mode", kind, "--parent-pid", String(ProcessInfo.processInfo.processIdentifier), "--target", bundleURL.path, "--source", source.path,
-                         "--backup-dir", backupDirectory.path, "--updates-dir", updates.path, "--expected-version", version, "--from-version", currentVersion,
+        var arguments = ["--mode", "install", "--parent-pid", String(ProcessInfo.processInfo.processIdentifier), "--target", bundleURL.path, "--source", source.path,
+                         "--updates-dir", updates.path, "--expected-version", version, "--from-version", currentVersion,
                          "--bundle-id", bundleID, "--relaunch", relaunch ? "1" : "0"]
         let env = ProcessInfo.processInfo.environment
         if env["WORKBENCH_DATA_DIR"] != nil && env["PORT"] != nil && env["PORT"] != "4318" && CommandLine.arguments.contains("--isolated-gui") {

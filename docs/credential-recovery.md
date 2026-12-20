@@ -40,7 +40,7 @@ Codex、AGY、Grok、Kimi、Copilot、WorkBuddy 和 Qoder CN 使用独立登录�
 
 钥匙串 ACL 可能固定写入条目的 helper CDHash，仅比较证书或 designated requirement 不足以证明升级兼容。正式升级在 Credentials 源码未变化时逐字节复用旧 App 中已验签的 `DaylightCredentials`、`DaylightAgyCredentials`，证书或源码需要变化时必须显式使用 `--allow-credential-migration`，不能静默发布不兼容 helper。编译及签名缓存只减少重复构建，不替代这些检查。
 
-如果 helper 确已更换，运行时在数据目录的 `updates/backup/Daylight.app` 查找上一版 helper；只有其签名有效且 designated requirement 与当前 helper 完全一致时才允许执行。当前读取遇到 `EKEYCHAIN_AUTH_FAILED` 或 `EKEYCHAIN_INTERACTION_REQUIRED` 时，先用旧 helper 禁止交互读取，再写入本地文件并无交互读回，成功后才原子切换引用。迁移中的钥匙串读取期限不超过 4 秒。
+从 0.9.9 开始，更新器仅在凭据助手发生变化时将原助手保存在数据目录的 `updates/credential-helpers/`。迁移时优先使用该目录中对应的助手，缺少时兼容旧更新器留下的 `updates/backup/Daylight.app`。只有其签名有效且 designated requirement 与当前 helper 完全一致时才允许执行。当前读取遇到 `EKEYCHAIN_AUTH_FAILED` 或 `EKEYCHAIN_INTERACTION_REQUIRED` 时，先用旧 helper 禁止交互读取，再写入本地文件并无交互读回，成功后才原子切换引用。迁移中的钥匙串读取期限不超过 4 秒。
 
 OAuth 会话迁移在读取旧助手时不占用发布锁。退出或新登录会使旧迁移失效。多个等待者共享一次迁移，只有全部取消或超时才放弃发布。旧助手也无法读取时，需要主动授权或重新登录。
 

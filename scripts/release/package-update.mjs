@@ -31,7 +31,7 @@ await mkdir(out, { recursive: true });
 const zip = path.join(out, packageAssetName(version));
 execFileSync('ditto', ['-c', '-k', '--keepParent', app, zip]);
 const { size } = await stat(zip);
-const manifestText = buildManifest({ version, size, sha256: await sha256File(zip), minOS: option('--min-os') || '13.0', downgradeable: process.argv.includes('--downgradeable') });
+const manifestText = buildManifest({ version, size, sha256: await sha256File(zip), minOS: option('--min-os') || '13.0' });
 const signature = signBytes(privatePem, manifestText);
 if (!verifyBytes(publicKey, manifestText, signature)) fail('签名自检失败');
 if (!parseUpdateManifest(manifestText, version).ok) fail('清单自检失败');

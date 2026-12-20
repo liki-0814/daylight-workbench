@@ -152,12 +152,13 @@ try:
     wait_until(lambda: not set(old_pids) & set(a.pids()), 40, 'old process to exit')
     result = a.wait(lambda s: s['current']['version'] == NEW and s.get('lastResult'), 90, 'new version to report healthy')
     checked(a.installed_version() == NEW and verify(a.app), f'installed bundle is {NEW} and validly signed')
-    checked(result['lastResult']['status'] == 'success' and result['backup']['version'] == OLD, f'result success; {OLD} kept as the single backup')
+    checked(result['lastResult']['status'] == 'success' and result['lastResult']['kind'] == 'install', 'successful install is reported')
+    checked('backup' not in result and 'history' not in result, 'no previous version or history is exposed')
     checked(not (a.updates / NEW).exists(), 'staged files are cleaned after success')
-    code, answer = a.post(action='rollback'); checked(code == 200, 'rollback request accepted')
-    rolled = a.wait(lambda s: s['current']['version'] == OLD and s.get('lastResult', {}).get('kind') == 'rollback', 90, 'rollback')
-    checked(a.installed_version() == OLD and rolled['lastResult']['status'] == 'success', f'manual rollback returned to {OLD}')
-    checked('history' not in rolled, 'update history is not returned')
+    for force in (False, True):
+        code, answer = a.post(action='rollback', force=force)
+        checked(code == 400 and answer.get('error') == '不支持的操作', 'manual rollback is rejected even with an authorized request')
+    checked(a.get()['phase'] == 'idle' and a.installed_version() == NEW and verify(a.app), 'rejected actions leave the new signed app in place')
     a.quit()
 
     b = Instance('reject'); instances.append(b); b.start()
@@ -181,18 +182,59 @@ try:
     c.check(); c.post(action='download'); c.wait(lambda s: s['phase'] == 'ready', 60, 'download')
     c.post(action='install')
     outcome = c.wait(lambda s: s['current']['version'] == OLD and s.get('lastResult', {}).get('status') == 'rolled-back', 90, 'automatic rollback')
-    checked(c.installed_version() == OLD and verify(c.app), 'unhealthy new build was rolled back to the old one automatically')
+    checked(c.installed_version() == OLD and verify(c.app) and outcome['lastResult']['restored'] == OLD,
+            'failed health check automatically restores the signed original')
+    checked(not list(c.apps.glob('.Daylight-update-*')), 'successful recovery releases the temporary app')
     c.quit()
 
     d = Instance('quit'); instances.append(d)
     d.updates.mkdir(parents=True); staging = d.updates / NEW / 'extract'; staging.mkdir(parents=True)
     subprocess.check_call(['ditto', str(new_app), str(staging / 'Daylight.app')])
-    helper = d.dir / 'DaylightUpdater'; shutil.copy(old_app / 'Contents/Resources/DaylightUpdater', helper)
+    helper = d.dir / 'DaylightUpdater'; shutil.copy(new_app / 'Contents/Resources/DaylightUpdater', helper)
     dead = subprocess.Popen(['/usr/bin/true']); dead.wait()
-    code = subprocess.run([str(helper), '--mode', 'install', '--parent-pid', str(dead.pid), '--target', str(d.app), '--source', str(staging / 'Daylight.app'), '--backup-dir', str(d.updates / 'backup'), '--updates-dir', str(d.updates), '--expected-version', NEW, '--from-version', OLD, '--bundle-id', plistlib.loads((d.app / 'Contents/Info.plist').read_bytes())['CFBundleIdentifier'], '--relaunch', '0', '--wait-seconds', '5'], capture_output=True, timeout=120).returncode
+
+    def run_helper(mode, current, expected, smoke_seconds=20):
+        source = d.updates / expected / 'extract/Daylight.app'
+        bundle_id = plistlib.loads((d.app / 'Contents/Info.plist').read_bytes())['CFBundleIdentifier']
+        command = [str(helper), '--mode', mode, '--parent-pid', str(dead.pid), '--target', str(d.app),
+                   '--source', str(source), '--updates-dir', str(d.updates), '--expected-version', expected,
+                   '--from-version', current, '--bundle-id', bundle_id, '--relaunch', '0', '--wait-seconds', '5', '--smoke-seconds', str(smoke_seconds)]
+        return subprocess.run(command, capture_output=True, timeout=120).returncode
+
+    checked(run_helper('rollback', OLD, NEW) == 2 and not (d.updates / 'last-result.json').exists()
+            and d.installed_version() == OLD and (staging / 'Daylight.app').exists(), 'retired helper mode rejected before installation')
+    checked(run_helper('install', OLD, NEW, smoke_seconds=0) == 1, 'new helper rejects a failed quit-time smoke test')
+    recovered = json.loads((d.updates / 'last-result.json').read_text())
+    checked(recovered['status'] == 'rolled-back' and recovered['restored'] == OLD and d.installed_version() == OLD
+            and verify(d.app) and not list(d.apps.glob('.Daylight-update-*')), 'new helper restores the original and clears its temporary copy')
+    subprocess.check_call(['ditto', str(new_app), str(staging / 'Daylight.app')])
+    code = run_helper('install', OLD, NEW)
     result = json.loads((d.updates / 'last-result.json').read_text())
     checked(code == 0 and result['status'] == 'success' and d.installed_version() == NEW and verify(d.app), 'quit-time (no relaunch) install swaps, smoke-tests and succeeds')
     checked(not d.pids(), 'quit-time install does not leave an app running')
+    for name in ('DaylightCredentials', 'DaylightAgyCredentials'):
+        original = (old_app / 'Contents/Resources' / name).read_bytes()
+        saved = d.updates / 'credential-helpers' / name
+        if original == (new_app / 'Contents/Resources' / name).read_bytes():
+            checked(not saved.exists(), 'unchanged credential helper is not duplicated')
+        else:
+            checked(saved.read_bytes() == original, 'only the changed credential helper is retained for migration')
+    checked(not (d.updates / 'backup').exists() and not (d.updates / NEW).exists() and not list(d.apps.glob('.Daylight-update-*')),
+            'successful install leaves no new backup bundle, metadata or temporary application')
+
+    staging.mkdir(parents=True)
+    subprocess.check_call(['ditto', str(new_app), str(staging / 'Daylight.app')])
+    checked(run_helper('install', NEW, NEW) == 2 and (staging / 'Daylight.app').exists(), 'helper rejects same-version installs')
+    older = d.updates / OLD / 'extract'
+    older.mkdir(parents=True)
+    subprocess.check_call(['ditto', str(old_app), str(older / 'Daylight.app')])
+    checked(run_helper('install', NEW, OLD) == 2, 'helper refuses explicit downgrades')
+    checked(run_helper('install', '0.0.0', OLD) == 1 and (older / 'Daylight.app').exists(), 'helper checks actual installed version before moving files')
+    future = f'{int(NEW.split(".")[0]) + 1}.0.0'
+    (d.updates / OLD).rename(d.updates / future)
+    checked(run_helper('install', NEW, future) == 1 and (d.updates / future / 'extract/Daylight.app').exists(),
+            'renaming a signed older package cannot turn it into an upgrade')
+    checked(d.installed_version() == NEW and verify(d.app) and not d.pids(), 'rejected helper requests leave the installed bundle intact')
 
     e = Instance('adhoc'); instances.append(e)
     subprocess.check_call(['codesign', '--force', '--deep', '-s', '-', str(e.app)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

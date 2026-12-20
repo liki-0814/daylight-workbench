@@ -86,7 +86,7 @@ test('update decisions refuse downgrades, same versions, old systems and disagre
   assert.equal(decide({ current: '1.0.0', allowDowngrade: true }).code, 'downgrade-refused');
   const downgradeable = { ...manifest, downgradeable: true };
   assert.equal(decide({ current: '1.0.0', manifest: downgradeable }).code, 'downgrade-refused');
-  assert.equal(decide({ current: '1.0.0', manifest: downgradeable, allowDowngrade: true }).ok, true);
+  assert.equal(decide({ current: '1.0.0', manifest: downgradeable, allowDowngrade: true }).code, 'downgrade-refused');
   assert.equal(decide({ current: 'bad' }).code, 'version-unrecognized');
   assert.equal(decide({ os: '12.6' }).code, 'os-too-old');
   assert.equal(decide({ release: { digest: `sha256:${'b'.repeat(64)}` } }).code, 'digest-mismatch');
@@ -102,6 +102,7 @@ test('Ed25519 manifest signatures verify only for the exact bytes and the matchi
   const publicKey = rawPublicKeyBase64(pair.privateKey);
   assert.equal(Buffer.from(publicKey, 'base64').length, 32);
   const text = buildManifest({ version: '0.9.0', size: 1000, sha256: sha, date: '2026-10-19T00:00:00Z' });
+  assert.equal(JSON.parse(buildManifest({ version: '0.9.0', size: 1000, sha256: sha, downgradeable: true })).downgradeable, false);
   const signature = signBytes(pair.privateKey, text);
   assert.equal(verifyBytes(publicKey, text, signature), true);
   assert.equal(verifyBytes(publicKey, text.replace('1000', '1001'), signature), false, 'tampered manifest');

@@ -32,11 +32,11 @@ export function sha256File(file) {
   });
 }
 
-export function buildManifest({ version, size, sha256, minOS = '13.0', date = new Date().toISOString(), downgradeable = false }) {
+export function buildManifest({ version, size, sha256, minOS = '13.0', date = new Date().toISOString() }) {
   const parts = parseVersion(version);
   if (!parts) throw new Error(`版本号无效：${version}`);
   const normal = parts.join('.');
-  const text = `${JSON.stringify({ schema: 1, version: normal, url: assetURL(normal, packageAssetName(normal)), size, sha256, minOS, date, downgradeable }, null, 2)}\n`;
+  const text = `${JSON.stringify({ schema: 1, version: normal, url: assetURL(normal, packageAssetName(normal)), size, sha256, minOS, date, downgradeable: false }, null, 2)}\n`;
   const parsed = parseUpdateManifest(text, normal);
   if (!parsed.ok) throw new Error(parsed.message);
   return text;

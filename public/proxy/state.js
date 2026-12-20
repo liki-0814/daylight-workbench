@@ -2,9 +2,19 @@ export function createProxyState(api){
  let status,sources=[],error='',disposed=false,refreshing;const listeners=new Set(),resources=new Map(),logins=new Map(),authTasks=new Map(),authEpochs=new Map(),authNotices=new Map();
  const notify=()=>{if(!disposed)for(const listener of listeners)listener();};
  const source=id=>sources.find(s=>s.id===id);
- function cancel(id){for(const [key,row] of resources)if(key.startsWith(id+':')){row.epoch++;row.controller?.abort();row.pending=null;row.controller=null;}}
- function invalidate(id){cancel(id);for(const [key,row] of resources)if(key.startsWith(id+':')){row.value=undefined;row.at=0;}}
- async function refresh(){
+ function cancel(id,kind,discard=false){
+  for(const [key,row] of resources){
+   if(kind ? key!==id+':'+kind : !key.startsWith(id+':'))continue;
+   row.epoch++;
+   row.controller?.abort();
+   row.pending=null;
+   row.controller=null;
+   if(discard)resources.delete(key);
+  }
+ }
+ function invalidate(id,kind){cancel(id,kind,true);}
+ async function refresh({afterPending=false}={}){
+  if(afterPending&&refreshing)await refreshing;
   if(disposed)return;if(refreshing)return refreshing;
   refreshing=(async()=>{
    try{

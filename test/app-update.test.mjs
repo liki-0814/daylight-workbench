@@ -124,14 +124,14 @@ test('update page markup falls back to the DMG when in-app install is unavailabl
   assert.match(reauth, /签名身份变了/);
 });
 
-test('update page markup covers loading, error, empty and rollback states', () => {
+test('update page markup covers loading, error, empty and automatic recovery states without manual rollback', () => {
   assert.match(updateMarkup({}), /正在检查…/);
   assert.match(updateMarkup({ loadError: '无法读取更新状态' }), /无法读取更新状态/);
   assert.match(updateMarkup({ release: { current: '0.5.1', status: 'current', latest: null }, updater: native() }), /已是最新正式发布/);
   assert.match(updateMarkup({ release: { current: '0.5.1', status: 'unavailable', latest: null, error: '暂时无法连接 GitHub 发布' }, updater: native() }), /暂时无法连接 GitHub 发布/);
   assert.doesNotMatch(updateMarkup({ release: available(), updater: native() }), /data-update-history/);
   assert.match(updateMarkup({ release: available({ body: '' }), updater: native() }), /data-update-notes-empty/);
-  const rollback = updateMarkup({
+  const recovery = updateMarkup({
     release: available(),
     updater: native({
       backup: { version: '0.5.0', createdAt: '2026-10-18T00:00:00Z', sameSigner: false },
@@ -139,14 +139,15 @@ test('update page markup covers loading, error, empty and rollback states', () =
       error: { code: 'download', message: '下载中断 <b>' },
     }),
   });
-  assert.doesNotMatch(rollback, /更新历史|data-update-history/);
-  assert.match(rollback, /data-update-rollback/);
-  assert.match(rollback, /回滚到 0\.5\.0/);
-  assert.match(rollback, /签名与当前不同/);
-  assert.match(rollback, /0\.9\.0 启动后未通过健康检查，已自动回滚到 0\.5\.1/);
-  assert.match(rollback, /下载中断 &lt;b&gt;/);
-  assert.match(rollback, /role="alert"/);
-  assert.match(rollback, /data-update-ack/);
+  assert.doesNotMatch(recovery, /更新历史|data-update-history|data-update-rollback|回滚到 0\.5\.0|签名与当前不同|update-inline-note/);
+  assert.match(recovery, /查看发布页/);
+  assert.match(recovery, /0\.9\.0 启动后未通过健康检查，已自动回滚到 0\.5\.1/);
+  assert.match(recovery, /下载中断 &lt;b&gt;/);
+  assert.match(recovery, /role="alert"/);
+  assert.match(recovery, /data-update-ack/);
+  const failed = updateMarkup({ release: available(), updater: native({ lastResult: { status: 'failed', kind: 'install', message: '恢复原版本失败' } }) });
+  assert.match(failed, /更新失败：恢复原版本失败/);
+  assert.doesNotMatch(failed, /已保持原版本/);
 });
 
 test('update page markup keeps release links on GitHub and escapes notes', () => {

@@ -67,6 +67,45 @@ test('frontend store dedupes resources and drops replies from previous account g
  const pending=deferred();let identity='a',calls=0;const api={request:async op=>op==='status'?{state:'stopped'}:{sources:[{id:'kimi',identityKey:identity,revision:identity,authentication:{operations:[]}}]},source:async()=>{calls++;return pending.promise;}};
  const store=createProxyState(api);await store.refresh();const a=store.resource('kimi','models'),b=store.resource('kimi','models');identity='b';await store.refresh();pending.resolve({models:[{id:'stale'}]});assert.equal(await a,undefined);assert.equal(await b,undefined);assert.equal(calls,1);store.dispose();
 });
+test('removing a quota row aborts only that balance and rejects its late reply after re-enabling', async t=>{
+ const previous=deferred(), other=deferred();
+ let signal, attempts=0;
+ const store=createProxyState({source:async(id,kind,body,options)=>{
+  if(kind==='models')return {models:['model']};
+  if(id==='custom:b')return other.promise;
+  if(++attempts===1){signal=options.signal;return previous.promise;}
+  return {balance:0};
+ }});
+ t.after(()=>store.dispose());
+ const first=store.resource('custom:a','quota');
+ const second=store.resource('custom:b','quota');
+ await store.resource('custom:a','models');
+ store.invalidate('custom:a','quota');
+ assert.equal(signal.aborted,true);
+ assert.deepEqual(await store.resource('custom:a','quota'),{balance:0});
+ previous.resolve({balance:90});other.resolve({balance:15});
+ assert.equal(await first,undefined);
+ assert.deepEqual(await second,{balance:15});
+ assert.deepEqual(store.cachedResource('custom:a','quota'),{balance:0});
+ assert.deepEqual(store.cachedResource('custom:a','models'),['model']);
+});
+
+test('a source change during polling re-reads the saved visibility after the earlier poll',async t=>{
+ const poll=deferred();
+ let calls=0;
+ const store=createProxyState({request:async path=>{
+  if(path==='status')return {state:'running'};
+  if(++calls===1)return poll.promise;
+  return {sources:[{id:'qoder',enabled:true}]};
+ }});
+ t.after(()=>store.dispose());
+ const before=store.refresh();
+ const after=store.refresh({afterPending:true});
+ poll.resolve({sources:[{id:'qoder',enabled:false}]});
+ await Promise.all([before,after]);
+ assert.equal(store.source('qoder').enabled,true);
+});
+
 test('frontend service status survives unavailable source metadata so native runtime recovery remains usable',async()=>{
  const store=createProxyState({request:async op=>{if(op==='status')return{state:'stopped',native:true,runtimeError:'missing Node'};throw Error('sidecar unavailable');}});
  await store.refresh();assert.equal(store.status.native,true);assert.equal(store.status.runtimeError,'missing Node');assert.equal(store.error,'sidecar unavailable');store.dispose();

@@ -178,6 +178,11 @@ test('previous helpers are verified before execution and rejected helpers are ne
   await assert.rejects(previous.get('fixture'), { code: 'EKEYCHAIN_UNAVAILABLE' });
   assert.equal(checks.length, 1);
   assert.equal(checks[0].candidate, helper);
+  const saved = path.join(dataDir, 'updates/credential-helpers/DaylightCredentials');
+  await mkdir(path.dirname(saved));
+  await writeFile(saved, 'synthetic-saved-helper');
+  await assert.rejects(secrets.previous(dataDir).get('fixture'), { code: 'EKEYCHAIN_UNAVAILABLE' });
+  assert.equal(checks[1].candidate, saved);
   assert(checks[0].reference.endsWith('dist/native/Daylight.app/Contents/Resources/DaylightCredentials'));
 });
 

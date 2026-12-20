@@ -11,7 +11,7 @@
 - **扩展管理**：维护 ~/.agents 下的 Skills、MCP 与已识别的本地 CLI 接入，支持变更预览、归档与回执恢复。
 - **模型中转**：Qoder、Qoder CN、千问办公、WorkBuddy、AGY、Grok、Codex、Kimi、GitHub Copilot 与自定义上游共用接入地址、API Key 和服务开关，以及模型/额度组件。
 - **快捷问答**：`⌥Space` 面板中的临时单轮 AI 问答，支持粘贴剪贴板图片。
-- **应用内更新**：侧栏「更新」页检查 GitHub Releases 的正式发布，经 Ed25519 签名与 SHA-256 校验后在应用内替换并保留回滚；默认仅提醒，详见 [应用内更新](docs/updates.md)。
+- **应用内更新**：侧栏「更新」页检查 GitHub Releases 的正式发布，经 Ed25519 签名与 SHA-256 校验后在应用内升级，启动自检失败时自动恢复；默认仅提醒，详见 [应用内更新](docs/updates.md)。
 - **请求诊断**：统一查看来源状态、请求结果、阶段耗时、模型映射及上游实际返回的用量。
 
 ## 快速启动
@@ -100,9 +100,9 @@ POST /v1/messages
 
 ### 检查更新 / Check for updates
 
-「更新」页（侧栏，位于「设置」之前；菜单「检查更新…」同样打开）读取 GitHub Releases 的最新正式发布（`/repos/liki-0814/daylight-workbench/releases/latest`，忽略草稿与预发布）。启动 30 秒后、每 6 小时及窗口回到前台且结果过期时自动检查；成功结果缓存 6 小时，接口受限或网络失败缓存 15 分钟后退避重试，「检查更新」跳过缓存。发布带有签名清单时可在应用内下载、校验（Ed25519、SHA-256、代码签名、签名身份）并替换，保留上一版本供回滚；自动更新默认「仅提醒」，也可选「退出时安装」或「下载后提示重启」。无法应用内更新时（ad-hoc 签名、网页版等）保留发布页和 DMG 链接。细节见 [应用内更新](docs/updates.md)。
+「更新」页（侧栏，位于「设置」之前；菜单「检查更新…」同样打开）读取 GitHub Releases 的最新正式发布（`/repos/liki-0814/daylight-workbench/releases/latest`，忽略草稿与预发布）。启动 30 秒后、每 6 小时及窗口回到前台且结果过期时自动检查；成功结果缓存 6 小时，接口受限或网络失败缓存 15 分钟后退避重试，「检查更新」跳过缓存。发布带有签名清单时可在应用内下载、校验（Ed25519、SHA-256、代码签名、签名身份）并替换。仅允许升级到更高版本，启动自检失败时自动恢复原版本；自动更新默认「仅提醒」，也可选「退出时安装」或「下载后提示重启」。无法应用内更新时（ad-hoc 签名、网页版等）保留发布页和 DMG 链接。细节见 [应用内更新](docs/updates.md)。
 
-The Update page (sidebar, before Settings; the “检查更新…” menu item opens it too) reads the latest published GitHub Release (drafts and prereleases ignored). It checks 30 s after launch, every 6 hours, and on returning to the foreground when the result is stale; successful results are cached for 6 hours, rate-limited or failed checks for 15 minutes with backoff, and “检查更新” bypasses the cache. When the release carries a signed manifest, Daylight downloads and verifies it (Ed25519, SHA-256, code signature, signing identity), swaps the app in place and keeps the previous version for rollback. The default mode only notifies; “install on quit” and “prompt to restart” are opt-in. Where in-app install is impossible (ad-hoc signed builds, the web edition) the release-page and DMG links remain. See [docs/updates.md](docs/updates.md).
+The Update page (sidebar, before Settings; the “检查更新…” menu item opens it too) reads the latest published GitHub Release (drafts and prereleases ignored). It checks 30 s after launch, every 6 hours, and on returning to the foreground when the result is stale; successful results are cached for 6 hours, rate-limited or failed checks for 15 minutes with backoff, and “检查更新” bypasses the cache. When the release carries a signed manifest, Daylight downloads and verifies it (Ed25519, SHA-256, code signature, signing identity), installs only newer versions and restores the original app if the launch check fails. The default mode only notifies; “install on quit” and “prompt to restart” are opt-in. Where in-app install is impossible (ad-hoc signed builds, the web edition) the release-page and DMG links remain. See [docs/updates.md](docs/updates.md).
 
 ### 常见问题 / Troubleshooting
 

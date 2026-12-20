@@ -11,7 +11,7 @@ import { createDialogShell } from '../components/dialog-shell.js';
 import { selectField, updateSelectField } from '../components/select.js';
 import { icon } from '../components/icons.js';
 import { buttonSwitch, toggleSwitch } from '../components/switch.js';
-import { clientIcon } from './client-icons.js';
+import { clientIcon } from '../components/client-icons.js';
 
 const categories = [
   { value: 'skills', label: 'Skills', collection: 'skills', title: 'Skills 来源', action: '新建 Skill' },

@@ -133,11 +133,11 @@ export function osAtLeast(os, minimum) {
   return true;
 }
 
-export function decideUpdate({ current, manifest, release, os, allowDowngrade = false }) {
+export function decideUpdate({ current, manifest, release, os }) {
   const order = compareVersions(current, manifest?.version);
   if (order == null) return { ok: false, code: 'version-unrecognized', message: '版本号无法比较' };
   if (order === 0) return { ok: false, code: 'same-version', message: '已是该版本' };
-  if (order > 0 && !(manifest.downgradeable === true && allowDowngrade === true)) return { ok: false, code: 'downgrade-refused', message: '更新清单的版本低于当前版本，已拒绝降级' };
+  if (order > 0) return { ok: false, code: 'downgrade-refused', message: '更新清单的版本低于当前版本，已拒绝降级' };
   if (os != null && !osAtLeast(os, manifest.minOS)) return { ok: false, code: 'os-too-old', message: `需要 macOS ${manifest.minOS} 或更高版本` };
   if (release?.digest && !digestsMatch(release.digest, manifest.sha256)) return { ok: false, code: 'digest-mismatch', message: 'GitHub 记录的校验值与更新清单不一致' };
   if (release?.size != null && release.size !== manifest.size) return { ok: false, code: 'size-mismatch', message: 'GitHub 记录的文件大小与更新清单不一致' };

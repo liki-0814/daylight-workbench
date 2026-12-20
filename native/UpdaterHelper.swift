@@ -12,6 +12,10 @@ do {
     while index + 1 < args.count, args[index].hasPrefix("--") {
         options[String(args[index].dropFirst(2)), default: []].append(args[index + 1]); index += 2
     }
+    guard index == args.count, options["mode"] == ["install"] else {
+        fputs("unsupported update operation\n", stderr)
+        exit(2)
+    }
 }
 func option(_ name: String) -> String? { options[name]?.last }
 func required(_ name: String) -> String {
@@ -19,15 +23,32 @@ func required(_ name: String) -> String {
     return value
 }
 
-let mode = required("mode")
 let parentPID = Int32(required("parent-pid")) ?? 0
 let target = URL(fileURLWithPath: required("target"))
 let source = URL(fileURLWithPath: required("source"))
-let backupDirectory = URL(fileURLWithPath: required("backup-dir"))
 let updatesDirectory = URL(fileURLWithPath: required("updates-dir"))
 let expectedVersion = required("expected-version")
 let fromVersion = required("from-version")
 let bundleID = required("bundle-id")
+func versionParts(_ version: String) -> [UInt64]? {
+    let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 3, parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }) else { return nil }
+    let numbers = parts.compactMap { UInt64($0) }
+    return numbers.count == 3 ? numbers : nil
+}
+
+guard let current = versionParts(fromVersion), let next = versionParts(expectedVersion),
+      current.lexicographicallyPrecedes(next) else {
+    fputs("expected a newer version\n", stderr)
+    exit(2)
+}
+let package = updatesDirectory.appendingPathComponent(expectedVersion)
+let payload = package.appendingPathComponent("extract/Daylight.app")
+guard source.standardizedFileURL.path == payload.standardizedFileURL.path,
+      source.resolvingSymlinksInPath().path == updatesDirectory.resolvingSymlinksInPath().appendingPathComponent(expectedVersion + "/extract/Daylight.app").path else {
+    fputs("invalid update source\n", stderr)
+    exit(2)
+}
 let relaunch = option("relaunch") != "0"
 let waitSeconds = Double(option("wait-seconds") ?? "") ?? 30
 let healthSeconds = Double(option("health-seconds") ?? "") ?? 60
@@ -45,8 +66,8 @@ func log(_ message: String) {
 }
 
 func finish(_ status: String, _ message: String) -> Never {
-    var result: [String: Any] = ["id": UUID().uuidString.lowercased(), "kind": mode, "status": status, "from": fromVersion, "to": expectedVersion, "message": message, "at": isoFormatter.string(from: Date()), "relaunch": relaunch]
-    if status == "rolled-back" || status == "failed" { result["restored"] = fromVersion }
+    var result: [String: Any] = ["id": UUID().uuidString.lowercased(), "kind": "install", "status": status, "from": fromVersion, "to": expectedVersion, "message": message, "at": isoFormatter.string(from: Date()), "relaunch": relaunch]
+    if status == "rolled-back" { result["restored"] = fromVersion }
     if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]) {
         let temporary = updatesDirectory.appendingPathComponent(".last-result.\(getpid()).tmp")
         try? data.write(to: temporary)
@@ -81,7 +102,7 @@ func info(_ app: URL) -> [String: Any]? {
 
 func designatedRequirement(_ app: URL) -> String? {
     let result = run("/usr/bin/codesign", ["-d", "-r-", app.path])
-    guard let line = result.output.split(separator: "\n").first(where: { $0.hasPrefix("designated => ") || $0.hasPrefix("# designated => ") }) else { return nil }
+    guard result.status == 0, let line = result.output.split(separator: "\n").first(where: { $0.hasPrefix("designated => ") || $0.hasPrefix("# designated => ") }) else { return nil }
     return line.drop(while: { $0 == "#" || $0 == " " }).dropFirst("designated => ".count).split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
 }
 
@@ -95,20 +116,10 @@ func problem(with app: URL, version: String) -> String? {
     return nil
 }
 
-func move(_ from: URL, _ to: URL, copy: Bool = false) throws {
-    try? fm.removeItem(at: to)
-    if !copy, rename(from.path, to.path) == 0 { return }
-    let copied = run("/usr/bin/ditto", [from.path, to.path], timeout: 120)
-    guard copied.status == 0 else { try? fm.removeItem(at: to); throw NSError(domain: "DaylightUpdater", code: 1, userInfo: [NSLocalizedDescriptionKey: "复制失败：\(copied.output)"]) }
-    if !copy { try? fm.removeItem(at: from) }
-}
-
 func swap(_ a: URL, _ b: URL) throws {
-    if renamex_np(a.path, b.path, UInt32(RENAME_SWAP)) == 0 { return }
-    let holder = a.deletingLastPathComponent().appendingPathComponent(".Daylight-swap-\(UUID().uuidString.prefix(8)).app")
-    guard rename(a.path, holder.path) == 0 else { throw NSError(domain: "DaylightUpdater", code: 2, userInfo: [NSLocalizedDescriptionKey: "无法替换 App（\(String(cString: strerror(errno)))）"]) }
-    guard rename(b.path, a.path) == 0 else { _ = rename(holder.path, a.path); throw NSError(domain: "DaylightUpdater", code: 3, userInfo: [NSLocalizedDescriptionKey: "无法替换 App（\(String(cString: strerror(errno)))）"]) }
-    guard rename(holder.path, b.path) == 0 else { throw NSError(domain: "DaylightUpdater", code: 4, userInfo: [NSLocalizedDescriptionKey: "替换后无法整理旧版本"]) }
+    guard renamex_np(a.path, b.path, UInt32(RENAME_SWAP)) == 0 else {
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    }
 }
 
 func processes(under app: URL) -> [Int32] {
@@ -182,35 +193,76 @@ func smokeTest() -> Bool {
     return ok
 }
 
-log("start mode=\(mode) \(fromVersion)→\(expectedVersion) target=\(target.path) relaunch=\(relaunch)")
+log("install \(fromVersion)→\(expectedVersion) target=\(target.path) relaunch=\(relaunch)")
 let waitDeadline = Date().addingTimeInterval(waitSeconds)
 while isAlive(parentPID), Date() < waitDeadline { Thread.sleep(forTimeInterval: 0.1) }
 if isAlive(parentPID) { finish("failed", "等待 Daylight 退出超时，未做任何修改") }
 
-guard fm.fileExists(atPath: target.path), fm.fileExists(atPath: source.path) else { finish("failed", "找不到要替换的 App 或更新包，未做任何修改") }
-try? fm.createDirectory(at: backupDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-let staging = target.deletingLastPathComponent().appendingPathComponent(".Daylight-update-\(UUID().uuidString.prefix(8)).app")
-let pending = backupDirectory.appendingPathComponent("Daylight.app.pending")
-let backup = backupDirectory.appendingPathComponent("Daylight.app")
-
-do { try move(source, staging, copy: mode == "rollback") } catch { finish("failed", "无法准备新版本：\(error.localizedDescription)") }
-if let issue = problem(with: staging, version: expectedVersion) { try? fm.removeItem(at: staging); finish("failed", "新版本未通过校验，未做任何修改：\(issue)") }
-if mode == "install", let expected = designatedRequirement(target), let actual = designatedRequirement(staging), expected != actual {
-    try? fm.removeItem(at: staging); finish("failed", "新版本的签名身份与当前版本不同，未做任何修改")
+guard info(target)?["CFBundleShortVersionString"] as? String == fromVersion,
+      info(source)?["CFBundleShortVersionString"] as? String == expectedVersion else {
+    finish("failed", "应用或更新包的实际版本与预期不一致，未做任何修改")
 }
-do { try swap(target, staging) } catch { try? fm.removeItem(at: staging); finish("failed", error.localizedDescription) }
-do { try move(staging, pending) } catch { log("could not park previous app: \(error)") }
+if let issue = problem(with: target, version: fromVersion) {
+    finish("failed", "当前版本未通过校验，未做任何修改：\(issue)")
+}
+let workspace = target.deletingLastPathComponent().appendingPathComponent(".Daylight-update-\(UUID().uuidString)")
+let staging = workspace.appendingPathComponent("Daylight.app")
+do {
+    try fm.createDirectory(at: workspace, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+} catch { finish("failed", "无法创建更新临时目录：\(error.localizedDescription)") }
+
+func discardStaging() {
+    do { try fm.removeItem(at: workspace) }
+    catch { log("could not remove temporary update: \(error.localizedDescription)") }
+}
+
+do { try fm.moveItem(at: source, to: staging) }
+catch { discardStaging(); finish("failed", "无法准备新版本：\(error.localizedDescription)") }
+if let issue = problem(with: staging, version: expectedVersion) {
+    discardStaging(); finish("failed", "新版本未通过校验，未做任何修改：\(issue)")
+}
+guard let expected = designatedRequirement(target), let actual = designatedRequirement(staging),
+      expected == actual, !expected.contains("cdhash") else {
+    discardStaging(); finish("failed", "无法确认新版本与当前版本的签名身份一致，未做任何修改")
+}
+func preserveChangedHelpers() throws {
+    let directory = updatesDirectory.appendingPathComponent("credential-helpers")
+    for name in ["DaylightCredentials", "DaylightAgyCredentials"] {
+        let previous = target.appendingPathComponent("Contents/Resources").appendingPathComponent(name)
+        let replacement = staging.appendingPathComponent("Contents/Resources").appendingPathComponent(name)
+        guard fm.isExecutableFile(atPath: previous.path), !fm.contentsEqual(atPath: previous.path, andPath: replacement.path) else { continue }
+        guard let identity = designatedRequirement(previous), identity == designatedRequirement(replacement),
+              run("/usr/bin/codesign", ["--verify", "--strict", previous.path]).status == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
+        }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard directory.resolvingSymlinksInPath().path == updatesDirectory.resolvingSymlinksInPath().appendingPathComponent("credential-helpers").path else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(ELOOP))
+        }
+        let copy = directory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: copy) }
+        try fm.copyItem(at: previous, to: copy)
+        if rename(copy.path, directory.appendingPathComponent(name).path) != 0 { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    }
+}
+do { try preserveChangedHelpers() }
+catch { discardStaging(); finish("failed", "无法安全保留登录迁移组件，已取消更新") }
+guard info(target)?["CFBundleShortVersionString"] as? String == fromVersion else {
+    discardStaging(); finish("failed", "当前版本已变化，取消更新")
+}
+do { try swap(target, staging) }
+catch { discardStaging(); finish("failed", "无法替换应用，原版本未变：\(error.localizedDescription)") }
 
 func restorePrevious(_ reason: String) -> Never {
     if relaunch { stop(target) }
-    let restore = target.deletingLastPathComponent().appendingPathComponent(".Daylight-restore-\(UUID().uuidString.prefix(8)).app")
-    do {
-        try move(pending, restore)
-        try swap(target, restore)
-        try? fm.removeItem(at: restore)
-        if relaunch { try? fm.removeItem(at: healthURL); _ = launchApp(target) }
-        finish("rolled-back", "\(reason)，已恢复到 \(fromVersion)")
-    } catch { finish("failed", "\(reason)，并且恢复旧版本失败：\(error.localizedDescription)。旧版本保留在 \(pending.path)") }
+    do { try swap(target, staging) }
+    catch { finish("failed", "\(reason)，恢复原版本失败：\(error.localizedDescription)。原版本保留在 \(staging.path)") }
+    discardStaging()
+    if relaunch {
+        try? fm.removeItem(at: healthURL)
+        if !launchApp(target) { finish("rolled-back", "\(reason)，已恢复到 \(fromVersion)，请手动打开 Daylight") }
+    }
+    finish("rolled-back", "\(reason)，已恢复到 \(fromVersion)")
 }
 
 if let issue = problem(with: target, version: expectedVersion) { restorePrevious("替换后校验失败：\(issue)") }
@@ -220,10 +272,6 @@ if relaunch {
     if !waitForHealth() { restorePrevious("新版本在 \(Int(healthSeconds)) 秒内没有报告运行正常") }
 } else if !smokeTest() { restorePrevious("新版本启动自检失败") }
 
-try? fm.removeItem(at: backup)
-if fm.fileExists(atPath: pending.path), rename(pending.path, backup.path) == 0,
-   let data = try? JSONSerialization.data(withJSONObject: ["version": fromVersion, "createdAt": isoFormatter.string(from: Date())], options: [.sortedKeys]) {
-    try? data.write(to: backupDirectory.appendingPathComponent("backup.json"))
-}
-try? fm.removeItem(at: updatesDirectory.appendingPathComponent(expectedVersion))
-finish("success", mode == "rollback" ? "已回滚到 \(expectedVersion)" : "已更新到 \(expectedVersion)")
+discardStaging()
+try? fm.removeItem(at: package)
+finish("success", "已更新到 \(expectedVersion)")

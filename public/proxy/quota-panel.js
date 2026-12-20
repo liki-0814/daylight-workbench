@@ -1,3 +1,4 @@
+import { sourceTabId } from '../../core/proxy-sources.js';
 import { refreshButton, setRefreshState, sectionHeading } from '../components/section.js';
 import { esc } from '../components/html.js';
 import { createProgressMeter } from '../components/progress-meter.js';
@@ -13,8 +14,6 @@ const plans = {
   enterprise: 'Copilot Enterprise',
   free: 'Copilot Free',
 };
-const isCustomSource = source => source?.kind === 'custom' || String(source?.id || '').startsWith('custom:');
-
 function resetLabel(value) {
   const time = Date.parse(value);
   if (!Number.isFinite(time)) return '';
@@ -98,18 +97,10 @@ function renderAccountRow(row) {
   const account = source.account;
   const accountLabel = [account?.login, account?.organization, account?.uid].filter(Boolean).join(' · ');
   const plan = source.id === 'copilot' ? plans[row.snapshot?.plan] : undefined;
-  const supported = Boolean(source.capabilities?.quota);
-  const content = supported ? renderQuota(row.snapshot || {}) : '';
-  const checked = supported ? checkedInfo(row.snapshot) : { text: '', stale: false };
-
+  const content = renderQuota(row.snapshot);
+  const checked = checkedInfo(row.snapshot);
   let body;
-  if (!supported) {
-    body = renderStateNote({
-      tone: 'unsupported',
-      badge: '暂不支持查询',
-      text: '当前来源未接入统一额度接口，请前往对应服务商后台查看。',
-    });
-  } else if (row.loading && !content) {
+  if (row.loading && !content) {
     body = renderStateNote({
       tone: 'loading',
       badge: '读取中',
@@ -143,7 +134,7 @@ function renderAccountRow(row) {
     });
   }
 
-  return `<article class="proxy-quota-account" data-quota-source="${esc(source.id)}" data-quota-state="${esc(!supported ? 'unsupported' : row.loading && !content ? 'loading' : row.error ? 'error' : content ? (checked.stale ? 'stale' : 'ready') : 'empty')}">`
+  return `<article class="proxy-quota-account" data-quota-source="${esc(source.id)}" data-quota-state="${esc(row.loading && !content ? 'loading' : row.error ? 'error' : content ? (checked.stale ? 'stale' : 'ready') : 'empty')}">`
     + `<div class="proxy-quota-identity">`
     + `<strong>${esc(source.name)}</strong>`
     + `${accountLabel ? `<span>${esc(accountLabel)}</span>` : ''}`
@@ -151,13 +142,6 @@ function renderAccountRow(row) {
     + `${checked.text ? `<small title="${esc(checked.title)}">更新于 ${esc(checked.text)}${checked.stale ? ' · 较早' : ''}</small>` : ''}`
     + `</div>`
     + `<div class="proxy-quota-windows">${body}</div>`
-    + `</article>`;
-}
-
-function renderCustomRow(source) {
-  return `<article class="proxy-quota-custom-row" data-quota-custom-source="${esc(source.id)}">`
-    + `<div class="proxy-quota-identity"><strong>${esc(source.name)}</strong><span>自定义来源</span></div>`
-    + `<div class="proxy-quota-custom-note"><span class="proxy-quota-badge is-unsupported">无统一接口</span><span>请在对应服务商后台查看</span></div>`
     + `</article>`;
 }
 
@@ -170,24 +154,18 @@ export function createQuotaPage({ store }) {
   root.setAttribute('aria-labelledby', 'proxy-tab-quota');
   root.innerHTML = `<div class="workspace proxy-workspace">`
     + `<section class="proxy-panel proxy-quota-panel">`
-    + `${sectionHeading({ title: '账户额度', description: '显示服务商返回的可用余额，包含其他客户端的使用。', actions: refreshButton({ ariaLabel: '刷新账户额度', attrs: { 'data-refresh-quota': true } }) })}`
+    + `${sectionHeading({ title: '账户额度', description: '仅显示已启用来源的可用余额，包含其他客户端的用量。', actions: refreshButton({ ariaLabel: '刷新账户额度', attrs: { 'data-refresh-quota': true } }) })}`
     + `<div class="proxy-quota-columns" aria-hidden="true" data-quota-columns hidden><span>来源与账号</span><span>剩余额度与状态</span></div>`
     + `<div data-quota-accounts aria-busy="false"></div>`
     + `<p class="proxy-quota-empty" role="status" data-quota-empty></p>`
-    + `<section class="proxy-quota-custom" data-quota-custom aria-label="自定义来源额度说明" hidden>`
-    + `<div class="proxy-quota-custom-heading"><h3>自定义来源</h3><span>以下来源无统一额度接口，余额请在服务商后台查看。</span></div>`
-    + `<div data-quota-custom-list></div>`
-    + `</section>`
     + `</section></div>`;
 
   const list = root.querySelector('[data-quota-accounts]');
   const columns = root.querySelector('[data-quota-columns]');
   const empty = root.querySelector('[data-quota-empty]');
-  const customSection = root.querySelector('[data-quota-custom]');
-  const customList = root.querySelector('[data-quota-custom-list]');
   const refresh = root.querySelector('[data-refresh-quota]');
   const rows = new Map();
-  let customSources = [];
+  let hiddenSources;
   let visible = false;
   let disposed = false;
   let timer;
@@ -203,9 +181,6 @@ export function createQuotaPage({ store }) {
       slot.append(meter.element);
     }
     columns.hidden = accountRows.length === 0;
-    customSection.hidden = customSources.length === 0;
-    customList.innerHTML = customSources.map(renderCustomRow).join('');
-
     const loading = accountRows.some(row => row.loading);
     setRefreshState(refresh, { loading });
     list.setAttribute('aria-busy', String(loading));
@@ -216,15 +191,14 @@ export function createQuotaPage({ store }) {
       }
     }
 
-    const hasAny = accountRows.length > 0 || customSources.length > 0;
+    const hasAny = accountRows.length > 0;
     empty.hidden = hasAny;
     if (!hasAny) {
-      empty.textContent = store.error ? '账户状态读取失败，请点击刷新重试。' : '登录或配置账号后，在这里查看额度状态。';
+      empty.textContent = store.error ? '账户状态读取失败，请点击刷新重试。' : '暂无可查询的账户。请在来源管理中启用支持额度查询的来源，并登录或配置账号。';
     }
   }
 
   async function load(row, force = false) {
-    if (!row.source.capabilities?.quota) return;
     if (row.loading || (!force && Date.now() - row.at < 60000)) return;
     row.loading = true;
     row.at = Date.now();
@@ -251,14 +225,20 @@ export function createQuotaPage({ store }) {
   }
 
   function sync(force = false) {
-    if (disposed || !visible || document.hidden) return;
-    const active = store.sources.filter(s => s.configured || s.connected);
-    const accounts = active.filter(s => !isCustomSource(s) || s.capabilities?.quota);
-    customSources = active.filter(s => isCustomSource(s) && !s.capabilities?.quota);
-    const ids = new Set(accounts.map(s => s.id));
-    for (const id of rows.keys()) {
-      if (!ids.has(id)) rows.delete(id);
+    if (disposed) return;
+    const accounts = store.sources.filter(source =>
+      source.enabled && source.capabilities?.quota && (source.configured || source.connected)
+      && !hiddenSources?.includes(sourceTabId(source.id))
+    );
+    const eligible = new Set(accounts.map(source => source.id));
+    const active = visible && !document.hidden;
+    for (const [id, row] of rows) {
+      if (!eligible.has(id) || (!active && row.loading)) {
+        rows.delete(id);
+        store.invalidate(id, 'quota');
+      }
     }
+    if (!active) return;
     for (const source of accounts) {
       let row = rows.get(source.id);
       if (!row || row.source.identityKey !== source.identityKey || row.source.revision !== source.revision) {
@@ -267,7 +247,7 @@ export function createQuotaPage({ store }) {
       } else {
         row.source = source;
       }
-      if (source.capabilities?.quota) void load(row, force);
+      void load(row, force);
     }
     paint();
   }
@@ -279,27 +259,28 @@ export function createQuotaPage({ store }) {
     sync(true);
   };
   const unsubscribe = store.subscribe(() => sync());
-  const onVisibility = () => { if (!document.hidden) sync(); };
+  const onVisibility = () => sync();
   document.addEventListener('visibilitychange', onVisibility);
 
   return {
     element: root,
-    setVisible(value) {
-      visible = value;
-      root.hidden = !value;
-      clearInterval(timer);
-      if (value) {
-        sync();
-        timer = setInterval(sync, 60000);
+    setVisible(value, exclusions) {
+      hiddenSources = exclusions;
+      if (visible !== value) {
+        visible = value;
+        root.hidden = !value;
+        clearInterval(timer);
+        if (visible) timer = setInterval(sync, 60000);
       }
+      sync();
     },
     dispose() {
       disposed = true;
       clearInterval(timer);
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibility);
+      for (const id of rows.keys()) store.invalidate(id, 'quota');
       rows.clear();
-      customSources = [];
     },
   };
 }

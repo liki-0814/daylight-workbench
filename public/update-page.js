@@ -24,7 +24,7 @@ const busyPhases = new Set(['downloading', 'verifying', 'extracting', 'installin
 const phaseText = { downloading: '正在下载', verifying: '正在校验', extracting: '正在解压并检查签名', installing: '正在安装并重启' };
 const resultText = {
   success: result => result.kind === 'rollback' ? `已回滚到 ${result.to}` : `已更新到 ${result.to}`,
-  failed: result => `${result.kind === 'rollback' ? '回滚' : '更新'}失败，已保持原版本${result.message ? `：${result.message}` : ''}`,
+  failed: result => `${result.kind === 'rollback' ? '回滚' : '更新'}失败${result.message ? `：${result.message}` : ''}`,
   'rolled-back': result => `${result.to} 启动后未通过健康检查，已自动回滚到 ${result.from}`,
 };
 
@@ -94,8 +94,6 @@ export function updateMarkup({ release = null, updater = null, checking = false,
   const mode = updater?.mode || 'notify';
   const note = updateModes.find(item => item.value === mode)?.note || '';
   const supported = updater?.supported === true;
-  const backup = updater?.backup;
-  const rollback = backup ? `<div class="app-update-actions">${actionButton({ label: `回滚到 ${backup.version}`, symbol: 'undo', variant: 'secondary', attrs: { 'data-update-rollback': true, disabled: working || !supported } })}${backup.sameSigner === false ? '<span class="update-inline-note">上一版本的签名与当前不同，回滚后可能需要重新授权。</span>' : ''}</div>` : '';
   const sourceLink = `<a href="${repositoryURL}" target="_blank" rel="noreferrer">liki-0814/daylight-workbench</a>`;
   const signing = ({ 'self-signed': '自签名发布证书', 'ad-hoc': '临时签名', developer: '开发者签名', unsigned: '未签名' })[updater?.current?.signing];
   return `<header class="topbar"><span>工作空间<span class="slash">/</span>更新</span></header>
@@ -119,7 +117,6 @@ export function updateMarkup({ release = null, updater = null, checking = false,
             ${fact('GitHub 仓库', `${sourceLink} <span class="update-inline-actions">${actionButton({ label: '复制地址', symbol: 'copy', variant: 'text', attrs: { 'data-update-copy': true } })}</span>`)}
           </dl>
           ${links.length ? `<div class="app-update-actions">${links.join('')}</div>` : ''}
-          ${rollback}
         </section>
         <section class="settings-panel" aria-label="自动更新">
           ${sectionHeading({title:'自动更新',className:'settings-heading'})}
@@ -155,7 +152,7 @@ function mount(root, { getToken, getRelease, refreshRelease, notify, onChange })
   function focusKey() {
     const active = document.activeElement;
     if (!active || !root.contains(active)) return null;
-    for (const name of ['updateCheck', 'updateDownload', 'updateCancel', 'updateInstall', 'updateDiscard', 'updateCopy', 'updateRollback', 'updateAck', 'segmentValue']) if (name in active.dataset) return [name, active.dataset[name]];
+    for (const name of ['updateCheck', 'updateDownload', 'updateCancel', 'updateInstall', 'updateDiscard', 'updateCopy', 'updateAck', 'segmentValue']) if (name in active.dataset) return [name, active.dataset[name]];
     return null;
   }
   function restoreFocus(key) {
@@ -246,7 +243,6 @@ function mount(root, { getToken, getRelease, refreshRelease, notify, onChange })
     else if ('updateDiscard' in target.dataset) await act('discard');
     else if ('updateAck' in target.dataset) await act('ack');
     else if ('updateCopy' in target.dataset) await copyRepository();
-    else if ('updateRollback' in target.dataset) confirmRestart({ title: `回滚到 ${updater?.backup?.version || '上一版本'}？`, description: 'Daylight 会退出并换回上一个版本，数据不受影响。', label: '回滚并重启', action: 'rollback', body: {} });
   });
   mountSegmentedControl(root, { onChange: async value => { if (updater && updater.mode !== value) await act('mode', { value }); } });
   return {

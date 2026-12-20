@@ -32,7 +32,7 @@
 .update-stack .settings-facts dd { font-size: var(--font-body-size); }
 .update-inline-actions { display: inline-flex; vertical-align: middle; margin-inline-start: var(--space-2); }
 .update-stack a { color: var(--accent-ink); }
-.update-live, .update-empty, .update-mode-note, .update-inline-note, .update-notice {
+.update-live, .update-empty, .update-mode-note, .update-notice {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-caption-size);
