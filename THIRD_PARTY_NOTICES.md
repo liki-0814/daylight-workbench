@@ -22,3 +22,9 @@ the bundled packages' license files and includes Daylight's notices.
 
 Node.js, Pi, Codex CLI, Qoder CLI, Grok CLI and AGY are external installations. Their
 licenses and service terms apply separately.
+
+## Source icons
+
+The Codex, Antigravity and Kimi icons come from [Lobe Icons](https://github.com/lobehub/lobe-icons) under the [MIT license](licenses/lobe-icons-LICENSE). The Copilot icon comes from [GitHub Octicons](https://github.com/primer/octicons/blob/main/icons/copilot-24.svg) under the [MIT license](licenses/octicons-LICENSE).
+
+[QwenWork](https://qwenwork.cn/), [WorkBuddy](https://www.workbuddy.cn/), [Qoder](https://qoder.com/) and [Grok](https://grok.com/) use their respective product marks to identify integrations. All brand marks belong to their respective owners.

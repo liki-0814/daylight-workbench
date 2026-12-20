@@ -156,28 +156,12 @@
 .source-manager-drawer .source-manager-toggle:hover {
   background: var(--hover-tint);
 }
-.source-manager-icon {
-  display: inline-grid;
-  place-items: center;
+.source-manager-drawer .source-brand {
+  display: block;
   flex: none;
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-control);
-  background: var(--soft);
-  color: var(--muted);
-  border: 1px solid var(--line);
-  font-size: var(--font-caption-size);
-  line-height: 1;
-  font-weight: 600;
-}
-.source-manager-icon.is-glyph .icon {
-  width: 15px;
-  height: 15px;
-}
-.source-manager-row[data-enabled="true"] .source-manager-icon {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  border-color: var(--accent-border);
+  object-fit: contain;
 }
 .source-manager-name {
   flex: 1;
@@ -219,9 +203,6 @@
   }
   .proxy-drawer.source-manager-drawer.is-closing {
     animation: source-manager-exit 140ms ease-in forwards;
-  }
-  .source-manager-icon {
-    transition: background-color var(--switch-fade-duration) var(--switch-fade-ease), color var(--switch-fade-duration) var(--switch-fade-ease), border-color var(--switch-fade-duration) var(--switch-fade-ease);
   }
   .source-manager-drawer .source-manager-toggle {
     transition: background-color var(--switch-fade-duration) var(--switch-fade-ease);

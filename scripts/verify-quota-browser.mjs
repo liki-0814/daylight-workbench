@@ -25,6 +25,7 @@ const quotaRequests = [];
 const saves = [];
 let view = { version: 1, hiddenSources: ['future-source'] };
 let saveMode = 'normal';
+let pendingSave;
 const enabled = id => !view.hiddenSources.includes(sourceTabId(id));
 const selected = ['qoder-cn', 'workbuddy', 'custom'];
 const selectedHidden = ['future-source', ...proxySourceTabs.filter(t => !selected.includes(t.id)).map(t => t.id)];
@@ -127,6 +128,7 @@ try {
       if (request.method() === 'POST') {
         const update = request.postDataJSON();
         saves.push(update);
+        if (pendingSave) await pendingSave.promise;
         if (saveMode === 'conflict') view = { ...view, version: view.version + 1 };
         if (update.version !== view.version) return route.fulfill({ status: 409, json: { error: conflict } });
         view = { version: view.version + 1, hiddenSources: update.hiddenSources };
@@ -323,7 +325,51 @@ try {
   const trigger = page.getByRole('button', { name: '来源管理', exact: true });
   const drawer = page.getByRole('dialog', { name: '来源管理', exact: true });
   const toggle = name => drawer.getByRole('switch', { name, exact: true });
-  const waitToggle = (name, checked) => toggle(name).and(drawer.locator(checked ? ':enabled:checked' : ':enabled:not(:checked)')).waitFor();
+  const waitToggle = (name, checked) => toggle(name).and(drawer.locator(
+    ':enabled:not([aria-busy="true"]):not([aria-disabled="true"])' + (checked ? ':checked' : ':not(:checked)')
+  )).waitFor();
+  const sourceIds = proxySourceTabs.map(t => t.id);
+  const rows = drawer.locator('[data-source-row]');
+  const assertOrder = async () => {
+    const expected = [...sourceIds.filter(enabled), ...sourceIds.filter(id => !enabled(id))];
+    const actual = await rows.evaluateAll(items => items.map(row => row.dataset.sourceRow));
+    assert.deepEqual(actual, expected, 'enabled sources precede disabled sources in original order');
+    const tabs = await page.locator('#proxy-source-tabs [role="tab"]').evaluateAll(items => items.map(t => t.dataset.segmentValue));
+    assert.deepEqual(tabs.filter(id => sourceIds.includes(id)), sourceIds, 'drawer sort must not reorder provider tabs');
+    return actual;
+  };
+  const assertBrands = async () => {
+    const images = drawer.locator('img.source-brand');
+    assert.equal(await images.count(), 10);
+    assert.equal(await drawer.locator('.source-manager-icon').count(), 0);
+    const brands = await rows.evaluateAll(items => Promise.all(items.map(async row => {
+      const id = row.dataset.sourceRow;
+      const img = row.querySelector('img.source-brand');
+      if (!img || row.querySelectorAll('img').length !== 1) throw Error('Expected one brand image for ' + id);
+      await img.decode();
+      const box = img.getBoundingClientRect();
+      const css = getComputedStyle(img);
+      const url = new URL(img.currentSrc);
+      const local = img.currentSrc.startsWith('data:image/') || url.origin === location.origin;
+      return {
+        id, client: img.dataset.client, text: row.textContent.trim(), local,
+        decoded: img.complete && img.naturalWidth > 0 && img.naturalHeight > 0,
+        visible: img.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+        size: [box.width, box.height],
+        inset: ['Top', 'Right', 'Bottom', 'Left'].some(side =>
+          parseFloat(css['padding' + side]) > 0 || parseFloat(css['border' + side + 'Width']) > 0),
+      };
+    })));
+    const unique = await images.evaluateAll(items => new Set(items.map(img => img.currentSrc)).size);
+    assert.equal(unique, 9, 'only the two Qoder regions share an icon');
+    for (const brand of brands) {
+      const { id, client, text, local, decoded, visible, size, inset } = brand;
+      assert.equal(client, id === 'qoder-cn' ? 'qoder' : id, id);
+      assert.equal(text, proxySourceTabs.find(t => t.id === id).name, 'unexpected placeholder for ' + id);
+      assert.ok(local && decoded && visible && !inset, JSON.stringify(brand));
+      assert.deepEqual(size, [28, 28], id);
+    }
+  };
   const open = async () => {
     await trigger.click();
     await drawer.waitFor();
@@ -339,6 +385,8 @@ try {
     await page.setViewportSize({ width, height });
     await page.screenshot({ path: path.join(output, `quota-selected-${width}.png`), fullPage: true });
     await open();
+    assert.deepEqual((await assertOrder()).slice(0, selected.length), selected);
+    await assertBrands();
     assert.equal(await drawer.getByRole('switch').count(), proxySourceTabs.length);
     assert.equal(await drawer.getByRole('checkbox').count(), 0);
     assert.equal(await drawer.getByRole('button', { name: /保存|全部显示|全选|确认/ }).count(), 0);
@@ -353,6 +401,8 @@ try {
     await close();
   }
   assert.equal(saves.length, 0);
+  checks.push('ten 28 × 28 local source images decode without text placeholders at four widths');
+  checks.push('Qoder CN, WorkBuddy and custom lead the drawer while provider tabs retain their original order');
   checks.push('right drawer uses accessible switches and Escape restores focus without a write at all four widths');
 
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -365,18 +415,36 @@ try {
     const start = saves.length;
     saveMode = outcome;
     const control = toggle(name);
+    const originalOrder = await assertOrder();
+    pendingSave = Promise.withResolvers();
     await control.focus();
-    const [response] = await Promise.all([
-      viewResponse('POST'),
-      ...(outcome === 'conflict' ? [viewResponse('GET')] : []),
+    await Promise.all([
+      page.waitForRequest(r => new URL(r.url()).pathname === '/api/proxy/view' && r.method() === 'POST'),
       page.keyboard.press('Space'),
     ]);
+    assert.equal(await control.getAttribute('aria-busy'), 'true');
+    assert.ok(await control.evaluate(el => el === document.activeElement));
+    assert.deepEqual(await assertOrder(), originalOrder, 'pending save must not move rows');
+    const responses = [viewResponse('POST')];
+    if (outcome === 'conflict') responses.push(viewResponse('GET'));
+    pendingSave.resolve();
+    pendingSave = null;
+    const [response] = await Promise.all(responses);
     saveMode = 'normal';
     assert.equal(response.status(), outcome === 'conflict' ? 409 : 200);
     await waitToggle(name, outcome === 'conflict' ? wasEnabled : !wasEnabled);
     assert.equal(saves.length, start + 1);
     assert.deepEqual({ ...saves[start], hiddenSources: [...saves[start].hiddenSources].sort() }, { version: before.version, hiddenSources: hidden.sort() });
     assert.equal(await page.getByRole('dialog').count(), 1);
+    const order = await assertOrder();
+    if (outcome === 'conflict') assert.deepEqual(order, originalOrder);
+    else assert.notEqual(order.indexOf(id), originalOrder.indexOf(id), 'saved toggle should move immediately');
+    assert.ok(await control.evaluate(el => el === document.activeElement), 'source switch lost focus after save');
+    const index = order.indexOf(id);
+    const forward = index < order.length - 1;
+    await page.keyboard.press(forward ? 'Tab' : 'Shift+Tab');
+    const next = order[index + (forward ? 1 : -1)];
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.sourceSwitch), next, 'keyboard order must follow displayed rows');
   };
 
   await open();
@@ -424,6 +492,7 @@ try {
   assert.deepEqual(await accountIds(), [...selectedRows].sort());
   assert.deepEqual([...view.hiddenSources].sort(), [...selectedHidden].sort());
   assert.equal(saves.length, 3);
+  checks.push('pending saves and 409 keep row positions, successful changes reorder immediately and keyboard focus follows the switch');
   assert.deepEqual(quotaRequests.filter(id => excluded.includes(id)), []);
   assert.deepEqual(requestedSince(firstSelected), [...selectedRows].sort());
   checks.push('Pi sync warning keeps the committed source selection, preserves unknown IDs and restores only eligible custom balances');
@@ -432,6 +501,7 @@ try {
   await writeFile(path.join(output, 'report.json'), JSON.stringify({ checks, errors, saves, quotaRequests, scope: 'isolated browser with synthetic quota responses' }, null, 2));
   console.log(JSON.stringify({ passed: checks.length, errors, output }));
 } finally {
+  pendingSave?.resolve();
   hold?.resolve();
   await browser?.close();
   await closeWorkbench(server);

@@ -3,10 +3,9 @@ import {createProxyDrawer} from '../components/proxy-drawer.js';
 import {esc} from '../components/html.js';
 import {actionButton} from '../components/button.js';
 import {toggleSwitch} from '../components/switch.js';
-import {icon} from '../components/icons.js';
 import {clientIcon} from '../components/client-icons.js';
 import {segmentedControl,mountSegmentedControl,setSegmentedValue,segmentKeyboardValue} from '../components/segmented-control.js';
-import {proxySources,proxySourceTabs} from '../../core/proxy-sources.js';
+import {proxySourceTabs} from '../../core/proxy-sources.js';
 
 export const proxyTabs=[
  ...proxySourceTabs,
@@ -14,15 +13,42 @@ export const proxyTabs=[
  {id:'quota',name:'账户额度',kind:'utility'},
  {id:'statistics',name:'使用统计',kind:'utility'},
 ];
-const sourceMeta=new Map(proxySources.map(source=>[source.id,source]));
 export function visibleTabs(tabs,hiddenSources=[]){return tabs.filter(tab=>tab.kind==='utility'||!hiddenSources.includes(tab.id));}
 export function resolveTab(tabs,selected){return tabs.some(tab=>tab.id===selected)?selected:tabs[0]?.id;}
 export function keyboardTab(tabs,selected,key){return segmentKeyboardValue(tabs.map(tab=>({...tab,value:tab.id})),selected,key);}
-function sourceIconMarkup(tab){
- if(tab.kind==='source')return `<span class="source-manager-icon is-glyph" aria-hidden="true">${icon('plug')}</span>`;
- const logo=clientIcon(tab.id==='qoder-cn'?'qoder':tab.id,'source-brand');
- const mark=sourceMeta.get(tab.id)?.mark||tab.name.slice(0,1);
- return `<span class="source-manager-icon" aria-hidden="true">${logo||esc(mark)}</span>`;
+const sourceIconMarkup=tab=>clientIcon(tab.id==='qoder-cn'?'qoder':tab.id,'source-brand');
+function sortManagedTabs(managedTabs,hiddenSources){
+ if(!Array.isArray(hiddenSources))return managedTabs;
+ const hidden=new Set(hiddenSources),enabled=[],disabled=[];
+ for(const tab of managedTabs)(hidden.has(tab.id)?disabled:enabled).push(tab);
+ return [...enabled,...disabled];
+}
+function reorderSourceRows(list,orderedIds,keepId){
+ if(!list)return;
+ const byId=new Map([...list.children].map(row=>[row.dataset.sourceRow,row]));
+ const desired=orderedIds.map(id=>byId.get(id)).filter(Boolean);
+ if(desired.length!==list.children.length||desired.every((row,index)=>list.children[index]===row))return;
+ const anchorIndex=keepId?orderedIds.indexOf(keepId):-1;
+ if(anchorIndex>=0&&byId.has(keepId)){
+  const anchor=byId.get(keepId);
+  let beforeRef=anchor;
+  for(let i=anchorIndex-1;i>=0;i--){
+   const row=desired[i];
+   if(beforeRef.previousElementSibling!==row)list.insertBefore(row,beforeRef);
+   beforeRef=row;
+  }
+  let afterRef=anchor;
+  for(let i=anchorIndex+1;i<desired.length;i++){
+   const row=desired[i];
+   if(afterRef.nextElementSibling!==row)list.insertBefore(row,afterRef.nextElementSibling);
+   afterRef=row;
+  }
+  return;
+ }
+ for(let i=0;i<desired.length;i++){
+  const row=desired[i];
+  if(list.children[i]!==row)list.insertBefore(row,list.children[i]||null);
+ }
 }
 
 export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
@@ -31,7 +57,7 @@ export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
  element.innerHTML=`<div class="proxy-navigation-row">${segmentedControl({id:'proxy-source-tabs',label:'反向代理页面',value:tabs[0]?.id,mode:'tabs',className:'proxy-tabs',hidden:true,options:tabs.map(tab=>({value:tab.id,label:tab.name,id:'proxy-tab-'+tab.id,controls:'proxy-panel-'+tab.id}))})}${actionButton({label:'来源管理',attrs:{'data-source-display':true}})}</div><p class="proxy-hint sr-only" data-navigation-status role="status">正在读取来源管理设置…</p>`;
  const $=selector=>element.querySelector(selector),trigger=$('[data-source-display]'),tablist=$('[role=tablist]'),navStatus=$('[data-navigation-status]');
  const drawer=createProxyDrawer(element);drawer.element.classList.add('source-manager-drawer');
- const drawerMarkup=`<div class="proxy-drawer-form"><header class="dialog-header proxy-drawer-header source-manager-header"><div class="source-manager-heading"><h2 id="source-manager-title">来源管理</h2><p class="source-manager-summary" data-display-count role="status">正在读取…</p></div><button type="button" data-close aria-label="关闭"></button></header><div class="form-body proxy-drawer-body source-manager-body"><div class="source-manager-feedback" data-display-feedback hidden><p class="proxy-error" data-display-error role="alert" hidden></p><p class="source-manager-status" data-display-status role="status" hidden></p>${actionButton({label:'重新读取',className:'small-button',attrs:{'data-display-reload':true,hidden:true}})}</div><ul class="source-manager-list" aria-label="来源开关">${managedTabs.map(tab=>`<li class="source-manager-row" data-source-row="${esc(tab.id)}" data-enabled="false">${toggleSwitch({labelHtml:`${sourceIconMarkup(tab)}<span class="source-manager-name">${esc(tab.name)}</span>`,labelPosition:'start',compact:true,ariaLabel:tab.name,className:'source-manager-toggle',inputAttrs:{value:tab.id,'data-source-switch':tab.id,disabled:true}})}</li>`).join('')}</ul></div><footer class="source-manager-footer"><p>关闭来源会停止转发和额度查询，账号保持登录。Pi 自动同步时会移除该来源独有的模型。</p></footer></div>`;
+ const buildDrawerMarkup=()=>`<div class="proxy-drawer-form"><header class="dialog-header proxy-drawer-header source-manager-header"><div class="source-manager-heading"><h2 id="source-manager-title">来源管理</h2><p class="source-manager-summary" data-display-count role="status">正在读取…</p></div><button type="button" data-close aria-label="关闭"></button></header><div class="form-body proxy-drawer-body source-manager-body"><div class="source-manager-feedback" data-display-feedback hidden><p class="proxy-error" data-display-error role="alert" hidden></p><p class="source-manager-status" data-display-status role="status" hidden></p>${actionButton({label:'重新读取',className:'small-button',attrs:{'data-display-reload':true,hidden:true}})}</div><ul class="source-manager-list" aria-label="来源开关">${sortManagedTabs(managedTabs,snapshot?.hiddenSources).map(tab=>`<li class="source-manager-row" data-source-row="${esc(tab.id)}" data-enabled="false">${toggleSwitch({labelHtml:`${sourceIconMarkup(tab)}<span class="source-manager-name">${esc(tab.name)}</span>`,labelPosition:'start',compact:true,ariaLabel:tab.name,className:'source-manager-toggle',inputAttrs:{value:tab.id,'data-source-switch':tab.id,disabled:true}})}</li>`).join('')}</ul></div><footer class="source-manager-footer"><p>关闭来源会停止转发和额度查询，账号保持登录。Pi 自动同步时会移除该来源独有的模型。</p></footer></div>`;
  const d=selector=>drawer.element.querySelector(selector);
  let snapshot,verified=false,selected=tabs[0].id,ready=false,disposed=false,pendingRead,saving=false,savingId=null,pendingHidden=null,readEpoch=0,displayError='',displayStatus='',displayTone='',reloadVisible=false;
  const lifetime=new AbortController();
@@ -59,6 +85,13 @@ export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
   const hidden=activeHidden(),count=d('[data-display-count]');
   const enabledCount=managedTabs.filter(tab=>!hidden.includes(tab.id)).length;
   if(count)count.textContent=snapshot?(verified||saving?`已启用 ${enabledCount} 个来源${saving?" · 正在保存…":""}`:'未能核实最新设置'):(reloadVisible?'暂未读取到设置':'正在读取…');
+  if(!saving&&snapshot){
+   const body=d('.source-manager-body'),scrollTop=body?.scrollTop||0;
+   const active=document.activeElement,keepId=active?.matches?.('[data-source-switch]')?active.value:null;
+   reorderSourceRows(d('.source-manager-list'),sortManagedTabs(managedTabs,snapshot.hiddenSources).map(tab=>tab.id),keepId);
+   if(keepId&&active.matches(':focus-visible'))active.closest('[data-source-row]')?.scrollIntoView({block:'nearest'});
+   else if(body&&body.scrollTop!==scrollTop)body.scrollTop=scrollTop;
+  }
   for(const tab of managedTabs){
    const row=d(`[data-source-row="${CSS.escape(tab.id)}"]`),input=d(`[data-source-switch="${CSS.escape(tab.id)}"]`);
    if(!row||!input)continue;
@@ -159,7 +192,7 @@ export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
  }
  function openDrawer(){
   if(drawer.element.open)return;
-  drawer.open(drawerMarkup,{titleId:'source-manager-title',returnFocus:trigger,trackDirty:false,allowCloseWhileBusy:true});
+  drawer.open(buildDrawerMarkup(),{titleId:'source-manager-title',returnFocus:trigger,trackDirty:false,allowCloseWhileBusy:true});
   bindDrawer();
   if(saving||pendingRead){syncDrawer();return;}
   void read({fromDrawer:true});
