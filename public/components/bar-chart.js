@@ -1,4 +1,5 @@
 import { actionButton } from './button.js';
+import { revealWithin } from './focus.js';
 const ns = 'http://www.w3.org/2000/svg';
 export function createBarChart({ label, onSelect = () => {}, valueLabel = '专注计时' }) {
   const element = document.createElement('section'); element.className = 'ui-bar-chart'; element.setAttribute('aria-label', label);
@@ -28,6 +29,16 @@ export function createBarChart({ label, onSelect = () => {}, valueLabel = '专�
     if(focused){const groups=[...svg.querySelectorAll('[data-chart-key]')];(groups.find(group=>group.dataset.chartKey===activeKey)||groups[0])?.focus({preventScroll:true});}
   }
   svg.addEventListener('click', event => { const group = event.target.closest('[data-chart-key]'); if (group) onSelect(group.dataset.chartKey); }, { signal: abort.signal });
-  svg.addEventListener('keydown', event => { const group = event.target.closest('[data-chart-key]'); if (!group) return; if (['Enter', ' '].includes(event.key)) { event.preventDefault(); onSelect(group.dataset.chartKey); } if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const groups = [...svg.querySelectorAll('[data-chart-key]')], index = groups.indexOf(group); groups[Math.max(0, Math.min(groups.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1)))].focus(); } }, { signal: abort.signal });
+  svg.addEventListener('keydown', event => {
+    const group = event.target.closest('[data-chart-key]');
+    if (!group) return;
+    if (['Enter', ' '].includes(event.key)) { event.preventDefault(); onSelect(group.dataset.chartKey); }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const groups = [...svg.querySelectorAll('[data-chart-key]')], index = groups.indexOf(group);
+    const next = groups[Math.max(0, Math.min(groups.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1)))];
+    next.focus({ preventScroll: true });
+    revealWithin(scroller, next, 'x');
+  }, { signal: abort.signal });
   return { element, update, dispose() { abort.abort(); element.remove(); } };
 }

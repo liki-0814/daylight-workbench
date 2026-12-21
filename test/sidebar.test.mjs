@@ -31,11 +31,20 @@ test('sidebar shows six page tabs, without focus statistics, project lists or sa
   assert.match(sidebarContent({ state: initialState(), view: 'update' }), /data-view="update" aria-current="page"/);
 });
 
-test('sidebar focus reveals partially visible navigation without smooth scrolling', () => {
-  let options;
-  const item = { scrollIntoView(value) { options = value; } };
+test('sidebar reveals clipped items locally and uses only the horizontal navigation on mobile', t => {
+  const sidebar = { overflowY:'auto', scrollTop:8, clientTop:1, clientHeight:90, scrollHeight:140, getBoundingClientRect:()=>({top:10}) };
+  const nav = { scrollLeft:0, clientLeft:0, clientWidth:100, scrollWidth:100, getBoundingClientRect:()=>({left:0}) };
+  const item = { closest:selector=>selector==='.sidebar'?sidebar:nav, getBoundingClientRect:()=>({top:81,bottom:111,left:75,right:125}) };
+  globalThis.getComputedStyle = element => element;
+  t.after(() => { delete globalThis.getComputedStyle; });
   const target = { closest(selector) { return selector === '.page-navigation .nav-item' ? item : null; } };
   revealNavigationItem(target);
-  assert.deepEqual(options, { block:'nearest', inline:'nearest', behavior:'instant' });
+  assert.equal(sidebar.scrollTop,18);
+  assert.equal(nav.scrollLeft,0);
+  sidebar.overflowY='hidden';nav.scrollWidth=200;
+  revealNavigationItem(target);
+  assert.equal(sidebar.scrollTop,18);
+  assert.equal(nav.scrollLeft,25);
   revealNavigationItem({ closest() { return null; } });
+  assert.equal(nav.scrollLeft,25);
 });

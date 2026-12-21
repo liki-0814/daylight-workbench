@@ -3,32 +3,15 @@
   font-size: var(--font-caption-size);
   line-height: var(--font-caption-line);
 }
-.ai-card-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  justify-content: flex-end;
-}
 .ai-settings {
-  container: preferences / inline-size;
   overflow-wrap: anywhere;
 }
 .ai-settings form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--form-field-gap);
+  width: 100%;
+  gap: 0;
 }
-.ai-settings :is(label, .select-field) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--field-label-gap);
-  font-size: var(--font-label-size);
-  color: var(--muted);
-  margin: 0;
-  line-height: var(--font-label-line);
-}
-.ai-settings .select-label { margin: 0; color: inherit; font-weight: inherit; }
 .ai-settings :is(.ai-setting-hint, .ai-card-actions, .ai-model-warning) { margin: 0; }
 .ai-model-group {
   display: grid;
@@ -37,7 +20,6 @@
   min-width: 0;
 }
 .ai-model-warning {
-  max-width: var(--form-control-max-width);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--warning-border);
   border-radius: var(--radius-control);
@@ -49,7 +31,7 @@
 }
 .ai-settings [data-access-hint] { color: var(--warning); }
 .ai-settings-status { flex: 1 1 12rem; min-width: 0; }
-.ai-settings [data-detect] { justify-self: start; }
+.ai-card-actions [type="submit"] { margin-left: auto; }
 .ai-settings input:not([type=hidden]) {
   width: 100%;
   min-width: 0;
@@ -62,13 +44,13 @@
   font-size: var(--font-control-size);
   line-height: var(--font-control-line);
 }
-@container preferences (min-width: 30rem) {
-  .ai-settings :is(label, .select-field) {
-    grid-template-columns: var(--form-label-width) minmax(0, var(--form-control-max-width));
-    column-gap: var(--form-label-gap);
-    align-items: center;
-  }
-  .ai-settings :is([data-detect], .ai-setting-hint, .ai-model-warning) { margin-inline-start: calc(var(--form-label-width) + var(--form-label-gap)); }
+.ai-settings input:not([type=hidden]):hover:not(:disabled) {
+  border-color: var(--control-border-hover);
+}
+.ai-settings input:not([type=hidden]):focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-halo);
 }
 
 .ai-markdown > :first-child { margin-top: 0; }

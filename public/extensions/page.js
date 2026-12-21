@@ -4,6 +4,7 @@ import { createExtensionsController } from './controller.js';
 import { extensionPlanContent } from './review.js';
 import { extensionsRoute } from '../routes.js';
 import { esc } from '../components/html.js';
+import { restoreScrollY, revealWithin } from '../components/focus.js';
 import { actionButton } from '../components/button.js';
 import { sectionHeading, refreshButton, setRefreshState } from '../components/section.js';
 import { segmentedControl, mountSegmentedControl } from '../components/segmented-control.js';
@@ -96,8 +97,30 @@ export function createExtensionsPage({ getToken, onChanged }) {
     const pending = group.shared && group.bindings.some(binding => binding.state === 'not_connected');
     return `<h3>软件接入${pending ? actionButton({ label: '全部接入', variant: 'text', attrs: { 'data-connect-all': 'mcp', 'data-connect-id': group.shared.id } }) : ''}</h3>${sharedLink}${rows || chooseClientsPrompt}`;
   }
-  function findMcpControl(data, area) {
-    return [...$(area === 'list' ? '.extension-list' : '.extension-detail').querySelectorAll('[data-mcp-binding-toggle]')].find(input => input.dataset.server === data.server && input.dataset.client === data.client);
+  function controlSelector(control) {
+    const data = control.dataset;
+    if (data.bindingToggle !== undefined) return `[data-binding-toggle][data-skill="${CSS.escape(data.skill)}"][data-client="${CSS.escape(data.client)}"]`;
+    if (data.mcpBindingToggle !== undefined) return `[data-mcp-binding-toggle][data-server="${CSS.escape(data.server)}"][data-client="${CSS.escape(data.client)}"]`;
+    if (data.mcpLocalToggle) return `[data-mcp-local-toggle="${CSS.escape(data.mcpLocalToggle)}"]`;
+    if (data.cliSelection !== undefined) return `[data-cli-selection][data-client="${CSS.escape(data.client)}"]`;
+    if (data.extensionId) return `[data-extension-id="${CSS.escape(data.extensionId)}"]`;
+    if (data.mcpToggle !== undefined) return '[data-mcp-toggle]';
+    if (control.matches('#extension-file-select .select-trigger')) return '#extension-file-select .select-trigger';
+    return '';
+  }
+  async function applyToggle(control, action) {
+    const area = control.closest('.extension-list, .extension-detail'), selector = controlSelector(control);
+    control.disabled = true;
+    setError(null);
+    try { await applyDirect(action); }
+    catch (error) { setError(error); }
+    finally {
+      // A failed request or unchanged snapshot leaves the original node in place.
+      control.disabled = false;
+      if (visible && document.activeElement === document.body && area.getClientRects().length) {
+        area.querySelector(selector)?.focus({ preventScroll: true });
+      }
+    }
   }
   async function toggleMcpBinding(input) {
     if (mcpPreviewing) return;
@@ -105,32 +128,17 @@ export function createExtensionsPage({ getToken, onChanged }) {
     if (!group || !binding || binding.state === 'conflict') return;
     const connected = binding.state === 'connected';
     input.checked = connected;
-    const data = { ...input.dataset }, area = input.closest('.extension-list') ? 'list' : 'detail';
-    const restore = () => {
-      mcpPreviewing = false; renderList(); if (selected) renderDetail();
-      if (visible) findMcpControl(data, area)?.focus({ preventScroll: true });
-    };
-    mcpPreviewing = true; input.disabled = true; setError(null);
-    try { await applyDirect(connected ? { type: 'mcp.archive', id: binding.installation.id } : { type: 'mcp.install', id: group.shared.id, clientId: binding.clientId }); }
-    catch (error) { setError(error); }
-    finally { restore(); }
+    mcpPreviewing = true;
+    try { await applyToggle(input, connected ? { type: 'mcp.archive', id: binding.installation.id } : { type: 'mcp.install', id: group.shared.id, clientId: binding.clientId }); }
+    finally { mcpPreviewing = false; }
   }
   async function toggleLocalMcp(button) {
     if (mcpPreviewing) return;
     const item = state.servers.find(server => server.id === button.dataset.mcpLocalToggle);
     if (!item?.toggleSupported) return;
-    const id = item.id, enabled = !item.enabled;
-    const restore = () => {
-      mcpPreviewing = false; renderList(); if (selected) renderDetail();
-      if (visible) [...$('.extension-list').querySelectorAll('[data-mcp-local-toggle]')].find(control => control.dataset.mcpLocalToggle === id)?.focus({ preventScroll: true });
-    };
-    mcpPreviewing = true; button.disabled = true; setError(null);
-    try { await applyDirect({ type: 'mcp.toggle', id, enabled }); }
-    catch (error) { setError(error); }
-    finally { restore(); }
-  }
-  function findBindingControl(data, area) {
-    return [...$(area === 'list' ? '.extension-list' : '.extension-detail').querySelectorAll('[data-binding-toggle]')].find(input => input.dataset.skill === data.skill && input.dataset.client === data.client);
+    mcpPreviewing = true;
+    try { await applyToggle(button, { type: 'mcp.toggle', id: item.id, enabled: !item.enabled }); }
+    finally { mcpPreviewing = false; }
   }
   async function toggleBinding(input) {
     if (bindingPreviewing) return;
@@ -138,15 +146,9 @@ export function createExtensionsPage({ getToken, onChanged }) {
     if (!binding) return;
     const connected = ['managed', 'existing'].includes(binding.state);
     input.checked = connected;
-    const data = { ...input.dataset }, area = input.closest('.extension-list') ? 'list' : 'detail';
-    const restore = () => {
-      bindingPreviewing = false; renderList(); if (selected) renderDetail();
-      if (visible) findBindingControl(data, area)?.focus();
-    };
-    bindingPreviewing = true; input.disabled = true; setError(null);
-    try { await applyDirect({ type: connected ? 'binding.disconnect' : 'binding.connect', id: skill.id, clientId: binding.clientId, ...(binding.state === 'existing' ? { includeExisting: true } : {}) }); }
-    catch (error) { setError(error); }
-    finally { restore(); }
+    bindingPreviewing = true;
+    try { await applyToggle(input, { type: connected ? 'binding.disconnect' : 'binding.connect', id: skill.id, clientId: binding.clientId, ...(binding.state === 'existing' ? { includeExisting: true } : {}) }); }
+    finally { bindingPreviewing = false; }
   }
   async function applyDirect(action) {
     const plan = await client.prepare(action);
@@ -195,19 +197,15 @@ export function createExtensionsPage({ getToken, onChanged }) {
     if (selectionPreviewing) return;
     const item = state.clients.find(item => item.id === control.dataset.client);
     if (!item) return;
-    const area = control.closest('.extension-list') ? '.extension-list' : '.extension-detail';
     if (control.type === 'checkbox') control.checked = item.selected;
-    const restore = () => {
-      selectionPreviewing = false; renderList(); if (selected) renderDetail();
-      if (visible) [...$(area).querySelectorAll('[data-cli-selection]')].find(input => input.dataset.client === item.id)?.focus();
-    };
-    selectionPreviewing = true; control.disabled = true; setError(null);
-    try { await applyDirect({ type: 'client.select', clientId: item.id, selected: !item.selected }); }
-    catch (error) { setError(error); }
-    finally { restore(); }
+    selectionPreviewing = true;
+    try { await applyToggle(control, { type: 'client.select', clientId: item.id, selected: !item.selected }); }
+    finally { selectionPreviewing = false; }
   }
   function setError(error) { $('[data-error]').textContent = error?.message || ''; }
+  let listTop;
   function changeRoute(next, replace = false) {
+    if (next.id !== undefined && next.id !== route.id) listTop = undefined;
     route = { ...route, ...next };
     history[replace ? 'replaceState' : 'pushState'](null, '', '/' + extensionsRoute(route)); renderClientFilter(); renderTabs(); renderList(); void loadDetail();
   }
@@ -227,7 +225,6 @@ export function createExtensionsPage({ getToken, onChanged }) {
   function renderList() {
     if (!state) { listMarkup = undefined; $('.extension-list').innerHTML = `<p class="extension-empty">${readFailure ? '扩展来源读取失败。请重新扫描后再试。' : '正在读取扩展来源…'}</p>`; return; }
     const needle = (route.query || '').toLowerCase();
-    const focus = $('.extension-list').contains(document.activeElement) ? document.activeElement?.dataset : null;
     const list = route.tab === 'mcp' ? currentMcpGroups() : state[category().collection];
     const filtered = list.filter(item => {
       const text = route.tab === 'mcp' ? [item.key, ...item.members.flatMap(server => [server.name, server.command, server.url, server.sourcePath])] : [item.name, item.description, item.relativePath, item.command, item.url, item.note];
@@ -243,16 +240,17 @@ export function createExtensionsPage({ getToken, onChanged }) {
       const active = route.tab === 'mcp' ? item.members.some(server => server.id === route.id) : item.id === route.id;
       const probe = item.shared?.lastProbe, probeText = probe ? ' · ' + (probe.stale ? '上次' : '') + (({succeeded:'握手成功',failed:'检测失败',running:'正在检测',cancelled:'已取消',timed_out:'检测超时'})[probe.status] || '尚未检测') : '';
       const summary = route.tab === 'skills' ? item.valid ? item.description : item.problem : route.tab === 'mcp' ? (item.shared ? (item.shared.enabled ? '配置启用' : '配置禁用') + ' · ' + item.transport + probeText : item.installations.length + ' 个软件 · ' + item.transport) : item.command + ' · ' + ({native:'MCP 直接管理',manual:'MCP 仅生成片段',unsupported:'MCP 未接入'}[item.mcpMode] || 'MCP 未接入');
-      const origin = route.tab === 'mcp' ? (item.shared ? '共享来源' : '软件本地配置') + ' · ' + item.installations.length + ' 个软件' : item.scope === 'client' ? state.clients.find(client => client.id === item.clientId)?.name + ' · 本地配置' : '共享来源';
-      return `<div class="extension-row ${active ? 'selected' : ''}"><button type="button" class="extension-row-open" data-extension-id="${esc(item.id)}" ${active ? 'aria-current="true"' : ''}>${route.tab === 'clients' ? clientMark(item) : ''}<span class="extension-row-copy"><strong>${esc(item.name)}</strong><span title="${esc(summary)}">${esc(summary)}</span>${route.tab !== 'clients' ? `<small>${esc(origin)}${item.relativePath ? ' · ' + esc(item.relativePath) : ''}</small>` : ''}</span></button><div class="extension-row-status">${route.tab === 'skills' ? item.bindings.map(binding => bindingControl(item, binding, true)).join('') : route.tab === 'mcp' ? mcpRowStatus(item) : toggleSwitch({ compact: true, checked: item.selected, label: item.selected ? '已接入' : '未接入', labelPosition: 'start', ariaLabel: item.name + ' · 接入 CLI', className: 'extension-binding-control', inputAttrs: { 'data-cli-selection': true, 'data-client': item.id } })}</div></div>`;
+      const origin = route.tab === 'mcp' ? (item.shared ? '共享来源 · ' + item.installations.length + ' 个软件' : '软件本地配置') : '';
+      return `<div class="extension-row ${active ? 'selected' : ''}"><button type="button" class="extension-row-open" data-extension-id="${esc(item.id)}" ${active ? 'aria-current="true"' : ''}>${route.tab === 'clients' ? clientMark(item) : ''}<span class="extension-row-copy"><strong>${esc(item.name)}</strong><span title="${esc(summary)}">${esc(summary)}</span>${origin ? `<small>${esc(origin)}</small>` : ''}</span></button><div class="extension-row-status">${route.tab === 'skills' ? item.bindings.map(binding => bindingControl(item, binding, true)).join('') : route.tab === 'mcp' ? mcpRowStatus(item) : toggleSwitch({ compact: true, checked: item.selected, label: item.selected ? '已接入' : '未接入', labelPosition: 'start', ariaLabel: item.name + ' · 接入 CLI', className: 'extension-binding-control', inputAttrs: { 'data-cli-selection': true, 'data-client': item.id } })}</div></div>`;
     }).join('')}${!filtered.length ? `<p class="extension-empty">${route.tab === 'clients' && !needle && !route.client && !route.problems ? '暂未识别到本机 CLI。安装受支持的 CLI 后重新扫描，或点「添加 CLI」登记有效的可执行命令。' : '没有匹配项。可调整搜索或筛选。'}</p>` : ''}${state.diagnostics.length ? `<details class="extension-static-diagnostics"><summary>静态问题 ${state.diagnostics.length} 项</summary>${state.diagnostics.map(problem => `<p>${esc(problem.message)}${problem.path ? ' · ' + esc(problem.path) : ''}${problem.skippedBranches > 1 ? ' · 共 ' + problem.skippedBranches + ' 处分支' : ''}</p>`).join('')}</details>` : ''}`;
     if (markup === listMarkup) return;
-    const disclosures = [...$('.extension-list').querySelectorAll('details')].map(details=>details.open);
-    $('.extension-list').innerHTML = markup; listMarkup = markup;
-    [...$('.extension-list').querySelectorAll('details')].forEach((details,index)=>{if(disclosures[index]!==undefined)details.open=disclosures[index];});
-    if (focus?.bindingToggle !== undefined) findBindingControl(focus, 'list')?.focus({preventScroll:true});
-    else if (focus?.mcpBindingToggle !== undefined) findMcpControl(focus, 'list')?.focus({preventScroll:true});
-    else if (focus?.extensionId) [...element.querySelectorAll('[data-extension-id]')].find(item => item.dataset.extensionId === focus.extensionId)?.focus({preventScroll:true});
+    const host = $('.extension-list'), top = window.scrollY;
+    const focusKey = host.contains(document.activeElement) && controlSelector(document.activeElement);
+    const disclosures = [...host.querySelectorAll('details')].map(details=>details.open);
+    host.innerHTML = markup; listMarkup = markup;
+    [...host.querySelectorAll('details')].forEach((details,index)=>{if(disclosures[index]!==undefined)details.open=disclosures[index];});
+    if (focusKey) host.querySelector(focusKey)?.focus({ preventScroll: true });
+    restoreScrollY(top);
   }
   async function loadDetail() {
     const id = route.operation || route.id;
@@ -261,29 +259,26 @@ export function createExtensionsPage({ getToken, onChanged }) {
     const ticket = ++detailTicket; $('.extension-detail').hidden = false;
     try {
       const value = route.operation ? await client.operation(id) : await client.detail(id, route.file);
-      if (ticket !== detailTicket || !visible) return; selected = value; detailKey = key; renderDetail();
+      if (ticket !== detailTicket || !visible) return;
+      const sameFile = selected?.kind === 'skill' && selected.id === value.id && selected.file === value.file;
+      selected = value; detailKey = key; renderDetail(sameFile);
     } catch (error) { if (ticket !== detailTicket) return; $('.extension-detail').innerHTML = `<p role="alert">${esc(error.message)}</p><button type="button" class="text-button" data-close-detail>返回清单</button>`; }
   }
-  function renderDetail() {
+  function renderDetail(sameFile = true) {
     const item = selected; if (!item) return;
-    const active = $('.extension-detail').contains(document.activeElement) ? document.activeElement : null;
-    const focusKey = active?.hasAttribute('data-cli-selection')
-      ? `[data-cli-selection][data-client="${CSS.escape(active.dataset.client || '')}"]`
-      : active?.hasAttribute('data-mcp-toggle')
-        ? '[data-mcp-toggle]'
-        : active?.hasAttribute('data-binding-toggle')
-          ? `[data-binding-toggle][data-skill="${CSS.escape(active.dataset.skill || '')}"][data-client="${CSS.escape(active.dataset.client || '')}"]`
-          : active?.hasAttribute('data-mcp-binding-toggle')
-            ? `[data-mcp-binding-toggle][data-server="${CSS.escape(active.dataset.server || '')}"][data-client="${CSS.escape(active.dataset.client || '')}"]`
-            : '';
+    const host = $('.extension-detail'), top = window.scrollY;
+    const focusKey = host.contains(document.activeElement) && controlSelector(document.activeElement);
+    const fileTop = sameFile && host.querySelector('.extension-source-content')?.scrollTop;
     const heading = sectionHeading({ title: item.name || '操作回执', actions: actionButton({ label: '返回清单', variant: 'secondary', attrs: { 'data-close-detail': true } }) });
     let content;
     if (route.operation) content = `<p>状态：${esc(item.status)}</p><p>${esc(item.error || '')}</p><code>${esc(item.requestId)}</code><div class="extension-actions"><button type="button" class="secondary" data-restore-operation="${esc(item.requestId)}" ${item.status === 'applied' && item.steps.length ? '' : 'disabled'}>预览恢复修改前内容</button></div><details><summary>操作与步骤</summary><pre>${esc(JSON.stringify(item, null, 2))}</pre></details>`;
     else if (item.kind === 'skill') content = `<p>${esc(item.description || item.problem)}</p><p class="extension-source">${item.scope === 'client' ? '软件本地来源' : '共享来源'}：${esc(item.sourcePath)}</p><div class="extension-actions"><button type="button" class="secondary" data-edit ${item.readOnly ? "disabled" : ""}>编辑文件</button></div><section><h3>软件接入${item.bindings.some(binding => binding.state === 'not_connected') ? actionButton({ label: '全部接入', variant: 'text', attrs: { 'data-connect-all': 'skill', 'data-connect-id': item.id } }) : ''}</h3>${item.bindings.map(binding => bindingRow(item, binding)).join('') || chooseClientsPrompt}</section><p>MCP 依赖：${item.dependencies === null ? '未声明' : item.dependencies.length ? item.dependencies.map(id => esc(state.servers.find(server => server.id === id)?.name || id + '（不存在）')).join('、') : '明确声明为空'}</p>${!item.readOnly ? selectField({ id: 'extension-file-select', name: 'file', label: '查看 Skill 文件', value: item.file, compact: true, options: item.files.filter(file => !file.linked).map(file => ({ value: file.path, label: file.path })) }) : ''}<pre class="extension-source-content">${esc(item.content || '（空文件）')}</pre><button type="button" class="text-button danger-button" data-archive>${item.linked ? '移除软件链接，保留源文件' : item.scope === 'client' ? '归档本地 Skill' : '归档主 Skill，影响使用它的软件'}</button>`;
     else if (item.kind === 'mcp') content = `<p>${item.transport === 'stdio' ? '本地命令（stdio）' : 'HTTP 服务'} · ${item.enabled ? '配置启用' : '配置禁用'} · ${esc(item.scope === 'client' ? state.clients.find(client => client.id === item.clientId)?.name + ' 用户级' : '共享来源')}</p><p>保存配置不会启动服务。${item.scope === 'client' ? '在对应 CLI 中刷新并核对实际发现结果。' : '共享来源可接入支持的软件。'}</p>${item.secretKeys?.length ? '<p>已有环境变量或请求头值已隐藏，编辑时会保留。</p>' : ''}<div class="extension-actions"><button type="button" class="secondary" data-edit ${item.editable === false ? "disabled" : ""}>编辑配置</button><button type="button" class="secondary" data-probe ${item.enabled && item.scope !== 'client' ? '' : 'disabled'}>测试连接</button></div><div data-probe-result role="status">${item.lastProbe?`<p>${item.lastProbe.stale ? "配置已变化，以下为上次配置的检测结果：" : ""}${esc(item.lastProbe.message)}${item.lastProbe.toolCount!==null?' 工具数：'+item.lastProbe.toolCount:''}</p>`:''}</div><dl>${Object.entries(item).filter(([key]) => ['id', 'command', 'args', 'cwd', 'url', 'envRefs', 'headerRefs'].includes(key)).map(([key, value]) => `<dt>${esc(({ envRefs: '环境变量引用', headerRefs: '请求头引用', command: '命令', args: '参数', cwd: '工作目录', url: '端点', id: 'ID' })[key])}</dt><dd>${esc(typeof value === 'object' ? JSON.stringify(value, null, 2) : value)}</dd>`).join('')}</dl><p>声明依赖的 Skills：${item.dependencies.length ? item.dependencies.map(skill => esc(skill.name)).join('、') : '未发现明确声明；其他依赖未知'}</p>${item.scope === 'client' ? (item.toggleSupported ? buttonSwitch({ label: item.enabled ? '已启用' : '已禁用', checked: item.enabled, ariaLabel: (item.enabled ? '禁用' : '启用') + ' ' + item.name, attrs: { 'data-mcp-toggle': true } }) : '<p>该 CLI 的用户配置未提供已接入的启停方式，可编辑或移除服务。</p>') : ''}${mcpAccess(item)}<button type="button" class="text-button danger-button" data-archive>${item.scope === 'client' ? '移除软件 MCP 配置' : '归档共享配置，保留各软件配置'}</button>`;
     else content = `<p>${esc(item.note)}</p><dl><dt>软件主目录</dt><dd>${esc(item.root)}</dd><dt>软件 Skills 目录</dt><dd>${esc(item.skillsRoot)}</dd><dt>Daylight 管理的共享来源</dt><dd>${esc(state.root)}/skills</dd><dt>CLI 命令</dt><dd>${esc(item.command)}</dd></dl><p>${esc(item.refresh)}</p><p>${item.installed ? '可执行文件：' + esc(item.executable) : '当前未检测到有效命令，请确认已安装或填写可执行文件的绝对路径。'}</p><div class="extension-actions">${toggleSwitch({ checked: item.selected, label: item.selected ? '已接入' : '未接入', ariaLabel: item.name + ' · 接入 CLI', className: 'extension-binding-control', inputAttrs: { 'data-cli-selection': true, 'data-client': item.id } })}${state.clients.some(client => !client.selected) ? actionButton({ label: '全部选择', variant: 'text', attrs: { 'data-connect-all': 'clients' } }) : ''}${item.registrationId ? '<button type="button" class="secondary" data-remove-client>删除旧登记，使用自动识别</button>' : ''}${item.custom ? '<button type="button" class="secondary" data-edit>编辑 CLI</button><button type="button" class="text-button danger-button" data-remove-client>移除登记</button>' : ''}${item.selected && item.mcpMode !== 'unsupported' ? `<button type="button" class="secondary" data-generate>预览生成 MCP 配置</button>` : ''}${item.id === 'pi' ? '<a class="text-button" href="#cli">Pi 模型配置</a>' : ''}</div><p>${item.discovered ? '自动识别' : item.custom ? '手动登记' : '内置适配器'} · MCP ${item.mcpMode === 'native' ? '直接管理' : item.mcpMode === 'manual' ? '仅生成片段' : '未接入'}</p>${item.mcpPath ? `<p>用户级 MCP 文件：<code>${esc(item.mcpPath)}</code></p>` : ''}${item.selected ? `<h3>Skills</h3>${item.skills.map(skill => bindingRow(skill, skill.binding, true)).join('') || '<p>主目录暂无 Skill。</p>'}<h3>用户级 MCP</h3>${item.servers?.map(server => `<p><a href="${extensionsRoute({ tab: 'mcp', id: server.id })}">${esc(server.name)}</a> · ${server.enabled ? '启用' : '禁用'}</p>`).join('') || `<p>${item.mcpValid === false ? '配置读取失败，请修复后重新扫描。' : item.mcpMode === 'native' ? '暂无用户级 MCP。可在 MCP 分类新增，选择此软件。' : '尚无已核实的原生 MCP 适配器。'}</p>`}${item.generated ? `<h3>MCP 导出片段</h3><p>${item.generated.current ? '与主配置一致' : '主配置已变化或格式不能生成，请重新核对'}</p><code>${esc(item.generated.path)}</code><p>${esc(item.integration)}</p><pre>${esc(item.generated.content)}</pre>` : `<p>${item.mcpMode === 'unsupported' ? '该软件暂未设置支持的 MCP 配置格式。' : '尚未生成 MCP 适配文件；生成后仍需在客户端接入。'}</p>`}` : '<p>尚未选择接入。选择后才读取和管理此软件的 Skills、MCP；取消接入会保留原有文件和链接。</p>'}`;
-    $('.extension-detail').innerHTML = heading + content;
-    if (focusKey) $('.extension-detail').querySelector(focusKey)?.focus({ preventScroll: true });
+    host.innerHTML = heading + content;
+    if (fileTop) host.querySelector('.extension-source-content').scrollTop = fileTop;
+    if (focusKey) host.querySelector(focusKey)?.focus({ preventScroll: true });
+    restoreScrollY(top);
     if (item.kind === 'mcp' && item.lastProbe?.status === 'running') watchProbe(item.lastProbe.id);
   }
   function openShell(title, content, onClose = () => {}) {
@@ -358,9 +353,15 @@ export function createExtensionsPage({ getToken, onChanged }) {
           const review = editor.querySelector('[data-client-review]'); review.hidden = false;
           review.innerHTML = `${extensionPlanContent(plan)}<div class="dialog-footer"><button type="button" class="secondary" data-client-back>返回编辑</button><button type="button" class="primary" data-client-confirm data-conflicts="${!!plan.conflicts.length}" ${plan.conflicts.length ? 'disabled' : ''}>${isClient ? '确认保存登记' : '确认保存配置'}</button></div>`;
           editor.querySelector('[type=submit]').hidden = true;
-          review.querySelector('[data-client-back]').onclick = () => { clearReview(); editor.elements.name.focus(); };
+          review.querySelector('[data-client-back]').onclick = () => {
+            clearReview();
+            editor.elements.name.focus({ preventScroll: true });
+            revealWithin(dialog.element, editor.elements.name);
+          };
           review.querySelector('[data-client-confirm]').onclick = () => void run(() => commit(plan));
-          review.querySelector(plan.conflicts.length ? '[data-client-back]' : '[data-client-confirm]').focus();
+          const target = review.querySelector(plan.conflicts.length ? '[data-client-back]' : '[data-client-confirm]');
+          target.focus({ preventScroll: true });
+          revealWithin(dialog.element, target);
         } else { if (plan.conflicts.length) throw new Error(plan.conflicts.join('；')); await commit(plan); }
       });
     };
@@ -379,8 +380,8 @@ export function createExtensionsPage({ getToken, onChanged }) {
   element.addEventListener('change', event => {
     if (event.target.matches('#extensions-client-filter')) changeRoute({ client: event.target.value || null });
     else if (event.target.matches('#extension-file-select')) {
-      const id = route.id; route.file = event.target.value; detailKey = '';
-      void loadDetail().then(() => { if (visible && route.id === id) $('#extension-file-select .select-trigger')?.focus(); });
+      route.file = event.target.value; detailKey = '';
+      void loadDetail();
     }
     else if (event.target.matches('input[data-cli-selection]')) void toggleClientSelection(event.target);
     else if (event.target.matches('[data-mcp-binding-toggle]')) void toggleMcpBinding(event.target);
@@ -391,13 +392,19 @@ export function createExtensionsPage({ getToken, onChanged }) {
     try {
       if (button.hasAttribute('data-connect-all')) { await connectAll(button.dataset.connectAll, button.dataset.connectId); return; }
       if (button.dataset.extensionId) {
+        const top = window.scrollY;
         changeRoute({ id: button.dataset.extensionId, operation: null, file: null });
-        if (!$('.extension-list').getClientRects().length) $('.extension-detail').focus({ preventScroll: true });
+        if (!$('.extension-list').getClientRects().length) {
+          listTop = top;
+          $('.extension-detail').focus({ preventScroll: true });
+        }
       } else if (button.hasAttribute('data-close-detail')) {
+        const top = listTop ?? window.scrollY;
         const id = $('.extension-row-open[aria-current="true"]')?.dataset.extensionId;
         changeRoute({ id: null, operation: null, file: null });
         const previous = [...element.querySelectorAll('[data-extension-id]')].find(row => row.dataset.extensionId === id);
-        (previous || $('#extensions-tabs [aria-checked="true"]'))?.focus();
+        (previous || $('#extensions-tabs [aria-checked="true"]'))?.focus({ preventScroll: true });
+        restoreScrollY(top);
       }
       else if (button.hasAttribute('data-extension-refresh')) await controller.refresh(true);
       else if (button.hasAttribute('data-create')) edit(true);
@@ -419,6 +426,7 @@ export function createExtensionsPage({ getToken, onChanged }) {
     element, controller,
     updateRoute(value) {
       if (extensionsRoute(value) === extensionsRoute(route)) return;
+      listTop = undefined;
       route = { ...value };
       detailKey = '';
       renderClientFilter();

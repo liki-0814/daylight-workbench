@@ -276,13 +276,13 @@
 }
 .proxy-login a { color: var(--accent-ink); margin-right: var(--space-3); }
 .proxy-global-settings #proxy-settings-error { color: var(--danger); }
-.proxy-settings-form, .proxy-node, .proxy-field, #node-setting {
+.proxy-settings-form {
   display: grid;
   grid-template-columns: minmax(0,1fr);
-  gap: var(--space-4);
+  width: 100%;
+  gap: 0;
 }
-.proxy-field, #node-setting, .proxy-node { gap: var(--field-label-gap); }
-.proxy-field { color: var(--muted); font-size: var(--font-label-size); }
+.proxy-settings-form input:not([type=checkbox]):not([type=hidden]),
 .proxy-field input {
   min-width: 0;
   width: 100%;
@@ -293,10 +293,30 @@
   border-radius: var(--radius-control);
   color: var(--control-text);
   font-size: var(--font-control-size);
+  line-height: var(--font-control-line);
 }
-.proxy-node { border-top: 1px solid var(--line); padding-top: var(--space-4); }
-.proxy-node .proxy-caption { font-weight: 550; color: var(--workbench-text); }
-.proxy-node button { justify-self: start; }
+.proxy-settings-form input:not([type=checkbox]):not([type=hidden]):hover:not(:disabled),
+.proxy-field input:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
+}
+.proxy-settings-form input:not([type=checkbox]):not([type=hidden]):focus-visible,
+.proxy-field input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-halo);
+}
+.proxy-settings-form input:disabled {
+  background: var(--soft);
+  color: var(--muted);
+  cursor: default;
+}
+.proxy-field {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: var(--field-label-gap);
+  color: var(--muted);
+  font-size: var(--font-label-size);
+}
 .proxy-section-title { justify-content: space-between; }
 
 .proxy-model {

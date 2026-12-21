@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { actionButton } from './button.js';
+import { revealWithin } from './focus.js';
 
 export function sidebarContent({ view = 'all', updateAvailable = false, collapsed = true }) {
   const taskPage = !['proxy', 'cli', 'update', 'settings', 'extensions'].includes(view);
@@ -13,5 +14,9 @@ export function sidebarContent({ view = 'all', updateAvailable = false, collapse
 }
 
 export function revealNavigationItem(target) {
-  target?.closest?.('.page-navigation .nav-item')?.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'instant' });
+  const item = target?.closest?.('.page-navigation .nav-item');
+  if (!item) return;
+  const sidebar = item.closest('.sidebar');
+  if (sidebar && getComputedStyle(sidebar).overflowY === 'auto') revealWithin(sidebar, item);
+  revealWithin(item.closest('.page-navigation'), item, 'x');
 }

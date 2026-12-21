@@ -1,4 +1,5 @@
 import { esc } from './components/html.js';
+import { restoreScrollY, revealWithin } from './components/focus.js';
 import {piSourceTypes} from '../core/proxy-sources.js';
 import {modelPriceLabel} from '../core/model-metadata.js';
 import { actionButton } from './components/button.js';
@@ -45,7 +46,10 @@ export function createCLIPage({ getToken }) {
     </div>`;
   const drawer = createProxyDrawer(root), rows = root.querySelector('[data-models]'), sourceNav = root.querySelector('.cli-source-nav');
   const picker = root.querySelector('[data-default-picker]');
-  const unmountSources=mountSegmentedControl(sourceNav,{onChange:value=>{source=value;render();}});
+  const unmountSources = mountSegmentedControl(sourceNav, { onChange(value, navigation) {
+    source = value;
+    render(navigation);
+  } });
   const speeds=createModelSpeedFeed({api:createProxyApi(getToken),onChange:paintSpeeds});
   function paintSpeeds(){for(const row of rows.querySelectorAll('[data-speed-source]'))updateModelSpeeds(row,speeds.get(row.dataset.speedSource),{loading:speeds.loading,stale:speeds.stale});}
   const catalog = () => snapshot?.models || [];
@@ -81,8 +85,9 @@ export function createCLIPage({ getToken }) {
       updateSelectField(picker, { name:'defaultModel', id: 'cli-default-model', label: '默认模型', hideLabel: true, compact: true, disabled: busy, options: chosen.map(m => ({ value: m.id, label: m.name })), value: defaultModel });
     }
   }
-  function render() {
-    const focused = document.activeElement, focusSource = sourceNav.contains(focused) ? focused?.dataset?.segmentValue : null;
+  function render({ verticalNavigation = false } = {}) {
+    const top = window.scrollY, left = sourceNav.firstElementChild?.scrollLeft || 0;
+    const focusSource = sourceNav.contains(document.activeElement);
     const sources = sourceTypes.filter(s => s.id === 'all' || catalog().some(m => sourceType(m) === s.id));
     if (!sources.some(s => s.id === source)) source = 'all';
     sourceNav.innerHTML = segmentedControl({id:'cli-source-filter',label:'模型来源',value:source,options:sources.map(item=>({value:item.id,label:item.name+' · '+catalog().filter(model=>item.id==='all'||sourceType(model)===item.id).length}))});
@@ -106,7 +111,19 @@ export function createCLIPage({ getToken }) {
       return `<div class="cli-model-row" data-speed-source="${esc(m.source)}"><div class="cli-model-choice"><div class="cli-model-text"><strong>${esc(m.name)}</strong><span>${esc(m.id)}</span><small><span class="cli-source-dot ${tone}"></span>${esc(m.sourceName)}<span class="cli-meta-separator">·</span>${context({...m,contextWindow:m.configuration.contextWindow})}<span class="cli-meta-separator">·</span>${m.configuration.maxTokens ? Number(m.configuration.maxTokens).toLocaleString()+' 最大输出' : '最大输出未提供'}${Object.keys(modelOverrides[m.id] || {}).length ? '<span class="cli-meta-separator">·</span>个性化配置' : ''}</small><small>${esc(modelPriceLabel(modelOverrides[m.id]?.cost?{...m,cost:modelOverrides[m.id].cost,priceInfo:{...m.priceInfo,basis:'manual'}}:m))}</small>${m.unavailableReason ? `<small class="cli-incompatible">${esc(m.unavailableReason)}</small>` : ''}${renderModelSpeed(m)}</div></div><span class="cli-model-state ui-first-line-slot ${m.state}">${!m.unavailableReason && m.state === 'connected' ? icon('check') : ''}${m.unavailableReason ? '不兼容' : { connected: '已接入', update: '需要更新', new: '未接入',retained:'暂不可用 · 已保留' }[m.state]}</span><div class="ui-first-line-slot"><button type="button" class="icon-button" data-model-config="${esc(m.id)}" ${m.retained?'disabled':''} title="配置 ${esc(m.name)}" aria-label="配置 ${esc(m.name)}">${icon('gear')}</button></div></div>`;
     }).join('') : `<div class="cli-empty">${icon('search')}<strong>${!snapshot ? '模型目录尚未加载' : catalog().length ? '没有匹配的模型' : '暂无已启用的代理模型'}</strong><button type="button" class="text-button" ${catalog().length ? 'data-reset' : 'data-view="proxy"'}>${catalog().length ? '清除筛选' : '查看反向代理'}</button></div>`;
     renderActions();paintSpeeds();
-    if (focusSource) (sourceNav.querySelector(`[data-segment-value="${focusSource}"]`) || sourceNav.querySelector('[aria-checked="true"]'))?.focus({ preventScroll: true });
+    const group = sourceNav.firstElementChild;
+    group.scrollLeft = left;
+    restoreScrollY(top);
+    if (focusSource) {
+      const selected = group.querySelector('[aria-checked="true"]');
+      selected.focus({ preventScroll: true });
+      revealWithin(group, selected, 'x');
+      if (verticalNavigation) {
+        const bounds = selected.getBoundingClientRect();
+        if (bounds.top < 0) window.scrollBy({ top: Math.floor(bounds.top), behavior: 'instant' });
+        else if (bounds.bottom > window.innerHeight) window.scrollBy({ top: Math.ceil(bounds.bottom - window.innerHeight), behavior: 'instant' });
+      }
+    }
   }
   function adoptOverrides() { if (!overridesDirty) modelOverrides = Object.fromEntries(catalog().map(m=>[m.id,m.overrides || {}])); }
   async function load() {
@@ -195,7 +212,7 @@ export function createCLIPage({ getToken }) {
     if (target.hasAttribute('data-clear-search') || target.hasAttribute('data-reset')) {
       query = ''; root.querySelector('input[type=search]').value = '';
       if (target.hasAttribute('data-reset')) { source = 'all'; onlyPending = false; root.querySelector('[data-pending]').checked = false; }
-      render(); root.querySelector('input[type=search]').focus();
+      render(); root.querySelector('input[type=search]').focus({ preventScroll: true });
     }
   });
   root.addEventListener('change', event => {

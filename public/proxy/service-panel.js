@@ -5,7 +5,7 @@ import {createDialogShell} from '../components/dialog-shell.js';
 import {buttonSwitch,toggleSwitch} from '../components/switch.js';
 const cleanupNotice=id=>`<p id="${id}" class="proxy-hint credential-cleanup-note" role="status" hidden>部分旧凭据未能清理，可能仍保留在钥匙串或原数据目录。请在手动清理前核对对应账号。</p>`;
 const template=`<div class="workspace proxy-common"><section class="proxy-panel" aria-label="代理服务">        <div class="proxy-service">
-          <div><h2><span id="service-dot" class="proxy-dot"></span><span id="service-state">正在读取状态…</span></h2><p id="service-note">代理默认关闭，按需开启。</p></div>
+          <div><h2><span id="service-dot" class="proxy-dot"></span><span id="service-state">正在读取状态…</span></h2><p id="service-note"></p></div>
           <div class="proxy-service-actions">${toggleSwitch({label:'随 Daylight 启动',labelPosition:'start',compact:true,className:'proxy-autostart',inputAttrs:{id:'service-autostart'}})}${buttonSwitch({id:'service-switch',ariaLabel:'开启代理',checked:false,disabled:true,large:true})}</div>
         </div>
         ${cleanupNotice('credential-cleanup')}
@@ -20,21 +20,29 @@ const template=`<div class="workspace proxy-common"><section class="proxy-panel"
         <p id="connection-result" class="proxy-hint ui-form-offset" role="status" hidden></p>
       `})}
 </div>`;
-const settingsTemplate=`${sectionHeading({title:'反向代理',description:'全局端口、自动启动与运行环境',actions:refreshButton({ariaLabel:'刷新代理设置',attrs:{id:'refresh-proxy-settings'}})})}<p id="proxy-settings-loading" class="proxy-hint" role="status">正在读取代理状态…</p><p id="proxy-settings-error" class="ui-feedback" role="alert" hidden></p><form id="settings-form" class="proxy-settings-form">
+const settingsTemplate=`${sectionHeading({title:'反向代理',actions:refreshButton({ariaLabel:'刷新代理设置',attrs:{id:'refresh-proxy-settings'}})})}<p id="proxy-settings-loading" class="proxy-hint" role="status">正在读取代理状态…</p><p id="proxy-settings-error" class="ui-feedback" role="alert" hidden></p><form id="settings-form" class="proxy-settings-form">
         ${cleanupNotice('settings-credential-cleanup')}
-        <p id="settings-readonly" class="proxy-hint ui-feedback-row" hidden></p>
-        ${toggleSwitch({label:'随 Daylight 启动代理',inputAttrs:{id:'auto-start'}})}
-        <div id="settings-edit" hidden>
-        <label class="proxy-field">本机端口<input id="proxy-port" type="number" min="1024" max="65535" required value="4319"></label>
+        <div id="settings-readonly" class="setting-lock-banner" hidden><span id="settings-readonly-text"></span><a class="text-button" href="#proxy">前往反向代理停止</a></div>
+        <div class="setting-row setting-row-switch">
+          ${toggleSwitch({labelPosition:'start',className:'setting-switch-row',ariaLabel:'随 Daylight 启动代理',labelHtml:'<span class="setting-row-copy"><span class="setting-row-label">随 Daylight 启动代理</span></span>',inputAttrs:{id:'auto-start'}})}
         </div>
-        <p class="proxy-hint">关闭窗口后继续运行，退出 Daylight 时停止。修改端口、运行环境或密钥前，请先在<a class="text-button" href="#proxy">反向代理</a>页停止服务。</p>
-        <div class="proxy-node"><span class="proxy-caption">Node 运行环境</span><p id="node-info" class="proxy-hint">正在检测…</p><div id="node-setting" hidden><label class="proxy-field">Node 路径 <input id="node-path" placeholder="留空自动检测，或填写绝对路径" spellcheck="false"></label><button id="save-node" type="button" class="text-button">重新检测 / 应用路径</button></div></div>
-        <div id="settings-actions" class="proxy-section-title" hidden><button id="save-settings" class="secondary" type="submit">保存设置</button><button id="rotate-key" class="danger-link" type="button">更换 API Key</button></div><p id="settings-result" class="proxy-hint" role="status"></p>
+        <div id="settings-edit" class="setting-row">
+          <div class="setting-row-copy"><label class="setting-row-label" for="proxy-port">本机端口</label></div>
+          <div class="setting-row-control setting-port-control"><input id="proxy-port" type="number" min="1024" max="65535" required value="4319"></div>
+        </div>
+        <div class="setting-row proxy-node">
+          <div class="setting-row-copy"><label class="setting-row-label" for="node-path">Node 运行环境</label><span id="node-info" class="setting-row-note">正在检测…</span></div>
+          <div class="setting-row-control"><div id="node-setting" class="setting-inline-control" hidden><input id="node-path" placeholder="留空自动检测，或填写绝对路径" spellcheck="false">${actionButton({label:'重新检测',variant:'secondary',className:'small-button',attrs:{id:'save-node'}})}</div></div>
+        </div>
+        <div id="settings-actions" class="setting-footer proxy-settings-footer" hidden>
+          ${actionButton({label:'更换 API Key',variant:'text',className:'danger-link',attrs:{id:'rotate-key'}})}
+          <div class="setting-footer-end"><span id="settings-result" class="proxy-hint setting-status" role="status"></span>${actionButton({label:'保存设置',variant:'primary',attrs:{id:'save-settings',type:'submit'}})}</div>
+        </div>
       </form>`;
 
 export function createServicePanel({store,getExampleModel}){
  const root=document.createElement('div');root.innerHTML=template;
- const element=root.firstElementChild,settingsElement=document.createElement('section');settingsElement.className='settings-panel proxy-global-settings';settingsElement.setAttribute('aria-label','反向代理');settingsElement.innerHTML=settingsTemplate;
+ const element=root.firstElementChild,settingsElement=document.createElement('section');settingsElement.id='settings-section-proxy';settingsElement.className='settings-panel proxy-global-settings';settingsElement.setAttribute('aria-label','反向代理');settingsElement.innerHTML=settingsTemplate;
  mountDisclosures(element);
  const nodes=new Map([...root.querySelectorAll('[id]'),...settingsElement.querySelectorAll('[id]')].map(n=>[n.id,n]));const $=id=>nodes.get(id);
  $('protocol-control').innerHTML=selectField({id:'protocol',name:'protocol',label:'客户端协议',value:'chat',hideLabel:true,options:[{value:'chat',label:'Chat Completions'},{value:'responses',label:'Responses'},{value:'messages',label:'Anthropic Messages'}]});nodes.set('protocol',$('protocol-control').querySelector('#protocol'));
@@ -50,12 +58,12 @@ export function createServicePanel({store,getExampleModel}){
   $('service-note').textContent=unavailable?'请在左侧“设置”的“反向代理”中选择 Node 22 或更新版本。':running?`${status.activeRequests} 个请求进行中 · 所有来源共用此开关`:'统一代理 · 至少一个来源可用即可开启';
   $('base-url').value=$('protocol').value==='messages'?status.baseUrl?.replace(/\/v1$/,'')||'':status.baseUrl||'';
   $('copy-url').disabled=!$('base-url').value;$('test-connection').disabled=!running||transition||checking;$('copy-example').disabled=!key||unavailable;
-  $('settings-edit').hidden=locked;$('settings-readonly').hidden=!locked;$('settings-readonly').textContent=`本机端口 ${status.port}`;
+  $('settings-readonly').hidden=!locked;$('settings-readonly-text').textContent=`服务运行中（本机端口 ${status.port}），停止后可修改端口、运行环境或密钥。`;
   $('settings-actions').hidden=locked;$('settings-result').hidden=locked;$('save-settings').disabled=locked||unavailable||savingSettings;
   $('proxy-port').disabled=locked;$('auto-start').disabled=unavailable||savingSettings;$('service-autostart').disabled=unavailable||savingSettings;$('rotate-key').disabled=locked||unavailable;
   if(!settingsDirty){$('proxy-port').value=status.port||4319;$('auto-start').checked=!!status.autoStart;}
   if(!savingSettings)$('service-autostart').checked=!!status.autoStart;
-  $('node-info').textContent=status.runtimeError||`${status.node?.version||''} · ${status.node?.path||''}`;$('node-setting').hidden=!status.native||locked;$('save-node').disabled=locked||savingNode;$('node-path').disabled=locked;
+  $('node-info').textContent=status.runtimeError||`${status.node?.version||''} · ${status.node?.path||''}`;$('node-setting').hidden=!status.native;$('save-node').disabled=locked||savingNode;$('node-path').disabled=locked;
   for(const id of ['credential-cleanup','settings-credential-cleanup'])$(id).hidden=!status.credentialCleanupPending;
   error(store.error||status.runtimeError||status.lastError||'');
   if(!key&&!unavailable&&!keyLoading)void loadKey().catch(e=>error(e.message));
@@ -71,12 +79,12 @@ export function createServicePanel({store,getExampleModel}){
   if(confirmResolve){resolve(false);return;}
   confirm.element.querySelector('h2').textContent=title;
   const description=document.createElement('p');description.textContent=message;
-  const actions=document.createElement('div');actions.className='dialog-footer';actions.innerHTML='<button type="button" class="secondary" data-confirm-cancel>取消</button><button type="button" class="primary" data-confirm-ok></button>';
-  actions.querySelector('[data-confirm-ok]').textContent=label;const content=document.createElement('div');content.append(description,actions);confirm.setContent(content);
+  const actions=document.createElement('div');actions.className='dialog-footer';actions.innerHTML=`${actionButton({label:'取消',variant:'secondary',attrs:{'data-confirm-cancel':true}})}${actionButton({label,variant:'primary',attrs:{'data-confirm-ok':true}})}`;
+  const content=document.createElement('div');content.append(description,actions);confirm.setContent(content);
   const finish=value=>{confirmResolve=null;resolve(value);confirm.close();};actions.querySelector('[data-confirm-cancel]').onclick=()=>finish(false);actions.querySelector('[data-confirm-ok]').onclick=()=>finish(true);
-  if(!confirm.open()){resolve(false);return;}confirmResolve=resolve;actions.querySelector('[data-confirm-cancel]').focus();
+  if(!confirm.open()){resolve(false);return;}confirmResolve=resolve;actions.querySelector('[data-confirm-cancel]').focus({preventScroll:true});
  });}
- $('refresh-proxy-settings').onclick=async()=>{const button=$('refresh-proxy-settings'),restore=document.activeElement===button;setRefreshState(button,{loading:true});await store.refresh();setRefreshState(button);if(restore&&document.activeElement===document.body)button.focus();};
+ $('refresh-proxy-settings').onclick=async()=>{const button=$('refresh-proxy-settings'),restore=document.activeElement===button;setRefreshState(button,{loading:true});await store.refresh();setRefreshState(button);if(restore&&document.activeElement===document.body)button.focus({preventScroll:true});};
  $('service-switch').onclick=async()=>{
   if(working||!store.status)return;const button=$('service-switch'),restore=document.activeElement===button,enabled=store.status.state!=='running';let force=false;
   if(!enabled&&store.status.activeRequests){force=await confirmAction('停止代理？',`将中断 ${store.status.activeRequests} 个正在进行的请求。`,'停止代理');if(!force)return;}

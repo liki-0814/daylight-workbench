@@ -10,7 +10,7 @@ import {toggleSwitch} from '../components/switch.js';
 import { refreshButton, sectionHeading, setRefreshState } from '../components/section.js';
 export function createCustomPage({store,onRoutes=()=>{}}){
  const root=document.createElement('section');root.id='proxy-panel-custom';root.className='proxy-provider-page';root.hidden=true;root.setAttribute('role','tabpanel');root.setAttribute('aria-labelledby','proxy-tab-custom');
- root.innerHTML=`<div class="workspace"><section class="proxy-panel">${sectionHeading({title:'自定义上游',description:'连接你的 API，共用 Daylight 中转地址与 Key',className:'custom-proxy-heading',actions:'<button type="button" class="secondary" data-add>新增上游</button>'})}<p data-status role="status" class="proxy-hint"></p><div data-list></div></section></div>`;
+ root.innerHTML=`<div class="workspace"><section class="proxy-panel">${sectionHeading({title:'自定义上游',className:'custom-proxy-heading',actions:'<button type="button" class="secondary" data-add>新增上游</button>'})}<p data-status role="status" class="proxy-hint"></p><div data-list></div></section></div>`;
  const drawer=createProxyDrawer(root);drawer.element.dataset.editor='';
  const $=s=>root.querySelector(s);let sources=[],busy=false,visible=false,editSession=0;
  const api=store.api.custom;

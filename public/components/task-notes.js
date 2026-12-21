@@ -1,4 +1,5 @@
 import { esc as escape } from './html.js';
+import { revealWithin } from './focus.js';
 export function linkURL(value) {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null; }
   catch { return null; }
@@ -53,7 +54,10 @@ export function mountNotes(root) {
     label.value = anchor?.textContent || range?.toString() || '';
     url.value = anchor?.getAttribute('href') || '';
     panel.querySelector('[data-link-error]').textContent = '';
-    panel.hidden = false; (label.value ? url : label).focus();
+    panel.hidden = false;
+    const field = label.value ? url : label;
+    field.focus({ preventScroll: true });
+    revealWithin(root, field);
   });
   root.querySelector('[data-link-save]').addEventListener('click', () => {
     const href = linkURL(url.value.trim()), title = label.value.trim();
@@ -65,10 +69,15 @@ export function mountNotes(root) {
       range.deleteContents(); range.insertNode(a);
     }
     const caret = document.createRange(); caret.setStartAfter(a); caret.collapse(true);
-    editor.focus(); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(caret);
+    editor.focus({ preventScroll: true }); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(caret);
     sync(); panel.hidden = true;
+    revealWithin(root, editor);
   });
-  root.querySelector('[data-link-cancel]').addEventListener('click', () => { panel.hidden = true; editor.focus(); });
+  root.querySelector('[data-link-cancel]').addEventListener('click', () => {
+    panel.hidden = true;
+    editor.focus({ preventScroll: true });
+    revealWithin(root, editor);
+  });
   editor.addEventListener('input', sync);
   editor.addEventListener('paste', event => {
     event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain')); sync();

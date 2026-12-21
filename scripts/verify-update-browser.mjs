@@ -67,8 +67,8 @@ try {
     assert.equal(await page.locator('#settings-page').isHidden(), true);
     assert.equal(await page.title(), 'Daylight · 更新');
     const updateLayout = await anchors(page, ['#update-page .topbar', '#update-page .page-heading h1', '#update-page .settings-panel', '#update-page .workspace-footer']);
-    const pairs = [['#settings-page .topbar', '#update-page .topbar'], ['#settings-page .page-heading h1', '#update-page .page-heading h1']];
-    for (const [a, b] of pairs) { assert.deepEqual({ x: settingsLayout[a].x, y: settingsLayout[a].y, width: settingsLayout[a].width }, { x: updateLayout[b].x, y: updateLayout[b].y, width: updateLayout[b].width }, `${width}px ${b} moved versus settings`); }
+    assert.deepEqual({ x: settingsLayout['#settings-page .topbar'].x, y: settingsLayout['#settings-page .topbar'].y, width: settingsLayout['#settings-page .topbar'].width }, { x: updateLayout['#update-page .topbar'].x, y: updateLayout['#update-page .topbar'].y, width: updateLayout['#update-page .topbar'].width }, `${width}px #update-page .topbar moved versus settings`);
+    assert.deepEqual({ x: settingsLayout['#settings-page .page-heading h1'].x, y: settingsLayout['#settings-page .page-heading h1'].y }, { x: updateLayout['#update-page .page-heading h1'].x, y: updateLayout['#update-page .page-heading h1'].y }, `${width}px #update-page .page-heading h1 anchor moved versus settings`);
     const updateColumns = await page.evaluate(() => [...document.querySelectorAll('#update-page .settings-panel')].map(element => { const { x, y } = element.getBoundingClientRect(); return { x: Math.round(x), y: Math.round(y) }; }));
     assert.equal(new Set(updateColumns.map(panel => panel.x)).size, 1, `${width}px update panels stay in one column`);
     assert.deepEqual(updateColumns.map(panel => panel.y), [...updateColumns.map(panel => panel.y)].sort((a, b) => a - b));

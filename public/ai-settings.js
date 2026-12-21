@@ -5,7 +5,9 @@ import { piBackend } from '../core/ai-backends.js';
 
 export function mountAISettings(root, getToken) {
   const section = document.createElement('section');
+  section.id = 'settings-section-ai';
   section.className = 'settings-panel ai-settings';
+  section.setAttribute('aria-label', 'Pi 快捷问答');
   root.querySelector('.settings-grid').prepend(section);
   section.innerHTML = `${sectionHeading({ title: 'Pi 快捷问答', className: 'settings-heading' })}
     <p class="ui-feedback" role="status">正在读取 Pi 设置…</p>
@@ -61,7 +63,7 @@ export function mountAISettings(root, getToken) {
         : models.length ? '请选择模型' : '暂无可选模型';
       const available = catalogState === 'ready' && models.length > 0;
       const value = hasValidModel() ? selectedModel : '';
-      return { name: 'model', label: '默认模型', value, disabled: !available, options: [
+      return { name: 'model', label: '默认模型', hideLabel: true, value, disabled: !available, options: [
         { value: '', label: placeholder },
         ...(available ? models.map(m => ({ value: m.id, label: m.name && m.name !== m.id ? m.name : formatModelRef(m.id) })) : []),
       ] };
@@ -69,21 +71,28 @@ export function mountAISettings(root, getToken) {
     function effortField() {
       const efforts = currentEfforts();
       const value = hasValidModel() && efforts.includes(selectedEffort) ? selectedEffort : '';
-      return { name: 'effort', label: '思考强度', value, disabled: !hasValidModel(), options: [
+      return { name: 'effort', label: '思考强度', hideLabel: true, value, disabled: !hasValidModel(), options: [
         { value: '', label: '使用 Pi 默认值' },
         ...efforts.map(level => ({ value: level, label: level })),
       ] };
     }
 
-    form.innerHTML = `<label>Pi 路径<input name="path" placeholder="自动检测本机 Pi" spellcheck="false"></label>
-      ${refreshButton({ label: '刷新模型', attrs: { 'data-detect': true } })}
-      <div class="ai-model-group">
-        ${selectField(modelField())}
-        <p class="ai-model-warning" data-model-warning role="alert" hidden></p>
+    form.innerHTML = `<div class="setting-row">
+        <div class="setting-row-copy"><label class="setting-row-label" for="ai-pi-path">Pi 路径</label></div>
+        <div class="setting-row-control setting-inline-control"><input id="ai-pi-path" name="path" placeholder="自动检测本机 Pi" spellcheck="false">${refreshButton({ label: '刷新模型', attrs: { 'data-detect': true } })}</div>
       </div>
-      ${selectField(effortField())}
-      <p class="ai-setting-hint">⌥Space 打开快捷问答，使用本机 Pi 登录和所选模型。</p>
-      <div class="ai-card-actions"><span class="ai-settings-status" role="status"></span>
+      <div class="setting-row">
+        <div class="setting-row-copy"><span class="setting-row-label">默认模型</span></div>
+        <div class="setting-row-control ai-model-group">
+          ${selectField(modelField())}
+          <p class="ai-model-warning" data-model-warning role="alert" hidden></p>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-row-copy"><span class="setting-row-label">思考强度</span></div>
+        <div class="setting-row-control">${selectField(effortField())}</div>
+      </div>
+      <div class="setting-footer ai-card-actions"><span class="ai-settings-status" role="status"></span>
         ${actionButton({ label: '保存设置', variant: 'primary', attrs: { type: 'submit' } })}
       </div>`;
     section.append(form);

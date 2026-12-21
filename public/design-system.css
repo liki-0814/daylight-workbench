@@ -55,8 +55,8 @@
   --space-8: 40px;
   --space-9: 48px;
   --heading-copy-gap: var(--space-1);
-  --page-heading-gap: var(--space-6);
-  --page-footer-gap: var(--space-8);
+  --page-heading-gap: var(--space-4);
+  --page-footer-gap: var(--space-7);
   --paragraph-gap: var(--space-3);
   --metadata-gap: var(--space-1);
   --section-gap: var(--space-5);
@@ -110,11 +110,10 @@
   --compact-button-height: 32px;
   --icon-button-size: 30px;
 
-  --page-max-width: 1280px;
-  --task-max-width: 920px;
-  --topbar-height: 56px;
-  --page-block-start: var(--space-7);
-  --page-block-end: var(--space-7);
+  --page-max-width: 1600px;
+  --topbar-height: 52px;
+  --page-block-start: var(--space-5);
+  --page-block-end: var(--space-6);
   --ai-reading-width: 820px;
   --form-reading-width: 740px;
   --form-panel-min-width: 480px;
@@ -126,7 +125,7 @@
   --confirmation-width: 440px;
   --quick-panel-width: 600px;
 
-  --page-inline: 40px;
+  --page-inline: 28px;
   --sidebar-width: 224px;
   --sidebar-rail-width: 60px;
   --task-row-inset: var(--space-5);
@@ -360,13 +359,13 @@ input[type="checkbox"], input[type="radio"] {
 }
 
 @media (min-width: 1500px) {
-  :root { --page-inline: 56px; }
+  :root { --page-inline: 36px; }
 }
 @media (max-width: 1150px) {
   :root {
-    --page-inline: 28px;
-    --page-block-start: var(--space-6);
-    --page-footer-gap: var(--space-7);
+    --page-inline: 24px;
+    --page-block-start: var(--space-5);
+    --page-footer-gap: var(--space-6);
     --task-row-inset: var(--space-4);
     --task-column-gap: 10px;
   }

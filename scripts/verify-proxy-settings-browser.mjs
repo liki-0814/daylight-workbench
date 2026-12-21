@@ -61,9 +61,9 @@ try{
  await sidebar('设置').click();
  credentialCleanupPending=false;await reloadSettings();await cleanup.waitFor({state:'hidden'});
  checks.push('Pending credential cleanup is visible on both pages and clears after recovery');
- await form.locator('#proxy-port').fill('4390');await form.getByRole('checkbox',{name:'随 Daylight 启动代理'}).check();await sidebar('反向代理').click();
+ await form.locator('#proxy-port').fill('4390');await form.getByRole('switch',{name:'随 Daylight 启动代理'}).check();await sidebar('反向代理').click();
  for(const name of ['Qoder','Kimi','Copilot','Codex','模型路由','账户额度']){await page.getByRole('tab',{name,exact:true}).click();assert.equal(await page.locator('#proxy-page #settings-details,#proxy-page #settings-form,.proxy-footer').count(),0);}
- await sidebar('设置').click();assert.equal(await form.locator('#proxy-port').inputValue(),'4390');assert(await form.getByRole('checkbox',{name:'随 Daylight 启动代理'}).isChecked());assert.equal(await page.locator('#settings-form').count(),1);checks.push('all related tabs omit the footer; unsaved proxy settings survive navigation');
+ await sidebar('设置').click();assert.equal(await form.locator('#proxy-port').inputValue(),'4390');assert(await form.getByRole('switch',{name:'随 Daylight 启动代理'}).isChecked());assert.equal(await page.locator('#settings-form').count(),1);checks.push('all related tabs omit the footer; unsaved proxy settings survive navigation');
  await form.getByRole('button',{name:'保存设置',exact:true}).click();await form.getByText('设置已保存',{exact:true}).waitFor();assert.deepEqual(writes,[{port:4390,autoStart:true}]);
  saveFailure=true;await form.locator('#proxy-port').fill('4391');await form.getByRole('button',{name:'保存设置',exact:true}).click();await form.getByText('模拟保存失败',{exact:true}).waitFor();assert.equal(await form.locator('#proxy-port').inputValue(),'4391');saveFailure=false;checks.push('save payload, failure feedback and dirty field retention');
  const rotate=form.getByRole('button',{name:'更换 API Key',exact:true});await rotate.click();const dialog=page.getByRole('dialog',{name:'更换 API Key？',exact:true});await dialog.waitFor();assert.equal(await page.locator('#proxy-page').isVisible(),false);await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(rotations,0);assert(await rotate.evaluate(e=>e===document.activeElement));

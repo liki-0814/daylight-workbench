@@ -1,4 +1,5 @@
 import {savedWithPiStatus} from './api.js';
+import {revealWithin} from '../components/focus.js';
 import {createProxyDrawer} from '../components/proxy-drawer.js';
 import {esc} from '../components/html.js';
 import {actionButton} from '../components/button.js';
@@ -89,8 +90,8 @@ export function createSourceNavigation({api,tabs=proxyTabs,onChange}){
    const body=d('.source-manager-body'),scrollTop=body?.scrollTop||0;
    const active=document.activeElement,keepId=active?.matches?.('[data-source-switch]')?active.value:null;
    reorderSourceRows(d('.source-manager-list'),sortManagedTabs(managedTabs,snapshot.hiddenSources).map(tab=>tab.id),keepId);
-   if(keepId&&active.matches(':focus-visible'))active.closest('[data-source-row]')?.scrollIntoView({block:'nearest'});
-   else if(body&&body.scrollTop!==scrollTop)body.scrollTop=scrollTop;
+   if(body&&body.scrollTop!==scrollTop)body.scrollTop=scrollTop;
+   if(keepId&&active.matches(':focus-visible'))revealWithin(body,active.closest('[data-source-row]'));
   }
   for(const tab of managedTabs){
    const row=d(`[data-source-row="${CSS.escape(tab.id)}"]`),input=d(`[data-source-switch="${CSS.escape(tab.id)}"]`);

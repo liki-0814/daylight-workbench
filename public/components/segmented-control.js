@@ -1,4 +1,5 @@
 import { esc, attributes } from './html.js';
+import { revealWithin } from './focus.js';
 
 export function segmentedControl({ id, label, value, options, showLabel = false, mode = 'radio', className = '', hidden = false }) {
   const tabs = mode === 'tabs', available = options.filter(option => !option.disabled && !option.hidden);
@@ -27,9 +28,9 @@ export function setSegmentedValue(group, value, { focus = false } = {}) {
     button.setAttribute(attribute, String(button === selected));
     button.tabIndex = button === selected ? 0 : -1;
   }
-  if (focus) {
-    selected?.focus();
-    selected?.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'instant' });
+  if (focus && selected) {
+    selected.focus({ preventScroll: true });
+    revealWithin(group, selected, 'x');
   }
   return selected?.dataset.segmentValue;
 }
@@ -40,10 +41,10 @@ export function mountSegmentedControl(root, { onChange }) {
     const group = button?.closest('.ui-segmented');
     return group && root.contains(button) && !button.closest('[hidden]') ? group : null;
   }
-  function choose(group, button) {
+  function choose(group, button, verticalNavigation = false) {
     if (button.disabled || button.hidden) return;
     const value = setSegmentedValue(group, button.dataset.segmentValue, { focus: true });
-    if (value !== undefined) onChange(value);
+    if (value !== undefined) onChange(value, { verticalNavigation });
   }
   root.addEventListener('click', event => {
     const button = event.target.closest('[data-segment-value]'), group = groupFor(button);
@@ -52,10 +53,14 @@ export function mountSegmentedControl(root, { onChange }) {
   root.addEventListener('keydown', event => {
     const button = event.target.closest('[data-segment-value]'), group = groupFor(button);
     if (!group || button.disabled || button.hidden) return;
+    const vertical = getComputedStyle(group).flexDirection === 'column';
+    let key = event.key;
+    if (vertical && key === 'ArrowUp') key = 'ArrowLeft';
+    if (vertical && key === 'ArrowDown') key = 'ArrowRight';
     const buttons = [...group.querySelectorAll('[data-segment-value]')];
-    const value = segmentKeyboardValue(buttons.map(item => ({ value: item.dataset.segmentValue, disabled: item.disabled, hidden: item.hidden })), button.dataset.segmentValue, event.key);
+    const value = segmentKeyboardValue(buttons.map(item => ({ value: item.dataset.segmentValue, disabled: item.disabled, hidden: item.hidden })), button.dataset.segmentValue, key);
     if (value === undefined) return;
-    event.preventDefault(); choose(group, buttons.find(item => item.dataset.segmentValue === value));
+    event.preventDefault(); choose(group, buttons.find(item => item.dataset.segmentValue === value), vertical);
   }, options);
   return () => abort.abort();
 }
