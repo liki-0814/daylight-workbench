@@ -45,6 +45,7 @@ export function resolveRoute(path, method) {
 export function capabilities() {
   return { apiVersion: 1, operations, taskQuery: taskQueryCapability,
     extensions: extensionsCapability,
-    proxy: {state:'GET /api/v1/proxy/state',discover:'POST /api/v1/proxy/discover',prepare:'POST /api/v1/proxy/prepare',apply:'POST /api/v1/proxy/apply',loginState:'POST /api/v1/proxy/loginState',read:'POST /api/v1/proxy/read',sources:'dynamic'},
+    proxy: {state:'GET /api/v1/proxy/state',discover:'POST /api/v1/proxy/discover',prepare:'POST /api/v1/proxy/prepare',apply:'POST /api/v1/proxy/apply',loginState:'POST /api/v1/proxy/loginState',read:'POST /api/v1/proxy/read',
+      test:'POST /api/v1/proxy/test',requests:'POST /api/v1/proxy/requests',sources:'dynamic'},
     retention: 'last 100 successful request IDs', writes: 'POST /api/v1/actions {requestId, expectedVersion, day?, action}', reads: 'GET /api/v1/state' };
 }

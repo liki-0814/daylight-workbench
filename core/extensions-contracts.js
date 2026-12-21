@@ -13,6 +13,8 @@ export function extensionMethod(route, method) {
 export const extensionsCapability = {
   source: '~/.agents', skills: '~/.agents/skills', mcp: '~/.agents/mcp/servers.json',
   reads: 'GET /api/v1/extensions/state', prepare: 'POST /api/v1/extensions/prepare',
+  refresh: 'POST /api/v1/extensions/refresh', diagnostics: 'GET /api/v1/extensions/diagnostics',
+  probes: 'POST /api/v1/extensions/probes | GET/DELETE /api/v1/extensions/probes/:id',
   writes: 'POST /api/v1/extensions/actions {requestId, expectedVersion, planId, action}',
   recovery: 'GET /api/v1/extensions/operations/:requestId', operations: extensionActions,
   clients: ['codex', 'qoder', 'pi', 'grok', 'claude', 'hermes'], discovery: 'Only clients with an executable local command are listed. Skills and MCP require explicit selection.', clientMcp: 'User-level native configuration via verified adapters', clientRegistration: '~/.agents/daylight/clients.json', approval: 'AI proposals require user review; queries never start MCP',

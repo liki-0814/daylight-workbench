@@ -4,17 +4,30 @@
 
 所有 `/api/v1/*` 需要 `Authorization: Bearer <本机 agent-token 文件内容>`。token 不通过接口返回，不写进 skill，不放入 shell 参数或日志。客户端不发送 Origin，服务器拒绝第三方网页 Origin。服务只监听回环地址。
 
-当前 UI 默认完整任务列表，`tasks --scope all --status all`。日历、专注、番茄钟和独立对话接口已退役。历史数据保留，旧命令不再可用。代理凭证修复、应用更新和快速回答尚无本 Skill 客户端命令。
+## 能力覆盖矩阵
 
-WorkBuddy 国内版代理来源 ID 为 `workbuddy`，使用独立网页授权和非官方模型接口，支持查询个人积分。
+Web 列路径相对 `/api`，Agent 列相对 `/api/v1`。扩展与代理方法、参数见下文。测试列为 `test/` 下的 `*.test.mjs` 文件名，标注服务或客户端覆盖范围。Skill 入口按任务、扩展、代理和 Pi 分节。
 
-Qoder CN 代理来源 ID 为 `qoder-cn`。`workbench.py proxy-state` 读取来源和版本；`proxy-discover --source qoder-cn` 刷新模型目录；`proxy-prepare --file ACTION.json` 预览操作，`proxy-apply --file ACTION.json --expected-version VERSION --request-id ID` 应用已审阅操作；`proxy-login-state --source qoder-cn` 查询授权。首次登录可在代理运行时发起；更换或退出已有账号需停止代理。浏览器授权须用户完成；写入结果未知时使用原 requestId 和原参数重试。代理覆盖与限制见仓库 `docs/reverse-proxy.md`。
+| 能力 | 服务入口 | Web API | Agent API | workbench.py 命令 | 支持状态与测试 |
+| --- | --- | --- | --- | --- | --- |
+| 能力与全量状态 | capabilities、server.mjs | GET /state | GET /capabilities、/state | capabilities、state、export | 支持，导出在本地完成，core、agent-api |
+| 任务筛选 | taskQuery | /state 后本地筛选 | GET /tasks | tasks | 支持，day 和旧 state 视图兼容，agent-api |
+| 项目与任务写入、撤销 | prepareTaskWrite、applyAction | POST /task-actions、PUT /state | POST /actions | apply | 支持语义动作，agent-api |
+| 扫描、详情和诊断 | createExtensionsService.handle | /extensions/* | /extensions/{state,refresh,objects/:id,diagnostics} | extensions-state、extensions-refresh、extension-detail、extensions-diagnostics | 支持，skill-client |
+| Skill、MCP、CLI 绑定与恢复 | prepare、apply、transactions.receipt | /extensions/* | /extensions/{prepare,actions,operations/:id} | extensions-prepare、extensions-apply、extension-operation | 支持，依赖适配器，skill-client、extensions-transactions |
+| 共享 MCP 探测 | createProbes | /extensions/probes[/:id] | /extensions/probes[/:id] | extension-probe-start、extension-probe-get、extension-probe-cancel | 需授权，skill-client |
+| 代理状态、发现、检查与记录 | createProxyTools | /proxy-tools/{state,discover,test,requests} | /proxy/{state,discover,test,requests} | proxy-state、proxy-discover、proxy-test、proxy-requests | 支持，skill-client |
+| 来源、模型、路由、服务与授权 | createProxyTools | /proxy-tools/{prepare,apply,loginState} | /proxy/{prepare,apply,loginState} | proxy-prepare、proxy-apply、proxy-login-state | 网页授权需人工，proxy-tools、workbuddy |
+| 额度及兼容资源 | createLegacyReader | /proxy-tools/read | /proxy/read | proxy-read、proxy-quota | 按来源支持，workbuddy、skill-client |
+| Pi 预览、同步与恢复 | createPiConfig | /cli/pi/* | /proxy/{read,prepare,apply} | pi-state、pi-prepare、proxy-prepare、proxy-apply | 支持，pi-config、skill-client |
+| Pi 原生加载 | binding.connect、Pi get_commands | /extensions/* | /extensions/{prepare,actions} | extensions-prepare、extensions-apply | 仅 Skill 链接，无 Pi MCP 适配器。发现由宿主验证，见 scripts/verify-extension-clients.mjs |
+| 旧凭据修复、迁移及新 Key 输入 | createManagement、CustomSources | /proxy/sources/:id/auth/repair、/proxy/custom/sources/migrate-key、/proxy/custom/save | 无 Skill 安全输入流程 | 无 | 仅人工，凭据修复不代表连接成功 |
+| AI 设置与临时问答、应用更新 | AI 服务、应用更新处理器 | /ai/*、/app/update、/app/updater | 无 | 无 | 仅 Web 或桌面端 |
+| 代理统计、元数据、显示与密钥 | createManagement | /proxy/{statistics,model-metadata,view,key,key/rotate} | 无 | 无 | 仅 Web 或桌面端 |
 
-## 读取与导出
+日历、专注、番茄钟和独立对话的外部操作已退役。旧数据保留。对照当前服务的 `capabilities` 使用命令，缺失能力时提示升级。动作与选项文件可用 `--file -` 和 `--options-file -` 从标准输入读 JSON。`extension-detail --file` 指向 Skill 内的相对路径。
 
-账户额度使用 `scripts/workbench.py proxy-quota --source qoder-cn`。来源可换成 `qoder`、`workbuddy` 或 `custom:<id>`。从 `proxy-state` 中选择支持额度查询的来源。自定义来源目前只支持官方 DeepSeek 的 Bearer 密钥，按 Key 和币种分别显示账户余额，不跨 Key 相加。查询会访问对应的服务商，不发起模型推理。没有数据时不能将余额写成零。 通过 `POST /api/v1/proxy/read` 传入 resource 字段，分别为 `qoder-cn.quota`、`qoder.credits`、`workbuddy.quota` 或 `custom:<id>.quota`。国际版 Qoder 沿用 total 和 label，其他来源返回的 buckets 使用 limit、remaining 和 unit。
-
-- 千问办公账户积分使用 `POST /api/v1/proxy/read`，请求体为 `{"resource":"qwenwork.quota"}`。客户端命令为 `proxy-quota --source qwenwork`。响应的 `buckets` 以 Credits 表示额度，`used`、`remaining` 和 `limit` 分别为上游提供的已用、剩余和有效总额度。
+## 任务读取与导出
 
 - `GET /api/v1/capabilities`：实时能力表、接口版本及去重窗口。
 - `GET /api/v1/state`：`{version, localDate, state}`；state 含 schema、projects、tasks、plans。
@@ -36,7 +49,7 @@ Qoder CN 代理来源 ID 为 `qoder-cn`。`workbench.py proxy-state` 读取来�
 }
 ```
 
-`expectedVersion` 必须取自当前读取结果。`day` 可省略，默认本机当天；重试时保留完全相同的请求体，包括是否省略 day。requestId 使用 UUID 等 8–100 位字母、数字、下划线或连字符，单次逻辑操作唯一。
+`expectedVersion` 必须取自当前读取结果。顶层 `day`（`apply --date`）仅作历史兼容，可省略，默认本机当天，不创建日期安排，action 内不接受 day/today/planDay；重试时保留完全相同的请求体，包括是否省略 day。requestId 使用 UUID 等 8–100 位字母、数字、下划线或连字符，单次逻辑操作唯一。
 
 成功：`{version,state,replayed,appliedVersion}`。`appliedVersion` 是该请求首次生效的版本，`version/state` 是当前状态，可能包含后续操作。最近 100 个成功请求持久化去重，跨服务重启有效；同 ID 换参数返回 409。未知结果只重试原请求，别换 ID 重新创建。
 
@@ -75,11 +88,11 @@ Qoder CN 代理来源 ID 为 `qoder-cn`。`workbench.py proxy-state` 读取来�
 读取当前版本后再提交删除；成功后核对目标及安排引用已移除。最新一次删除可用 `{"type":"undo"}` 恢复整个被删除项目、任务、原状态及各日期安排。撤销仍需最新 expectedVersion 和新的 requestId；后续有其他写入时，undo 恢复的是那次写入，不是更早删除的对象。
 
 
-## 统一任务查询（增量接口）
+## 统一任务查询
 
 `GET /api/v1/tasks` 沿用 Agent Bearer 认证。`capabilities.taskQuery` 声明支持；没有这个字段的旧服务仍可用旧 `state` 命令。
 
-参数：`scope=all`（默认 all）、`status=all|open|done`（默认 all）、`projectId`、`unassigned=1`、`query`、`day=YYYY-MM-DD`（默认服务器 localDate）。projectId 与 unassigned 互斥。open 包含 todo 和 active。非法枚举或日期返回 400，不存在项目返回 404，合法条件没有任务返回 200。
+参数：`scope=all`（默认 all）、`status=all|open|done`（默认 all）、`projectId`、`unassigned=1`、`query`、`day=YYYY-MM-DD`（`tasks --date`，历史兼容，默认服务器 localDate，只校验并回显，不按日期筛选）。projectId 与 unassigned 互斥。open 包含 todo 和 active。非法枚举或日期返回 400，不存在项目返回 404，合法条件没有任务返回 200。
 
 返回 `{version,localDate,selection,counts:{open,done,total},tasks}`。counts 在相同范围、归属、关键词下按所有状态统计，tasks 再按 status 筛选。读取不修改版本或数据，不包含 AI 会话。
 
@@ -89,11 +102,22 @@ python3 "$SKILL/scripts/workbench.py" tasks --project PROJECT_ID --status done
 python3 "$SKILL/scripts/workbench.py" tasks --unassigned --query '接口'
 ```
 
-旧 `state --view all|inbox|done` 仍兼容：all 包含所有状态，inbox 是未归类待办的旧名称。取消 UI 收件箱入口不改变 null 归属、action 或导出合同。
+旧 `state --view all|inbox|done` 仍兼容：all 包含所有状态，inbox 是未归类待办的旧名称。
 
 ## 本地扩展接口
 
-前缀 /api/v1/extensions，Bearer 沿用本机 Agent 凭证。GET /state、/objects/:id?file=SKILL.md、/diagnostics、/operations/:requestId；POST /refresh、/prepare、/actions；GET/DELETE /probes/:id。所有未知接口先鉴权再拒绝。静态查询不启动 MCP。来源缺失时只展示空清单，不创建目录。
+前缀 `/api/v1/extensions`。静态查询不启动 MCP，来源缺失时返回空清单，不创建目录。未知接口先鉴权再拒绝。
+
+| 方法与路径 | 命令和输入 |
+| --- | --- |
+| GET /state、POST /refresh | `extensions-state` 读取清单，`extensions-refresh` 发送 `{}` 强制重新扫描 |
+| GET /objects/:id?file=SKILL.md、GET /diagnostics | `extension-detail --id ID [--file SKILL.md]`，`extensions-diagnostics` 静态诊断 |
+| POST /prepare、POST /actions | `extensions-prepare --file ACTION`，`extensions-apply --file NORMALIZED --expected-version VERSION --plan-id PLAN --request-id UUID` |
+| GET /operations/:requestId | `extension-operation --id UUID` 查询持久回执 |
+| POST /probes | `extension-probe-start --id MCP_ID --expected-version VERSION` 发 `{"id":"MCP_ID","expectedVersion":"扩展清单版本"}`，返回检测记录 `id` |
+| GET /probes/:id、DELETE /probes/:id | `extension-probe-get --id PROBE_ID` 查询，`extension-probe-cancel --id PROBE_ID` 取消运行中检测 |
+
+探测只针对启用的共享 MCP，启动会运行指定命令或访问端点。直接启动遇到清单版本变化或检测并发已满（最多两个）返回 409。另一入口 `mcp.probe` 走预览与事务，提交返回 `probeId=requestId`。回执成功只说明已确认，重放不会重新启动。按检测 ID 查询 `status`（running、succeeded、failed、timed_out、cancelled），成功时核对 `tools`、`toolCount`、`serverVersion` 与 `protocolVersion`。检测默认超时 15 秒，配置变化可取消旧检测。进程重启或记录淘汰后查询返回 404，需明确授权才能重新启动。
 
 prepare 请求 {"action":...}，返回 normalizedAction、expectedVersion（字符串）、planId、files（真实前后内容/链接）、conflicts、impact。actions 请求 {"requestId":"UUID","expectedVersion":"...","planId":"...","action":规范化动作}；必须使用同一份审阅结果。文件、来源或接入目标变化时 409，保留输入并重新预览。相同 ID 不同内容拒绝，相同原请求成功回执可跨重启重放。
 
@@ -113,6 +137,58 @@ client.save 要求命令可执行，未检测到时返回 400 和 EXTENSIONS_COM
 
 CLI 自动发现只提供候选项，state.clients.selected 表示用户是否选择接入。client.select 通过审阅持久化选择到 clients.json 的 selectedClients；选择后才核对该 CLI 的共享 Skill 链接和用户级 MCP，取消选择不修改已有文件、链接和归属记录。未选择的 CLI 不能执行本地 Skill/MCP 写操作，返回 EXTENSIONS_CLIENT_NOT_SELECTED。已有明确登记及 Daylight 管理记录沿用原选择，单纯存在命令、目录或外部链接不自动接入。
 
+## 模型与代理接口
+
+前缀 `/api/v1/proxy`。只有 `state` 使用 GET，其余均 POST。按 `proxy-state` 的 `sources`、`routes`、`operations` 与动态来源能力选择动作。自定义来源的管理 ID 从来源行取，额度查询用 `custom:<id>`，路由保留返回的完整 ID。
+
+| 路径 | 命令 | 请求与结果 |
+| --- | --- | --- |
+| GET /state | `proxy-state` | 配置 version、service、sources、routes、operations，读取目录可能访问上游 |
+| POST /discover | `proxy-discover --source ID` | `{"sourceId":"qoder-cn"}` 刷新目录，读取 models |
+| POST /test | `proxy-test [--source ID]` | `{}` 检查已开启的本地代理 /v1/models，`{"sourceId":"qoder-cn"}` 检查指定来源目录。返回 ok、message，不推理 |
+| POST /requests | `proxy-requests [--limit 20]` | `{"limit":20}`，整数 1–1000，默认 20。records 最新在前，另有 retained、matched、error |
+| POST /loginState | `proxy-login-state --source ID` | `{"sourceId":"workbuddy"}`，要求来源支持 poll，核对 login、connected 和 error |
+| POST /read | `proxy-read --resource NAME [--options-file FILE]` | `{"resource":"pi.state","options":{}}`，options 必须是对象，支持资源见下 |
+| POST /prepare | `proxy-prepare --file ACTION` | `{"action":…}`，返回规范化 action、impact、requiresKey、requiresKeys，Pi 动作另返回 version |
+| POST /apply | `proxy-apply --file ACTION --expected-version VERSION --request-id UUID` | `{action,expectedVersion,requestId}`，响应 ok、action，授权时可能含 login |
+
+两条写命令的文件只放 action。普通操作使用 `proxy-state.version`，Pi 见下节。审阅影响后才提交。代理独立保留最近 100 个成功请求，requestId 格式同任务。结果不明时先读状态，仅用原 ID 与原参数重试，重放返回 `replayed:true`。同 ID 换参数或版本已变化返回 409，不盲目换 ID。代理写入不使用扩展 planId。
+
+### 读取资源和额度
+
+- `pi.state` 只接受 `api` 和 `refresh`，`pi.prepare` 接受 Pi 同步选项。`qoder.login` 是兼容登录状态读取，有待授权流程时会轮询。其他来源用 `proxy-login-state`。
+- `proxy-quota --source ID` 查询已登录来源，支持 `qoder.credits`（ID 为 qoder）、`qoder-cn.quota`、`qwenwork.quota`、`workbuddy.quota`、`agy.quota`、`grok.quota`、`kimi.quota`、`codex.quota`、`copilot.quota` 和 `custom:<id>.quota`。仅在实际来源支持时可用。会访问服务商，不发起推理，无数据不能记为零。
+- Qoder 国际版沿用 total 和 label，其他来源按 buckets 的 limit、remaining、unit 解读。千问办公 `proxy-quota --source qwenwork` 用已登录账号读取积分，Credits 的 used、remaining、limit 分别是已用、剩余和有效总额度。WorkBuddy 国内版使用独立网页授权与非官方模型接口，支持个人积分。自定义来源仅支持官方 DeepSeek 的 Bearer 密钥，按 Key 和币种分别展示，不跨 Key 相加。
+
+### 代理动作
+
+| action.type | 除 type 外的字段和约束 |
+| --- | --- |
+| source.save | source 对象。新建省略 id，更新使用现有 id。公开字段 name、baseUrl、protocol（chat/responses/messages）、auth（bearer/x-api-key/none）、enabled、models、endpoint、modelsEndpoint、defaultMaxTokens、keys。每个 keys 条目只传 id、enabled、models，禁止传密钥和请求头。改地址前核对已有凭据去向 |
+| source.enabled、source.delete | 自定义 sourceId，前者另需布尔 enabled。删除会移除模型和保存的 Key |
+| model.setting | sourceId、模型 id、field、value，按模型 settingFields 及允许的范围选择 |
+| route.save | 模型 id、完整来源顺序 order、可选 excluded 子集。保留可用首选来源，更新清除旧会话来源绑定 |
+| service.settings、service.enabled | 停止时修改 port（1024–65535）与布尔 autoStart。启停用布尔 enabled，停止前核对活动请求 |
+| auth.login、auth.cancel、auth.refresh、auth.logout | sourceId，按 authentication.operations 发起、取消、刷新或退出。用户完成网页授权。Qoder 和 Qoder CN 首次登录可在运行中发起，更换或退出已有账号需先停代理 |
+
+例如 `{"type":"source.save","source":{"name":"待接入","enabled":false,"baseUrl":"https://example.com/v1","protocol":"chat","models":[{"id":"public","upstreamId":"upstream"}]}}`。先预览，按实际来源替换示例值。需要新 Key 时由用户在 Daylight 输入。
+
+### Pi 动作和版本
+
+`pi-state [--api API] [--refresh]` 读取 `pi.state`，可强制刷新目录。`pi-prepare [--api API] [--file FILE]` 读取 `pi.prepare`，文件只含 options，命令行 api 覆盖文件同名值。API 可选 `openai-responses`、`openai-completions` 或 `anthropic-messages`。省略时按当前同步设置。核对返回的 ids、changes、defaultChanged、脱敏 config 和可选 settings。
+
+**全部 Pi 写入必须使用同一 API 下 `pi-state.version` 作为 `--expected-version`。** 核对 `pi-prepare` 和 `proxy-prepare` 的 version 与该值相同，变化则重新读取并审阅。用 `proxy-prepare` 和 `proxy-apply` 传入同一个 `{"type":"pi.apply","options":{"api":"openai-responses","defaultModel":"实际模型ID"}}` 等动作。不得混用 `proxy-state.version`。每次写后重新读取 Pi 状态。
+
+| action.type | options | 行为 |
+| --- | --- | --- |
+| pi.configuration | api?、modelOverrides | 保存个性化供后续同步使用，不立即改写 Pi 模型文件 |
+| pi.apply | api?、defaultModel?、modelOverrides? | 全量同步到 providers.daylight，保留其他 providers，文件变更前备份。默认模型必须在当前目录中 |
+| pi.automatic | api?、enabled 布尔值 | 开启时立即全量同步并跟随后续变化，关闭时停止自动同步 |
+| pi.restore | `{}` | 先用不带 --api 的 pi-state 核对 pi.canRestore、pending 和版本。关闭自动同步并恢复上次接入备份，外部修改冲突时拒绝覆盖 |
+
+modelOverrides 按当前模型 ID 映射配置，可含正整数 contextWindow、maxTokens，布尔 reasoning，包含 text 的 input（可加 image），cost 与 thinkingLevelMap。提供完整的当前模型覆盖集合，`{}` 清除当前模型的覆盖。目录失败时核对 catalogWarning、retained、obsolete 和 catalogError，不能将保留项当作上游本次发现。文件同步成功不代表独立 Pi 已加载或模型可推理。
+
+## 仅人工操作
 
 代理 Web 凭证恢复：`POST /api/proxy/sources/:id/auth/repair`（Web token，非 Agent 客户端命令）用于恢复旧版凭据。由用户完成系统授权，迁入 Daylight 私有目录并静默读回成功后返回 `credentialRepaired:true, connectionChecked:false`；不包含上游连接或推理检测。失败保留当前凭证引用，可重新登录。用户交互的钥匙串授权不能由 Skill 代替。
 

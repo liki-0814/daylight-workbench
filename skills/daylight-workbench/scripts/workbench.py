@@ -15,6 +15,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def read_json(filename):
+    return json.load(sys.stdin) if filename == '-' else json.loads(Path(filename).expanduser().read_text())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url')
@@ -27,6 +31,22 @@ def main():
     for name in ['proxy-discover', 'proxy-login-state']:
         command = commands.add_parser(name)
         command.add_argument('--source', required=True)
+    proxy_test = commands.add_parser('proxy-test', help='检查来源或本地代理的模型目录，不发送推理请求')
+    proxy_test.add_argument('--source')
+    proxy_requests = commands.add_parser('proxy-requests', help='读取最近的代理请求记录')
+    proxy_requests.add_argument('--limit', type=int, default=20)
+    proxy_read = commands.add_parser('proxy-read', help='读取代理资源')
+    proxy_read.add_argument('--resource', required=True)
+    proxy_read.add_argument('--options-file', help='JSON 对象文件，- 表示标准输入')
+    proxy_read.set_defaults(api=None, refresh=False)
+    pi_state = commands.add_parser('pi-state', help='读取 Pi 模型、同步状态与写入版本')
+    pi_state.set_defaults(resource='pi.state', options_file=None)
+    pi_state.add_argument('--api')
+    pi_state.add_argument('--refresh', action='store_true')
+    pi_prepare = commands.add_parser('pi-prepare', help='预览 Pi 模型同步')
+    pi_prepare.set_defaults(resource='pi.prepare', refresh=False)
+    pi_prepare.add_argument('--api')
+    pi_prepare.add_argument('--file', dest='options_file', help='Pi 选项 JSON 对象文件，- 表示标准输入')
     proxy_prepare = commands.add_parser('proxy-prepare', help='预览代理操作')
     proxy_prepare.add_argument('--file', required=True)
     proxy_apply = commands.add_parser('proxy-apply', help='执行已审阅的代理操作')
@@ -34,7 +54,14 @@ def main():
     proxy_apply.add_argument('--expected-version', required=True)
     proxy_apply.add_argument('--request-id', required=True)
     commands.add_parser('extensions-state', help='只读 ~/.agents 扩展来源与接入事实')
+    commands.add_parser('extensions-refresh', help='重新扫描扩展清单')
     commands.add_parser('extensions-diagnostics', help='静态检查，不启动 MCP')
+    probe_start = commands.add_parser('extension-probe-start', help='启动已授权的共享 MCP 检测')
+    probe_start.add_argument('--id', required=True, help='共享 MCP ID')
+    probe_start.add_argument('--expected-version', required=True)
+    for name in ['extension-probe-get', 'extension-probe-cancel']:
+        command = commands.add_parser(name)
+        command.add_argument('--id', required=True, help='检测记录 ID')
     extension_detail = commands.add_parser('extension-detail')
     extension_detail.add_argument('--id', required=True)
     extension_detail.add_argument('--file')
@@ -88,43 +115,75 @@ def main():
             params['unassigned'] = '1'
         route = '/api/v1/tasks?' + urllib.parse.urlencode(params)
     payload = None
-    proxy_commands = ['proxy-state', 'proxy-discover', 'proxy-prepare', 'proxy-apply', 'proxy-login-state', 'proxy-quota']
+    method = None
+    proxy_commands = {
+        'proxy-state': 'state', 'proxy-discover': 'discover', 'proxy-prepare': 'prepare',
+        'proxy-apply': 'apply', 'proxy-login-state': 'loginState', 'proxy-quota': 'read',
+        'proxy-test': 'test', 'proxy-requests': 'requests', 'proxy-read': 'read',
+        'pi-state': 'read', 'pi-prepare': 'read',
+    }
     if args.command in proxy_commands:
-        route = '/api/v1/proxy/' + {'proxy-state': 'state', 'proxy-discover': 'discover', 'proxy-prepare': 'prepare', 'proxy-apply': 'apply', 'proxy-login-state': 'loginState', 'proxy-quota': 'read'}[args.command]
+        operation = proxy_commands[args.command]
+        route = '/api/v1/proxy/' + operation
         if args.command == 'proxy-quota':
             if not re.fullmatch(r'qwenwork|qoder|qoder-cn|workbuddy|agy|grok|kimi|codex|copilot|custom:[a-zA-Z0-9_-]{1,100}', args.source):
                 raise ValueError('不支持此来源的额度查询')
             payload = {'resource': 'qoder.credits' if args.source == 'qoder' else args.source + '.quota'}
-        if args.command in ['proxy-discover', 'proxy-login-state']:
-            if not re.fullmatch(r'[a-zA-Z0-9:_-]{1,100}', args.source):
-                raise ValueError('代理来源 ID 无效')
-            payload = {'sourceId': args.source}
-        if args.command in ['proxy-prepare', 'proxy-apply']:
-            action = json.load(sys.stdin) if args.file == '-' else json.loads(Path(args.file).expanduser().read_text())
-            payload = {'action': action}
+        elif args.command in ['proxy-discover', 'proxy-login-state', 'proxy-test']:
+            payload = {}
+            if args.source is not None:
+                if not re.fullmatch(r'[a-zA-Z0-9:_-]{1,100}', args.source):
+                    raise ValueError('代理来源 ID 无效')
+                payload['sourceId'] = args.source
+        elif args.command == 'proxy-requests':
+            if not 1 <= args.limit <= 1000:
+                raise ValueError('记录数量需为 1–1000 的整数')
+            payload = {'limit': args.limit}
+        elif operation == 'read':
+            options = read_json(args.options_file) if args.options_file is not None else {}
+            if not isinstance(options, dict):
+                raise ValueError('读取选项必须为 JSON 对象')
+            if args.api is not None:
+                options['api'] = args.api
+            if args.refresh:
+                options['refresh'] = True
+            payload = {'resource': args.resource, 'options': options}
+        elif args.command in ['proxy-prepare', 'proxy-apply']:
+            payload = {'action': read_json(args.file)}
             if args.command == 'proxy-apply':
                 payload.update({'requestId': args.request_id, 'expectedVersion': args.expected_version})
-    extension_commands = ['extensions-state', 'extensions-diagnostics', 'extension-detail', 'extension-operation', 'extensions-prepare', 'extensions-apply']
+    extension_commands = {
+        'extensions-state': 'state', 'extensions-diagnostics': 'diagnostics', 'extensions-refresh': 'refresh',
+        'extension-detail': 'objects', 'extension-operation': 'operations', 'extensions-prepare': 'prepare',
+        'extensions-apply': 'actions', 'extension-probe-start': 'probes', 'extension-probe-get': 'probes',
+        'extension-probe-cancel': 'probes',
+    }
     if args.command in extension_commands:
-        route = '/api/v1/extensions/' + {'extensions-state': 'state', 'extensions-diagnostics': 'diagnostics', 'extension-detail': 'objects', 'extension-operation': 'operations', 'extensions-prepare': 'prepare', 'extensions-apply': 'actions'}[args.command]
-        if args.command in ['extension-detail', 'extension-operation']:
+        operation = extension_commands[args.command]
+        route = '/api/v1/extensions/' + operation
+        if operation == 'refresh':
+            payload = {}
+        if operation in ['objects', 'operations', 'probes']:
             if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', args.id):
                 raise ValueError('扩展或操作 ID 无效')
-            route += '/' + args.id
+            if args.command == 'extension-probe-start':
+                payload = {'id': args.id, 'expectedVersion': args.expected_version}
+            else:
+                route += '/' + args.id
+            if args.command == 'extension-probe-cancel':
+                method = 'DELETE'
         if args.command == 'extension-detail' and args.file:
             route += '?' + urllib.parse.urlencode({'file': args.file})
         if args.command in ['extensions-prepare', 'extensions-apply']:
-            action = json.load(sys.stdin) if args.file == '-' else json.loads(Path(args.file).expanduser().read_text())
-            payload = {'action': action}
+            payload = {'action': read_json(args.file)}
             if args.command == 'extensions-apply':
                 payload.update({'requestId': args.request_id, 'expectedVersion': args.expected_version, 'planId': args.plan_id})
     if args.command == 'apply':
-        action = json.load(sys.stdin) if args.file == '-' else json.loads(Path(args.file).expanduser().read_text())
-        payload = {'requestId': args.request_id, 'expectedVersion': args.expected_version, 'action': action}
+        payload = {'requestId': args.request_id, 'expectedVersion': args.expected_version, 'action': read_json(args.file)}
         if args.date:
             payload['day'] = args.date
         route = '/api/v1/actions'
-    request = urllib.request.Request(url.rstrip('/') + route,
+    request = urllib.request.Request(url.rstrip('/') + route, method=method,
                                      data=json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None,
                                      headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -133,10 +192,14 @@ def main():
             check = urllib.request.Request(url.rstrip('/') + '/api/v1/capabilities', headers={'Authorization': 'Bearer ' + token})
             with opener.open(check, timeout=15) as response:
                 caps = json.load(response)
-            if args.command == 'proxy-quota' and not (caps.get('proxy') or {}).get('read'):
+            domain = 'proxy' if args.command in proxy_commands else 'extensions'
+            supported = caps.get(domain)
+            if args.command == 'proxy-quota' and not (supported or {}).get('read'):
                 raise ValueError('当前服务尚未声明支持账户额度查询，请升级 Daylight')
-            if not caps.get('proxy' if args.command in proxy_commands else 'extensions'):
+            if not supported:
                 raise ValueError('服务尚不支持此功能，请升级服务；不得直接编辑数据文件')
+            if operation in ['test', 'requests', 'read', 'refresh', 'probes'] and not supported.get(operation):
+                raise ValueError(f'当前服务尚未声明支持 {domain}.{operation}，请升级 Daylight')
         with opener.open(request, timeout=15) as response:
             result = json.load(response)
     except urllib.error.HTTPError as error:
@@ -146,7 +209,7 @@ def main():
             detail = {'error': '本地接口返回错误'}
         if args.command == 'tasks' and error.code == 404 and detail.get('error') == '接口不存在':
             detail['hint'] = '服务尚不支持统一任务查询，请使用 state --view all|inbox|done'
-        print(json.dumps({'httpStatus': error.code, **detail}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps({'httpStatus': error.code, **detail}, ensure_ascii=False).replace(token, '[已隐藏]'), file=sys.stderr)
         return 1
     if args.command == 'state':
         tasks = result['state']['tasks']
@@ -166,7 +229,7 @@ def main():
             json.dump(result['state'], stream, ensure_ascii=False, indent=2)
         print(json.dumps({'exported': str(output.resolve()), 'version': result['version']}, ensure_ascii=False))
     else:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        print(json.dumps(result, ensure_ascii=False, indent=2).replace(token, '[已隐藏]'))
     return 0
 
 

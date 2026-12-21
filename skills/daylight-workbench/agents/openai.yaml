@@ -1,4 +1,4 @@
 interface:
   display_name: "Daylight 工作台"
-  short_description: "通过本机接口管理项目、完整任务列表与本地扩展，支持查询和修改"
-  default_prompt: "使用 $daylight-workbench 查看我的项目和全部任务，并按我的要求更新工作台。"
+  short_description: "管理 Daylight 项目与任务，优化 Skill/MCP，接入模型代理并同步 Pi"
+  default_prompt: "使用 $daylight-workbench 查看项目和任务，诊断 Skill/MCP，按我的要求预览模型代理接入和 Pi 同步变更。"
