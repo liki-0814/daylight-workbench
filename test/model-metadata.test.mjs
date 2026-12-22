@@ -212,3 +212,15 @@ test('statistics reference pricing carries the catalog tier schedule with both b
  const open=createModelMetadata({dataDir:await fixture(t),fetchImpl:async()=>Response.json(payload())});await open.refresh();
  assert.deepEqual(open.referencePricing('custom:one',open.enrich('custom:one',[{id:'reference'}])[0]).tiers.map(tier=>[tier.above,tier.atMost,tier.input,tier.output,tier.cacheRead,tier.cacheWrite]),[[272000,null,4,15,.2,5]]);
 });
+
+test('rediscovery keeps manual capabilities until the upstream explicitly replaces them',()=>{
+ const old={id:'alias',upstreamId:'m',isVL:true,isReasoning:true,reasoningEfforts:['high'],effort:'high',defaultMaxTokens:512};
+ const row={id:'m',upstreamId:'m'};
+ const [kept]=mergeDiscoveredModels([row],[old]);
+ assert.deepEqual([kept.isVL,kept.isReasoning,kept.defaultMaxTokens,kept.effort],[true,true,512,'high']);
+ const [manual]=mergeDiscoveredModels([row],[{...old,upstreamCapabilities:{isVL:false}}]);
+ assert.equal(manual.isVL,true);
+ const [changed]=mergeDiscoveredModels([{...row,isVL:false,isReasoning:false,defaultMaxTokens:128}],[old]);
+ assert.deepEqual(changed.reasoningEfforts,[]);
+ assert.deepEqual([changed.isVL,changed.isReasoning,changed.defaultMaxTokens,changed.effort],[false,false,128,undefined]);
+});

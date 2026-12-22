@@ -3,6 +3,9 @@ import { responsesUsage } from "../llm/usage.js";
 import { withStreamingUsage } from "../llm/streaming-usage.js";
 import { ResponseAssembler, ToolCallAccumulator, normalizeEffort, normalizeInstructions } from "../llm/index.js";
 import { createId, created, deriveConversationId, sseEvent } from "./shared.js";
+export function hasEncryptedHistory(body) {
+    return Boolean(body.reasoning?.encrypted_content || Array.isArray(body.input) && body.input.some(item => item?.encrypted_content));
+}
 function decodeParts(content) {
     if (content === undefined) return "";
     if (typeof content === "string") return content;
@@ -15,6 +18,7 @@ function decodeParts(content) {
             });
         } else if (p.type === "input_image") {
             const url = typeof p.image_url === "string" ? p.image_url : p.image_url?.url;
+            if (!url && p.file_id) throw Object.assign(new Error("跨协议无法转换 input_image.file_id，请提供 image_url 或使用原生 Responses"), { status: 400, code: "invalid_request", param: "input" });
             if (url) parts.push({
                 type: "image",
                 url

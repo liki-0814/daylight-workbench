@@ -11,7 +11,7 @@ import urllib.request
 import uuid
 
 root = pathlib.Path(__file__).resolve().parent.parent
-binary = root / 'dist/native/Daylight.app/Contents/MacOS/Daylight'
+binary = pathlib.Path(os.environ.get('DAYLIGHT_TEST_APP', str(root / 'dist/native/Daylight.app'))) / 'Contents/MacOS/Daylight'
 
 
 def run(command):

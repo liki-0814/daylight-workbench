@@ -24,6 +24,18 @@ async function fixture(t, options = {}) {
 }
 async function apply(pi, input, requestId = 'apply-one') { const state = await pi.state(input.api); return pi.apply({ ...input, expectedVersion: state.version, requestId }); }
 
+test('Pi writes explicit input overrides and restores the catalog defaults after clearing', async t => {
+  const f = await fixture(t);
+  const catalog = [undefined, true, false].map(isVL => ({id:String(isVL),name:String(isVL),source:'custom:one',isVL}));
+  f.setCatalog(catalog);
+  for (const input of [['text','image'], ['text'], undefined]) {
+    const modelOverrides = input ? Object.fromEntries(catalog.map(m => [m.id, {input}])) : {};
+    await apply(f.pi, {modelOverrides}, 'input-' + (input?.length ?? 'clear'));
+    const saved = (await f.json('models')).providers.daylight.models;
+    assert.deepEqual(saved.map(m => m.input), input ? [input,input,input] : [['text'],['text','image'],['text']]);
+  }
+});
+
 test('readable model IDs migrate the existing default and overrides without changing thinking or other providers', async t => {
   const f=await fixture(t);
   f.setCatalog([{id:'a',name:'A',source:'qoder'}]);

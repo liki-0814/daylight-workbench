@@ -24,7 +24,7 @@ def normalized(value):
 def run(command):
     with tempfile.TemporaryDirectory(prefix='daylight-contract-') as tmp:
         directory = pathlib.Path(tmp)
-        seed = {'version': 0, 'state': {'schema': 1, 'projects': [], 'tasks': [], 'plans': {}}, 'receipts': [
+        seed = {'version': 0, 'state': {'schema': 1, 'projects': [], 'tasks': [], 'plans': {'obsolete': ['missing']}}, 'receipts': [
             {'requestId': legacy['requestId'], 'fingerprint': hashlib.sha256(legacy_raw.encode()).hexdigest(), 'appliedVersion': 0}]}
         (directory / 'state.json').write_text(json.dumps(seed))
         (directory / 'agent-token').write_text('a' * 64)
@@ -80,7 +80,7 @@ def run(command):
             record = json.loads((directory / 'state.json').read_text())
             assert record['version'] == 5 and len(record['state']['projects']) == len(record['state']['tasks']) == 1
             assert record['state']['tasks'][0]['status'] == 'done'
-            assert record['state']['plans'] == {}
+            assert 'plans' not in record['state']
             assert [r['requestId'] for r in record['receipts']] == [
                 'legacy-receipt-000', 'project-contract', 'task-contract', 'done-contract', 'delete-contract', 'undo-contract']
             results.append(normalized(record))

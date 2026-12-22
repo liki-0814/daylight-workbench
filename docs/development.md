@@ -2,9 +2,9 @@
 
 ## Node 版本 / Node version
 
-本地开发、`npm run check` 与 `npm test` 均需 Node 22（`.nvmrc`；CI 使用 `actions/setup-node` 的 `node-version: '22'`）。`.npmrc` 的 `engine-strict=true` 让旧版本 Node 在 `npm ci` 时即以 `EBADENGINE` 失败。
+本地开发、`npm run check` 与 `npm test` 均需 Node 22.19 或更新版本（`package.json` 的 `engines` 是 `>=22.19.0`；`.nvmrc` 与 CI 的 `node-version: '22'` 都取 22 的最新补丁版，满足这个下限）。`.npmrc` 的 `engine-strict=true` 让更旧的 Node 在 `npm ci` 时即以 `EBADENGINE` 失败。
 
-Node 22 is required. Older Node fails `npm ci` with `EBADENGINE` (engine-strict). CI uses `actions/setup-node` with `node-version: '22'`.
+Node 22.19 or newer is required (`engines` is `>=22.19.0`; `.nvmrc` and CI's `node-version: '22'` both resolve to the latest 22.x patch). Older Node fails `npm ci` with `EBADENGINE` (engine-strict).
 
 Web 调试直接使用 `PORT=4328 WORKBENCH_DATA_DIR="$PWD/.local/web-dev" npm run dev`，不依赖 App 或 dist；前端修改刷新生效，后端由 Node watch 重启。`npm run dev:debug` 增加仅本机的 9229 断点入口。普通启动用 `npm run web` 自动打开浏览器。入口均复用 server.mjs 和本机 CLI 适配器，默认数据、CLI 登录和扩展主来源保持现有规则；隔离业务目录不自动隔离扩展写入。
 
@@ -12,7 +12,7 @@ Web 调试直接使用 `PORT=4328 WORKBENCH_DATA_DIR="$PWD/.local/web-dev" npm r
 
 ## 数据存储
 
-默认写入 `~/Library/Application Support/Daylight/state.json`。网页开发服务和桌面应用使用相同目录。首次启动时，从旧工程 `~/liki_dev/daylight-workbench/.local/` 复制已有数据及 skill 凭证；保留旧文件，不覆盖已有新目录数据。它是本地文件，不依赖浏览器缓存；关闭网页或重启服务后保留。没有已有数据时，初始化为空项目、空任务和空日程；安装包不包含个人项目或任务。
+默认写入 `~/Library/Application Support/Daylight/state.json`。网页开发服务和桌面应用使用相同目录。首次启动时，从旧工程 `~/liki_dev/daylight-workbench/.local/` 复制已有数据及 skill 凭证；保留旧文件，不覆盖已有新目录数据。它是本地文件，不依赖浏览器缓存；关闭网页或重启服务后保留。没有已有数据时，初始化为空项目、空任务；安装包不包含个人项目或任务。
 
 写入通过临时文件原子替换；数据目录中的 `state.previous.json` 保留上一版成功数据。数据格式异常时停止启动，保留原文件。多窗口使用版本检查；过期写入被拒绝，并在界面加载最新数据，避免覆盖。
 
@@ -32,7 +32,7 @@ Web 调试直接使用 `PORT=4328 WORKBENCH_DATA_DIR="$PWD/.local/web-dev" npm r
 
 生产代码只保留运行时使用的工具函数。Qoder 线协议的反向解码、AES 解密断言辅助代码位于 `fixtures/qoder/wire.mjs`，不进入 App；事件 Provider 测试共用 `fixtures/proxy/provider.mjs`，与生产来源使用同一 `execute` 契约。仅在模块内部使用且无需测试导入的符号不额外导出。历史管理路径、旧数据/凭据迁移、旧单 Key 配置和回执兼容仍需保留，不能因名称含 legacy 就删除。
 
-移除旧样式时检查真实模板、动态类名和公共组件别名。分组选择器只移除已失效的分支，保留同组仍在使用的样式；关联页面须共同验收。2026-10-16 的清理范围和验证结果见[代码清理记录](verification/code-cleanup.md)。
+移除旧样式时检查真实模板、动态类名和公共组件别名。分组选择器只移除已失效的分支，保留同组仍在使用的样式；关联页面须共同验收。
 
 ## 外部 AI skill
 
@@ -52,7 +52,7 @@ API 契约见 [skill 接口说明](../skills/daylight-workbench/references/api.m
 
 组件以隐藏字段参加原有 FormData 提交；列表作为独立浮层在选择框下方展开，可覆盖后续字段，不撑高表单容器。支持鼠标、方向键、Home/End、Enter/Space 选择，以及 Escape、Tab、外部点击收起；连接和销毁时管理事件监听器。
 
-动态刷新字段使用同模块的 `updateSelectField(container, {name, label, value, options, ...})`，按 `name` 复用控件；选项未变化时不重建 DOM，变化时保留展开状态、活动选项、菜单滚动及焦点。支持容器尚未挂载时更新值。专注统计、CLI 默认模型和扩展软件筛选共用此入口，避免轮询或相邻筛选变化使下拉框突然收起。程序恢复焦点应使用 `{preventScroll:true}`，避免把用户已滚动的位置拉回原控件。
+动态刷新字段使用同模块的 `updateSelectField(container, {name, label, value, options, ...})`，按 `name` 复用控件；选项未变化时不重建 DOM，变化时保留展开状态、活动选项、菜单滚动及焦点。支持容器尚未挂载时更新值。CLI 默认模型和扩展软件筛选共用此入口，避免轮询或相邻筛选变化使下拉框突然收起。程序恢复焦点应使用 `{preventScroll:true}`，避免把用户已滚动的位置拉回原控件。
 
 表单输入和下拉框的颜色、圆角、字号、尺寸由 `design-system.css` 的 `--control-*`、`--button-radius` 和现有控件变量管理；菜单使用相同选中色，并隔离菜单边界的滚动传递。扩展列表在内容未变化时保持原节点，变化时保留静态问题折叠状态和页面滚动位置。
 

@@ -6,7 +6,7 @@ import {RequestTrace} from './shared/request-records.js';
 import {protocolFor,diagnosticError} from './shared/contracts.js';
 import {normalizeEffort} from './shared/llm/index.js';
 import {renderChatStream,renderChatResponse} from './shared/protocols/openai-chat.js';
-import {renderResponsesStream,renderResponsesResponse} from './shared/protocols/openai-responses.js';
+import {hasEncryptedHistory,renderResponsesStream,renderResponsesResponse} from './shared/protocols/openai-responses.js';
 import {renderMessagesStream,renderMessagesResponse} from './shared/protocols/anthropic-messages.js';
 import {renderModelList} from './shared/protocols/models-list.js';
 import {jsonType,matchMedia,serveMedia} from './shared/media.js';
@@ -89,7 +89,8 @@ export function createGateway({getSettings,router,registry,sourceState,records,a
       const conversationId=req.headers['x-daylight-conversation-id'];
       if(conversationId!==undefined&&(typeof conversationId!=='string'||!conversationId.trim()||conversationId.length>200))fail('对话标识需为 1–200 个字符');
       const stateful=!!(body.previous_response_id || body.conversation);
-      const candidates=await router.candidates({model},{conversationId,stateful});
+      const encrypted=route==='/responses'&&hasEncryptedHistory(body);
+      const candidates=await router.candidates({model},{conversationId,stateful,encrypted});
       let iterator, firstStep, output, routedModel;
       const streamOptions = () => {
         const sample=calibration?.begin({provider:sourceId,model:output.upstreamModel || trace.entry.upstreamModel || model,protocol:protocolFor(route),upstreamProtocol:output.protocol || 'events',effort:effort ?? routedModel?.effort ?? routedModel?.defaultEffort});

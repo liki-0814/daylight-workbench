@@ -9,7 +9,7 @@ test('task scope, project, search and status share counts and ignore historical 
   const state=fixtureState(), day='2026-10-01';
   state.tasks[1].status='done'; state.tasks[1].completedAt=day+'T00:00:00Z';
   state.tasks[2].status='active'; state.tasks[7].projectId=null;
-  state.plans[day]=['task-3','task-2','task-1'];
+  state.plans={[day]:['task-3','task-2','task-1']};
   assert.throws(()=>selectTasks(state,{scope:'today',day}),e=>e.status===400);
   assert.throws(()=>taskQuery(state,0,{scope:'today',day}),e=>e.status===400);
   const result=selectTasks(state,{scope:'all',projectId:'project-a',day,status:'open',query:'测试任务'});
@@ -18,7 +18,9 @@ test('task scope, project, search and status share counts and ignore historical 
   assert.equal(selectTasks(state,{status:'done',projectId:'project-a',day}).tasks[0].id,'task-2');
   assert.equal(selectTasks(state,{unassigned:true,day}).tasks[0].id,'task-8');
   assert.throws(()=>taskQuery(state,0,{projectId:'missing'}),e=>e.status===404);
-  assert.throws(()=>taskQuery(state,0,{day:'2026-02-30'}),e=>e.status===400);
+  assert.deepEqual(taskQuery(state,0,{day:'2026-02-30'}).selection,taskQuery(state,0).selection);
+  assert.equal('day' in result.selection,false);
+  assert.throws(()=>selectTasks(state,{scope:'tasks'}),e=>e.status===400);
   assert.throws(()=>taskQuery(state,0,{projectId:'project-a',unassigned:'1'}));
   assert.throws(()=>taskQuery(state,0,{scope:'tasks'}));
 });

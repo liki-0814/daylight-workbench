@@ -325,9 +325,9 @@ if (process.argv[2] === '--fixture') {
     await writeCredential(data, name, 1);
     await assert.rejects(writeCredential(data, name, {expires: NaN}), invalid);
     await intercept('renameSync', (rename, from, to) => {
-      if (to === file) throw new Error('simulated rename error');
+      if (to === file) throw Object.assign(new Error('simulated disk full'), {code: 'ENOSPC'});
       return rename(from, to);
-    }, async () => { await assert.rejects(writeCredential(data, name, 2), invalid); });
+    }, async () => { await assert.rejects(writeCredential(data, name, 2), {code: 'ENOSPC'}); });
     assert.equal(await readCredential(data, name), 1);
     await assert.rejects(writeCredential(data, name, {toJSON() {
       fs.writeFileSync(file, '300');

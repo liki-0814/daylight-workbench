@@ -5,7 +5,7 @@
 | 日期 | 2026-10-29 |
 | 状态 | 第一刀已实现（分支 `feat/qoder-media`），待 review |
 | 范围 | Qoder 文生图、文生视频 |
-| 依据 | 真实账号探针（Qoder Teams，仅一次图像、一次视频，约 44 Credits）；实现以 [media-proxy.md](media-proxy.md) 和现有 Grok / Codex / AGY 代码为准 |
+| 依据 | 真实账号探针（Qoder Teams，仅一次图像、一次视频，约 44 Credits）；实现以 `docs/reverse-proxy.md` 和现有 Grok / Codex / AGY 代码为准 |
 
 ## 范围
 
@@ -111,7 +111,7 @@
 - `proxy/shared/media.js`：`selectMedia` 支持 `aliases`。
 - `public/components/media-models.js`：显示 `note`。
 - `fixtures/qoder/media.mjs`、`test/qoder-media.test.mjs`：脱敏夹具与测试。
-- 文档：本文、`docs/reverse-proxy.md`、`docs/plans/media-proxy.md`、`docs/plans/media-generation-proxy.md`（更正）。
+- 文档：本文、`docs/reverse-proxy.md`。
 
 ## 测试与夹具
 
@@ -142,20 +142,6 @@
 ## PR 拆分与规模
 
 一个 PR 即可：代码约 170 行、测试约 190 行、夹具约 15 行、文档约 250 行。首帧 / 参考图视频（含上传入口）另开 PR。
-
-## 对 `docs/plans/media-generation-proxy.md` 的更正
-
-该文件是早期草案，已按 `media-proxy.md` 实现为 Grok / Codex / AGY 的现状，Qoder 部分需更正：
-
-1. 图像模型是上游 `ge3i`，对外 `qwen-image-3.0`，不是 `qwen-image-2.0-pro`；尺寸有 10 种，不止 1024x1024。
-2. 视频内层是 `{model: 'wan30', prompt, seconds: '5'（字符串）, size}`；其他模式用 `input_reference {type, image_url}`，不是 `media.first_frame`。
-3. `sessionId` 必须是非空 UUID，空串返回 500，不是“另一个 UUID”。
-4. 图像响应是 `data[0].url` 的 data URL（base64），不是 https 地址；文档里“已知响应是 URL、只允许 `response_format: 'url'`”不成立，现在只支持 `b64_json`。
-5. 视频结果是 `video_url`（OSS 签名，约 30 天），不是约 10 天；实测一个 5 秒视频约 158 秒，不需要 18 分钟的轮询器。
-6. 媒体请求用 `application/json` 进出，不是 `text/plain`；不需要 `signedInference` 的聊天头。
-7. 文档里的 PR1 到 PR9、`unverified` / `needs_key` / `unavailable` 状态、`media-capability.json` 不存在于代码；实际是 `ready` 加 `enabled`。
-8. “Qoder 不做、需要手动探针”已过时；探针已有，第一刀已实现。
-9. Credits 不换算美元的结论保持不变，并明确不进参考花费。
 
 ## 需要用户决定
 

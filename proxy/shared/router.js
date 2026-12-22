@@ -174,7 +174,7 @@ export class ModelRouter {
   groupId(requested) {
     return this.groups.has(requested) ? requested : [...this.groups].find(([,models])=>models.some(model=>this.matches(model,requested)))?.[0];
   }
-  async candidates(request, {conversationId,stateful=false}={}) {
+  async candidates(request, {conversationId,stateful=false,encrypted=false}={}) {
     const hadCatalog = !!this.routeModels;
     if (!hadCatalog) await this.cachedModels();
     const cached = this.groupId(request.model) !== undefined;
@@ -186,13 +186,14 @@ export class ModelRouter {
     const key = this.sessionKey(id,conversationId), pin = key && this.sessions.get(key);
     if (pin && Date.now()-pin.at >= 86400000) this.sessions.delete(key);
     const pinned = key && this.sessions.get(key)?.provider;
-    if (stateful) {
+    if (stateful || (encrypted && pinned)) {
       if (pinned) candidates = candidates.filter(m=>m.provider===pinned);
       else if (pref.order.filter(p=>!pref.excluded.includes(p)).length > 1) throw bad('带上游会话状态的请求需要已绑定的 x-daylight-conversation-id，不能跨来源回退');
     } else {
       if (pinned) candidates.sort((a,b)=>Number(b.provider===pinned)-Number(a.provider===pinned));
       const ready = candidates.filter(m=>(this.cooldowns.get(id+'\0'+m.provider) || 0) <= Date.now());
       if (ready.length) candidates = ready;
+      if (encrypted) candidates = candidates.slice(0, 1);
     }
     if (!candidates.length) throw Object.assign(new Error('模型不存在、已停用或来源不可用'),{code:'model_not_found',status:400});
     return candidates;

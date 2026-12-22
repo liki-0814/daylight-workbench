@@ -6,15 +6,14 @@ import { tmpdir } from 'node:os';
 import { createTaskWorkbench, closeWorkbench } from '../fixtures/workbench.mjs';
 import { fixtureState } from './fixtures.mjs';
 
-async function fixture(t) {
+test('retired HTTP endpoints leave task data, focus archives and conversations intact across restart', async t => {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'daylight-history-'));
   let server;
   t.after(async () => {
     await closeWorkbench(server);
     await rm(dataDir, { recursive: true, force: true });
   });
-  const state = fixtureState();
-  state.plans['2026-10-06'] = ['task-2', 'task-1'];
+  const state = { ...fixtureState(), plans: { '2026-10-06': ['task-2', 'task-1'] } };
   const stateFile = path.join(dataDir, 'state.json');
   const seed = JSON.stringify({ version: 0, state });
   await writeFile(stateFile, seed);
@@ -34,15 +33,6 @@ async function fixture(t) {
   const base = await boot();
   const initial = await (await fetch(base + '/api/state')).json();
   const web = { 'X-Workbench-Token': initial.token, Origin: base };
-  return { base, initial, web, stateFile, seed, state, dataDir, id, archives, restart: async () => {
-    await closeWorkbench(server);
-    server = null;
-    return boot();
-  } };
-}
-
-test('retired HTTP endpoints cannot change tasks, focus archives or conversation history across restarts', async t => {
-  const { base, web, stateFile, seed, state, dataDir, id, archives, restart } = await fixture(t);
   const agent = { Authorization: 'Bearer ' + (await readFile(path.join(dataDir, 'agent-token'), 'utf8')).trim() };
   const routes = [
     ['GET', '/calendar?from=2026-10-06&to=2026-10-07'],
@@ -59,23 +49,6 @@ test('retired HTTP endpoints cannot change tasks, focus archives or conversation
   const recovery = base + '/api/ai/conversations/' + id + '/focus-submission';
   assert.equal((await fetch(recovery, { method: 'POST', headers: web })).status, 404);
   assert.equal(await readFile(stateFile, 'utf8'), seed);
-  async function write(expectedVersion, action) {
-    const body = JSON.stringify({ requestId: 'test-history-' + expectedVersion, expectedVersion, action });
-    const response = await fetch(base + '/api/v1/actions', { method: 'POST', headers: agent, body });
-    assert.equal(response.status, 200);
-    return response.json();
-  }
-  const done = await write(0, { type: 'task.status', id: 'task-1', status: 'done' });
-  assert.equal(done.state.tasks[0].status, 'done');
-  assert.deepEqual(done.state.plans, state.plans);
-  assert.deepEqual((await write(1, { type: 'undo' })).state, state);
-  const restarted = await restart();
-  assert.deepEqual((await (await fetch(restarted + '/api/state')).json()).state, state);
-  for (const [file, data] of Object.entries(archives)) assert.equal(await readFile(path.join(dataDir, file), 'utf8'), data, file);
-});
-
-test('shared web task writes require origin and reject legacy rescheduling without a receipt', async t => {
-  const { base, web, initial, stateFile, seed } = await fixture(t);
   const actionBody = JSON.stringify({
     requestId: 'retired-web-action', expectedVersion: 0,
     action: { type: 'plan.reschedule', id: 'task-1', fromDay: '2026-10-06', toDay: '2026-10-07' },
@@ -84,4 +57,20 @@ test('shared web task writes require origin and reject legacy rescheduling witho
   assert.equal((await webAction({ 'X-Workbench-Token': initial.token })).status, 403);
   assert.equal((await webAction(web)).status, 400);
   assert.equal(await readFile(stateFile, 'utf8'), seed);
+
+  async function write(expectedVersion, action) {
+    const body = JSON.stringify({ requestId: 'test-history-' + expectedVersion, expectedVersion, action });
+    const response = await fetch(base + '/api/v1/actions', { method: 'POST', headers: agent, body });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const done = await write(0, { type: 'task.status', id: 'task-1', status: 'done' });
+  assert.equal(done.state.tasks[0].status, 'done');
+  const restored = (await write(1, { type: 'undo' })).state;
+  const activeData = ({ plans, ...data }) => data;
+  assert.deepEqual(activeData(restored), activeData(state));
+  await closeWorkbench(server);
+  const restarted = await boot();
+  assert.deepEqual((await (await fetch(restarted + '/api/state')).json()).state, restored);
+  for (const [file, data] of Object.entries(archives)) assert.equal(await readFile(path.join(dataDir, file), 'utf8'), data, file);
 });

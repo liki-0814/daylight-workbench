@@ -6,7 +6,7 @@ import {taskRow} from '../public/components/task-row.js';
 import {fixtureState} from './fixtures.mjs';
 
 test('default task navigation shows planned, unplanned and completed tasks without changing stored plans',()=>{
- const state=fixtureState();state.tasks[0].status='done';state.tasks[0].completedAt='2026-11-03T01:00:00Z';state.plans['2026-11-03']=['task-2'];
+ const state=fixtureState();state.tasks[0].status='done';state.tasks[0].completedAt='2026-11-03T01:00:00Z';state.plans={'2026-11-03':['task-2']};
  const before=structuredClone(state);
  for(const hash of ['', '#tasks', '#today', '#calendar', '#calendar&project=project-a&q=测试', '#focus',taskRoute('today')]){
   const route=parseRoute(hash,state);assert.equal(route.page,'task');assert.equal(route.view,'all');assert.equal(route.status,'all');

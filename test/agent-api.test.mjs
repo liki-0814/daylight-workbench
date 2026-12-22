@@ -14,12 +14,9 @@ import { applyAction } from '../agent-api.mjs';
 const run = promisify(execFile);
 const client = fileURLToPath(new URL('../skills/daylight-workbench/scripts/workbench.py', import.meta.url));
 
-test('agent operations cover explicit states, project updates, historical plans, deletion and atomic batches', () => {
-  const day = '2026-09-07';
+test('agent operations cover explicit states, project updates, deletion and atomic batches', () => {
   let state = fixtureState();
-  state.plans['2026-09-06'] = ['task-7', 'task-1'];
-  const history = structuredClone(state.plans);
-  const apply = action => { state = applyAction(state, action, day); };
+  const apply = action => { state = applyAction(state, action); };
   apply({ type: 'project.create', id: 'new-project', name: '测试项目', path: '/tmp/example' });
   apply({ type: 'project.update', id: 'new-project', name: '更名项目', path: '/tmp/changed' });
   apply({ type: 'task.create', id: 'new-task', title: '明确任务', projectId: 'new-project' });
@@ -35,12 +32,10 @@ test('agent operations cover explicit states, project updates, historical plans,
   apply({ type: 'task.status', id: 'task-1', status: 'done' });
   assert.equal(state.tasks[0].completedAt, completedAt);
   apply({ type: 'task.status', id: 'task-1', status: 'todo' });
-  assert.deepEqual(state.plans, history);
   const before = structuredClone(state);
   assert.throws(() => apply({ type: 'batch', actions: [{ type: 'task.delete', id: 'new-task' }, { type: 'task.status', id: 'missing', status: 'done' }] }));
   assert.deepEqual(state, before);
   apply({ type: 'task.delete', id: 'new-task' });
-  assert.deepEqual(state.plans, history);
   apply({ type: 'project.delete', id: 'new-project' });
   assert.equal(state.projects.length, 2);
 });
@@ -109,7 +104,7 @@ test('installed-format Python skill client performs real reads, writes, filterin
     assert.equal((await cli('apply', '--expected-version', String(state.version), '--request-id', requestId, '--file', actionFile, '--date', '2026-09-07')).replayed, true);
     const filtered = await cli('state', '--view', 'all', '--query', '外部 AI');
     assert.deepEqual(filtered.matchingTasks.map(t => t.notes), ['批量备注']);
-    assert.deepEqual(result.state.plans, state.state.plans);
+    assert.equal('plans' in result.state, false);
     const outfile = path.join(dataDir, 'export.json');
     await cli('export', '--out', outfile);
     assert.equal(JSON.parse(await readFile(outfile, 'utf8')).tasks.length, 9);
@@ -126,14 +121,13 @@ test('UI and API deletion share cascading rules and preserve unrelated data', as
   const state = fixtureState();
   state.tasks[0].status = 'active';
   state.tasks[1].status = 'done'; state.tasks[1].completedAt = new Date().toISOString();
-  state.plans['2026-09-07'] = ['task-1', 'task-2'];
-  state.plans['2026-09-08'] = ['task-1'];
+  state.plans = { '2026-09-07': ['task-1', 'task-2'] };
   for (const id of ['task-1', 'task-2']) {
     const action = { type: 'task.delete', id };
     const after = change(state, action);
-    assert.deepEqual(after, applyAction(state, action, '2026-09-07'));
+    assert.deepEqual(after, applyAction(state, action));
     assert.ok(!after.tasks.some(t => t.id === id));
-    assert.ok(Object.values(after.plans).every(ids => !ids.includes(id)));
+    assert.equal('plans' in after, false);
     assert.equal(state.tasks.length, 8);
   }
   const projectAction = { type: 'project.delete', id: 'project-a' };
@@ -141,31 +135,29 @@ test('UI and API deletion share cascading rules and preserve unrelated data', as
   assert.deepEqual(cascaded, applyAction(state, projectAction));
   assert.equal(cascaded.tasks.length, 2);
   assert.equal(cascaded.projects.length, 1);
-  assert.deepEqual(cascaded.plans, { '2026-09-07': [], '2026-09-08': [] });
+  assert.equal('plans' in cascaded, false);
   assert.deepEqual(cascaded.tasks, state.tasks.filter(t => t.projectId === 'project-b'));
-  const empty = { ...state, tasks: [], plans: {} };
+  const empty = { ...state, tasks: [] };
   assert.deepEqual(change(empty, { type: 'project.delete', id: 'project-a' }), applyAction(empty, { type: 'project.delete', id: 'project-a' }));
   assert.throws(() => change(state, { type: 'task.delete', id: 'missing' }), /任务不存在/);
 });
 
-test('project editing shares UI/API behavior without changing tasks or plans', async () => {
+test('project editing shares UI/API behavior without changing tasks', async () => {
   const { change } = await import('../public/model.js');
   const state = fixtureState();
-  state.plans['2026-09-07'] = ['task-1'];
   const action = { type: 'project.update', id: 'project-a', name: ' 更名项目 ', path: ' /tmp/renamed ' };
   const result = change(state, action);
   assert.deepEqual(result, applyAction(state, action));
   assert.equal(result.projects[0].name, '更名项目');
   assert.equal(result.projects[0].path, '/tmp/renamed');
   assert.deepEqual(result.tasks, state.tasks);
-  assert.deepEqual(result.plans, state.plans);
   assert.throws(() => change(state, { ...action, name: '  ' }));
 });
 
 
 test('unified task API and new CLI query preserve ordinary state views and read-only versions', async t => {
   const dir=await mkdtemp(path.join(tmpdir(),'daylight-task-query-'));
-  const state=fixtureState(); state.tasks[0].status='done';state.tasks[0].completedAt='2026-10-01T00:00:00Z';state.tasks[7].projectId=null;state.plans['2026-10-01']=['task-2','task-1'];
+  const state=fixtureState(); state.tasks[0].status='done';state.tasks[0].completedAt='2026-10-01T00:00:00Z';state.tasks[7].projectId=null;state.plans={'2026-10-01':['task-2','task-1']};
   await writeFile(path.join(dir,'state.json'),JSON.stringify({version:0,state}));
   const server=await createTaskWorkbench(dir);await new Promise(r=>server.listen(0,'127.0.0.1',r));
   t.after(async()=>{await closeWorkbench(server);await rm(dir,{recursive:true,force:true});});
@@ -177,11 +169,11 @@ test('unified task API and new CLI query preserve ordinary state views and read-
   assert.deepEqual(result.counts,{open:7,done:1,total:8});
   assert.deepEqual(result.tasks.map(t=>t.id),state.tasks.slice(1).map(t=>t.id));
   assert.equal((await get('/api/v1/tasks?projectId=missing')).status,404);
-  assert.equal((await get('/api/v1/tasks?day=2026-02-30')).status,400);
+  assert.deepEqual(await get('/api/v1/tasks?day=2026-02-30'),await get('/api/v1/tasks'));
   assert.equal((await get('/api/v1/tasks?status=invalid')).status,400);
   assert.equal((await get('/api/v1/capabilities')).taskQuery.path,'/api/v1/tasks');
   const cli=async(...args)=>JSON.parse((await run('python3',[client,'--url',url,'--data-dir',dir,...args])).stdout);
-  assert.equal((await cli('tasks','--unassigned','--status','open')).tasks[0].id,'task-8');
+  assert.equal((await cli('tasks','--unassigned','--status','open','--date','2026-02-30')).tasks[0].id,'task-8');
   assert.equal((await cli('state','--view','all')).matchingTasks.length,8);
   assert.deepEqual((await cli('state','--view','done')).matchingTasks.map(t=>t.id),['task-1']);
   assert.equal((await get('/api/v1/state')).version,0);

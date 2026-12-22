@@ -1,17 +1,15 @@
-import { isCivilDate } from '../core/date.js';
-
 export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 export function initialState() {
-  return { schema: 1, projects: [], tasks: [], plans: {} };
+  return { schema: 1, projects: [], tasks: [] };
 }
 
 export function validate(state) {
   const fail = () => { throw new Error('数据格式不正确，未保存'); };
   const str = (s, max, empty = false) => typeof s === 'string' && s.length <= max && (empty || s.trim().length > 0);
-  if (!state || state.schema !== 1 || !Array.isArray(state.projects) || !Array.isArray(state.tasks) || !state.plans || Array.isArray(state.plans) || typeof state.plans !== 'object') fail();
+  if (!state || state.schema !== 1 || !Array.isArray(state.projects) || !Array.isArray(state.tasks)) fail();
   if (state.projects.length > 1000 || state.tasks.length > 10000) fail();
   const projectIds = new Set();
   for (const p of state.projects) {
@@ -25,10 +23,7 @@ export function validate(state) {
     taskIds.add(t.id);
   }
   if (state.tasks.filter(t => t.status === 'active').length > 1) fail();
-  for (const [day, ids] of Object.entries(state.plans)) {
-    if (!isCivilDate(day) || !Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id => !taskIds.has(id))) fail();
-  }
-  return state;
+  return { schema: state.schema, projects: state.projects, tasks: state.tasks };
 }
 
 export function change(state, action) {
@@ -38,7 +33,6 @@ export function change(state, action) {
   switch (action.type) {
     case 'task.delete':
       next.tasks = next.tasks.filter(t => t.id !== action.id);
-      for (const date of Object.keys(next.plans)) next.plans[date] = next.plans[date].filter(id => id !== action.id);
       break;
     case 'project.update': {
       const project = next.projects.find(p => p.id === action.id);
@@ -49,14 +43,11 @@ export function change(state, action) {
     }
     case 'project.delete': {
       if (!next.projects.some(p => p.id === action.id)) throw new Error('项目不存在');
-      const removed = new Set(next.tasks.filter(t => t.projectId === action.id).map(t => t.id));
-      next.tasks = next.tasks.filter(t => !removed.has(t.id));
-      for (const date of Object.keys(next.plans)) next.plans[date] = next.plans[date].filter(id => !removed.has(id));
+      next.tasks = next.tasks.filter(t => t.projectId !== action.id);
       next.projects = next.projects.filter(p => p.id !== action.id);
       break;
     }
     case 'add':
-      if (action.today !== undefined || action.planDay !== undefined) throw new Error('任务不再支持日期计划参数');
       next.tasks.push({ id: action.id, title: action.title.trim(), projectId: action.projectId, notes: action.notes || '', status: 'todo', completedAt: null });
       break;
     case 'edit':

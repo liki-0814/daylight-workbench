@@ -4,6 +4,7 @@ import {sourceSnapshot,modelCapabilities} from '../shared/contracts.js';
 import {omitKimiTemperature,isOfficialKimiUrl} from '../shared/request-parameters.js';
 import {createHash} from 'node:crypto';
 import {invalid,prepareUpstreamRequest} from '../shared/protocol.js';
+import {hasEncryptedHistory} from '../shared/protocols/openai-responses.js';
 import {headerDeadline} from '../shared/header-deadline.js';
 import {hasMessageCachePolicy} from '../shared/prompt-cache.js';
 const paths={chat:'chat/completions',responses:'responses',messages:'messages'};
@@ -26,9 +27,14 @@ export class CustomProvider {
   const affinityId=conversationId?`${s.id}:${createHash('sha256').update(conversationId).digest('hex')}`:null;
   const sticky=affinityId&&owner.affinities.get(affinityId),validSticky=sticky&&Date.now()-sticky.at<86400000,pinned=validSticky&&candidates.find(k=>k.id===sticky.keyId);
   if(stateful&&s.keys.length>1&&!pinned)throw invalid('多 Key 上游续接需要稳定的对话标识及已绑定的 Key，请发送完整历史');
-  if(stateful&&pinned)candidates=[pinned];
-  else if(!stateful){const ready=candidates.filter(k=>(owner.cooldowns.get(`${s.id}:${k.id}`)||0)<=Date.now());if(ready.length)candidates=ready;
-   if(pinned&&candidates.includes(pinned))candidates=[pinned,...candidates.filter(k=>k!==pinned)];}
+  const encrypted=protocol==='responses'&&hasEncryptedHistory(raw);
+  if(pinned&&(stateful||encrypted))candidates=[pinned];
+  else{
+   const ready=candidates.filter(k=>(owner.cooldowns.get(`${s.id}:${k.id}`)||0)<=Date.now());
+   if(ready.length)candidates=ready;
+   if(pinned&&candidates.includes(pinned))candidates=[pinned,...candidates.filter(k=>k!==pinned)];
+   if(encrypted)candidates=candidates.slice(0,1);
+  }
   let lastError;
   for(let i=0;i<candidates.length;i++){
    signal?.throwIfAborted();const key=candidates[i],m=key.models.find(m=>m.id===raw.model&&m.enabled),input=structuredClone(raw);

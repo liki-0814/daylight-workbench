@@ -11,7 +11,7 @@ Web 列路径相对 `/api`，Agent 列相对 `/api/v1`。扩展与代理方法�
 | 能力 | 服务入口 | Web API | Agent API | workbench.py 命令 | 支持状态与测试 |
 | --- | --- | --- | --- | --- | --- |
 | 能力与全量状态 | capabilities、server.mjs | GET /state | GET /capabilities、/state | capabilities、state、export | 支持，导出在本地完成，core、agent-api |
-| 任务筛选 | taskQuery | /state 后本地筛选 | GET /tasks | tasks | 支持，day 和旧 state 视图兼容，agent-api |
+| 任务筛选 | taskQuery | /state 后本地筛选 | GET /tasks | tasks | 支持，旧 state 视图兼容，agent-api |
 | 项目与任务写入、撤销 | prepareTaskWrite、applyAction | POST /task-actions、PUT /state | POST /actions | apply | 支持语义动作，agent-api |
 | 扫描、详情和诊断 | createExtensionsService.handle | /extensions/* | /extensions/{state,refresh,objects/:id,diagnostics} | extensions-state、extensions-refresh、extension-detail、extensions-diagnostics | 支持，skill-client |
 | Skill、MCP、CLI 绑定与恢复 | prepare、apply、transactions.receipt | /extensions/* | /extensions/{prepare,actions,operations/:id} | extensions-prepare、extensions-apply、extension-operation | 支持，依赖适配器，skill-client、extensions-transactions |
@@ -25,16 +25,16 @@ Web 列路径相对 `/api`，Agent 列相对 `/api/v1`。扩展与代理方法�
 | AI 设置与临时问答、应用更新 | AI 服务、应用更新处理器 | /ai/*、/app/update、/app/updater | 无 | 无 | 仅 Web 或桌面端 |
 | 代理统计、元数据、显示与密钥 | createManagement | /proxy/{statistics,model-metadata,view,key,key/rotate} | 无 | 无 | 仅 Web 或桌面端 |
 
-日历、专注、番茄钟和独立对话的外部操作已退役。旧数据保留。对照当前服务的 `capabilities` 使用命令，缺失能力时提示升级。动作与选项文件可用 `--file -` 和 `--options-file -` 从标准输入读 JSON。`extension-detail --file` 指向 Skill 内的相对路径。
+日历、专注、番茄钟和独立对话的外部操作已退役，旧对话文件留在原处不被读写。对照当前服务的 `capabilities` 使用命令，缺失能力时提示升级。动作与选项文件可用 `--file -` 和 `--options-file -` 从标准输入读 JSON。`extension-detail --file` 指向 Skill 内的相对路径。
 
 ## 任务读取与导出
 
 - `GET /api/v1/capabilities`：实时能力表、接口版本及去重窗口。
-- `GET /api/v1/state`：`{version, localDate, state}`；state 含 schema、projects、tasks、plans。
+- `GET /api/v1/state`：`{version, localDate, state}`；state 含 schema、projects、tasks。旧数据文件里的 `plans` 只读保留到下一次成功写入，之后不再出现。
 - CLI `state --query TEXT --project ID --view inbox|done|all` 返回完整 state 和筛选后的 matchingTasks。
 - CLI `export --out PATH` 保存完整业务 state 到新文件，不覆盖已有文件，不导出凭证及内部请求记录。
 
-项目：`{id,name,path,color}`。任务：`{id,title,projectId,notes,status,completedAt}`。`projectId:null` 为未归类（旧称收件箱）。状态只有 `todo`、`active`、`done`。`plans` 将日期映射到有序任务 ID 数组。
+项目：`{id,name,path,color}`。任务：`{id,title,projectId,notes,status,completedAt}`。`projectId:null` 为未归类（旧称收件箱）。状态只有 `todo`、`active`、`done`。`plans` 已停止维护，删除任务或项目不再清理其中的引用。
 
 ## 写入
 
@@ -44,12 +44,11 @@ Web 列路径相对 `/api`，Agent 列相对 `/api/v1`。扩展与代理方法�
 {
   "requestId": "a-unique-request-id",
   "expectedVersion": 0,
-  "day": "2026-09-07",
   "action": { "type": "task.status", "status": "done", "id": "task-1" }
 }
 ```
 
-`expectedVersion` 必须取自当前读取结果。顶层 `day`（`apply --date`）仅作历史兼容，可省略，默认本机当天，不创建日期安排，action 内不接受 day/today/planDay；重试时保留完全相同的请求体，包括是否省略 day。requestId 使用 UUID 等 8–100 位字母、数字、下划线或连字符，单次逻辑操作唯一。
+`expectedVersion` 必须取自当前读取结果。顶层 `day`（`apply --date`）已不再处理：不校验、不回显、不创建日期安排，传什么都会被忽略；action 内仍拒绝 `day`、`today`、`planDay`。重试时保留完全相同的请求体。requestId 使用 UUID 等 8–100 位字母、数字、下划线或连字符，单次逻辑操作唯一。
 
 成功：`{version,state,replayed,appliedVersion}`。`appliedVersion` 是该请求首次生效的版本，`version/state` 是当前状态，可能包含后续操作。最近 100 个成功请求持久化去重，跨服务重启有效；同 ID 换参数返回 409。未知结果只重试原请求，别换 ID 重新创建。
 
@@ -57,11 +56,11 @@ Web 列路径相对 `/api`，Agent 列相对 `/api/v1`。扩展与代理方法�
 | --- | --- | --- |
 | project.create | name, path?, id? | 创建项目，path 默认空，id 默认生成 |
 | project.update | id, name?, path? | 仅修改提供字段 |
-| project.delete | id | 删除项目及其全部任务（包括已完成任务）和日期引用；不删除本地目录 |
+| project.delete | id | 删除项目及其全部任务（包括已完成任务）；不删除本地目录 |
 | task.create | title, projectId?, notes?, id? | 默认未归类，不接受日期计划参数 |
 | task.update | id, title?, projectId?, notes? | 部分更新；projectId=null 移到未归类 |
 | task.status | id, status | 显式设置状态；active 会暂停其他当前任务；done 写完成时间，todo 恢复/暂停 |
-| task.delete | id | 删除任务并移除所有日期的引用 |
+| task.delete | id | 删除任务 |
 | batch | actions | 1–100 条原子操作；任何一步失败不保存，不能嵌套 batch/undo |
 | undo | 无 | 恢复最近一次全局写入前的业务数据；版本继续增加，去重记录仍保留 |
 
@@ -83,18 +82,18 @@ Web 列路径相对 `/api`，Agent 列相对 `/api/v1`。扩展与代理方法�
 
 ## 删除与恢复
 
-删除指定任务：`{"type":"task.delete","id":"实际任务ID"}`。完成、进行中和待办任务均可删除，同时清除所有日期引用。项目删除：`{"type":"project.delete","id":"实际项目ID"}`，同时级联删除项目下全部任务（包括已完成任务）及其所有日期引用，其他项目和未归类任务保留。执行前提醒项目名和任务总数。不存在的对象返回 400。
+删除指定任务：`{"type":"task.delete","id":"实际任务ID"}`。完成、进行中和待办任务均可删除。项目删除：`{"type":"project.delete","id":"实际项目ID"}`，同时级联删除项目下全部任务（包括已完成任务），其他项目和未归类任务保留。执行前提醒项目名和任务总数。不存在的对象返回 400。
 
-读取当前版本后再提交删除；成功后核对目标及安排引用已移除。最新一次删除可用 `{"type":"undo"}` 恢复整个被删除项目、任务、原状态及各日期安排。撤销仍需最新 expectedVersion 和新的 requestId；后续有其他写入时，undo 恢复的是那次写入，不是更早删除的对象。
+读取当前版本后再提交删除；成功后核对目标已移除。最新一次删除可用 `{"type":"undo"}` 恢复整个被删除项目、任务和原状态。撤销仍需最新 expectedVersion 和新的 requestId；后续有其他写入时，undo 恢复的是那次写入，不是更早删除的对象。
 
 
 ## 统一任务查询
 
 `GET /api/v1/tasks` 沿用 Agent Bearer 认证。`capabilities.taskQuery` 声明支持；没有这个字段的旧服务仍可用旧 `state` 命令。
 
-参数：`scope=all`（默认 all）、`status=all|open|done`（默认 all）、`projectId`、`unassigned=1`、`query`、`day=YYYY-MM-DD`（`tasks --date`，历史兼容，默认服务器 localDate，只校验并回显，不按日期筛选）。projectId 与 unassigned 互斥。open 包含 todo 和 active。非法枚举或日期返回 400，不存在项目返回 404，合法条件没有任务返回 200。
+参数：`scope=all`（默认 all）、`status=all|open|done`（默认 all）、`projectId`、`unassigned=1`、`query`。`tasks --date` 仍会发出顶层 `day`，服务端不再处理：不校验、不回显、不按日期筛选，任何取值都不影响结果。projectId 与 unassigned 互斥。open 包含 todo 和 active。非法枚举返回 400，不存在项目返回 404，合法条件没有任务返回 200。
 
-返回 `{version,localDate,selection,counts:{open,done,total},tasks}`。counts 在相同范围、归属、关键词下按所有状态统计，tasks 再按 status 筛选。读取不修改版本或数据，不包含 AI 会话。
+返回 `{version,localDate,selection,counts:{open,done,total},tasks}`。`localDate` 是本机当天，不参与筛选；`selection` 只回显实际生效的条件。counts 在相同范围、归属、关键词下按所有状态统计，tasks 再按 status 筛选。读取不修改版本或数据，不包含 AI 会话。
 
 ```sh
 python3 "$SKILL/scripts/workbench.py" tasks --scope all --status open
@@ -166,12 +165,14 @@ CLI 自动发现只提供候选项，state.clients.selected 表示用户是否�
 | --- | --- |
 | source.save | source 对象。新建省略 id，更新使用现有 id。公开字段 name、baseUrl、protocol（chat/responses/messages）、auth（bearer/x-api-key/none）、enabled、models、endpoint、modelsEndpoint、defaultMaxTokens、keys。每个 keys 条目只传 id、enabled、models，禁止传密钥和请求头。改地址前核对已有凭据去向 |
 | source.enabled、source.delete | 自定义 sourceId，前者另需布尔 enabled。删除会移除模型和保存的 Key |
-| model.setting | sourceId、模型 id、field、value，按模型 settingFields 及允许的范围选择 |
+| model.setting | sourceId、模型 id、field、value，按模型 settingFields 及允许的范围选择。自定义来源的 settingFields 含 `isVL`，可设布尔值声明模型支持图片输入 |
 | route.save | 模型 id、完整来源顺序 order、可选 excluded 子集。保留可用首选来源，更新清除旧会话来源绑定 |
 | service.settings、service.enabled | 停止时修改 port（1024–65535）与布尔 autoStart。启停用布尔 enabled，停止前核对活动请求 |
 | auth.login、auth.cancel、auth.refresh、auth.logout | sourceId，按 authentication.operations 发起、取消、刷新或退出。用户完成网页授权。Qoder 和 Qoder CN 首次登录可在运行中发起，更换或退出已有账号需先停代理 |
 
 例如 `{"type":"source.save","source":{"name":"待接入","enabled":false,"baseUrl":"https://example.com/v1","protocol":"chat","models":[{"id":"public","upstreamId":"upstream"}]}}`。先预览，按实际来源替换示例值。需要新 Key 时由用户在 Daylight 输入。
+
+自定义来源的模型可带 `isVL` 布尔值声明视觉能力，`source.save` 的 `models` 和 `model.setting` 都能设置。目录发现会从上游的 `capabilities.vision` 和 `supports_image_in` 读出该值，并记在 `upstreamCapabilities` 里，用来区分手动设置和上游声明。`isVL` 只说明模型能收图片，不代表某个 Key、上游或本机代理真的能跑通图片请求。
 
 ### Pi 动作和版本
 
@@ -186,7 +187,7 @@ CLI 自动发现只提供候选项，state.clients.selected 表示用户是否�
 | pi.automatic | api?、enabled 布尔值 | 开启时立即全量同步并跟随后续变化，关闭时停止自动同步 |
 | pi.restore | `{}` | 先用不带 --api 的 pi-state 核对 pi.canRestore、pending 和版本。关闭自动同步并恢复上次接入备份，外部修改冲突时拒绝覆盖 |
 
-modelOverrides 按当前模型 ID 映射配置，可含正整数 contextWindow、maxTokens，布尔 reasoning，包含 text 的 input（可加 image），cost 与 thinkingLevelMap。提供完整的当前模型覆盖集合，`{}` 清除当前模型的覆盖。目录失败时核对 catalogWarning、retained、obsolete 和 catalogError，不能将保留项当作上游本次发现。文件同步成功不代表独立 Pi 已加载或模型可推理。
+modelOverrides 按当前模型 ID 映射配置，可含正整数 contextWindow、maxTokens，布尔 reasoning，包含 text 的 input（可加 image），cost 与 thinkingLevelMap。提供完整的当前模型覆盖集合，`{}` 清除当前模型的覆盖。input 未写时跟随模型 `isVL`（true 为 `["text","image"]`，否则 `["text"]`）；手工写的 input 优先于这个默认，所以手工关掉图片后，即使上游声明支持视觉也不会写入 `image`。目录失败时核对 catalogWarning、retained、obsolete 和 catalogError，不能将保留项当作上游本次发现。文件同步成功不代表独立 Pi 已加载或模型可推理。
 
 ## 仅人工操作
 

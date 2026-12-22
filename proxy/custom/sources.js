@@ -68,10 +68,7 @@ export class CustomSources {
   const aggregate=input.models===undefined?undefined:validateModels(input.models),seen=new Set(),pending=[];
   s.keys=draft.map((k,i)=>{const id=k.id||randomUUID(),prior=old?.keys.find(n=>n.id===id);
    if(typeof id!=='string'||! /^[a-zA-Z0-9_-]{1,100}$/.test(id)||seen.has(id))throw invalid('Key 标识无效或重复');seen.add(id);
-   let models=validateModels(k.models??prior?.models??[]);
-   if(aggregate){if(draft.length===1&&(!old||old.keys.length===1))models=aggregate;
-    else models=models.flatMap(m=>{const n=aggregate.find(n=>n.upstreamId===m.upstreamId||n.id===m.id);return n?[{...n,upstreamId:m.upstreamId}]:[];});
-   }
+   const models=validateModels(k.models??prior?.models??[]);
    const key={id,enabled:k.enabled!==false,hasKey:!!prior?.hasKey,models,...(prior?.credentialId?{credentialId:prior.credentialId}:{})};
    const value=i===0&&input.apiKey?input.apiKey:k.apiKey,clear=!!(i===0&&input.clearKey||k.clearKey);
    if(value!==undefined&&value!==''&&!validKey(value))throw invalid('API Key 无效');
@@ -79,6 +76,31 @@ export class CustomSources {
    if(!validateOnly&&s.enabled&&key.enabled&&s.auth!=='none'&&!key.hasKey)throw invalid(`请填写 Key ${i+1} 的 API Key，或移除此 Key`);
    pending.push({key,value,clear});return key;
   });
+  if(aggregate){
+   if(s.keys.length===1&&(!old||old.keys.length===1))s.keys[0].models=aggregate;
+   else{
+    const baseline=new Map(modelUnion(s.keys).map(m=>[m.id,m]));
+    const aliases=new Map(),edits=new Map();
+    for(const key of s.keys)for(const m of key.models)aliases.set(m.upstreamId,m.id);
+    for(const row of aggregate){
+     let original=baseline.get(row.id);
+     if(original?.upstreamId!==row.upstreamId)original=baseline.get(aliases.get(row.upstreamId));
+     if(!original)continue;
+     const fields={id:row.id};
+     for(const field of [...customSettingFields,'referenceId','manualCapacities','contextLimit','outputLimit','isReasoning']){
+      if(field in row&&!isDeepStrictEqual(row[field],original?.[field]))fields[field]=row[field];
+     }
+     if(original?.reasoningEfforts?.length&&row.isReasoning!==undefined&&!row.reasoningEfforts)fields.reasoningEfforts=undefined;
+     if(original?.effort&&!row.effort)fields.effort=undefined;
+     edits.set(original.id,fields);
+    }
+    for(const key of s.keys)key.models=key.models.filter(m=>edits.has(m.id)).map(m=>{
+     const fields=edits.get(m.id),merged={...m,...fields};
+     if(merged.effort&&'reasoningEfforts' in fields&&!merged.reasoningEfforts?.includes(merged.effort))delete merged.effort;
+     return merged;
+    });
+   }
+  }
   s.models=modelUnion(s.keys);s.hasKey=s.keys.some(k=>k.enabled&&k.hasKey);
   const extra=input.extraHeaders?parseHeaders(input.extraHeaders):undefined;
   if(validateOnly)return{source:s};

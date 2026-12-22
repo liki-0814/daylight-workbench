@@ -132,12 +132,12 @@ export function createCLIPage({ getToken }) {
     render();
   }
   async function refreshBackground() {
-    if (busy || refreshing) return;
+    if (busy || refreshing || drawer.element.open || overridesDirty) return;
     refreshing = true;
     const previousLoad = loadedAt;
     try {
       const next = await request('state');
-      if (busy || root.hidden || loadedAt !== previousLoad || JSON.stringify(next) === JSON.stringify(snapshot)) return;
+      if (busy || root.hidden || drawer.element.open || overridesDirty || loadedAt !== previousLoad || JSON.stringify(next) === JSON.stringify(snapshot)) return;
       snapshot = next; adoptOverrides(); loadedAt = Date.now(); api = next.api;
       root.querySelector('#cli-api').value = api;
       render(); showStatus();
@@ -148,21 +148,30 @@ export function createCLIPage({ getToken }) {
   function configureModel(id) {
     const model = catalog().find(m=>m.id===id); if (!model || model.retained) return;
     const c = {...model.configuration, ...modelOverrides[id]}, mapping = {...model.configuration.thinkingLevelMap, ...modelOverrides[id]?.thinkingLevelMap};
+    const initialImage = Boolean(c.input?.includes('image'));
     const efforts = [...new Set([...(model.reasoningEfforts?.length ? model.reasoningEfforts : ['none',...levels.filter(l=>l!=='off')]), ...Object.values(mapping).filter(v=>typeof v==='string')])];
-    drawer.open(`<form class="proxy-drawer-form cli-model-form"><div class="dialog-header proxy-drawer-header"><div><h2 id="cli-model-config-title">${esc(model.name)}</h2><p class="cli-subtext">Pi 模型个性化配置</p></div><button type="button" data-close aria-label="关闭模型配置">${icon('close')}</button></div><div class="form-body proxy-drawer-body"><p class="cli-subtext">有效目录：上下文 ${model.contextWindow ? Number(model.contextWindow).toLocaleString() : "未提供"} · 最大输出 ${model.maxOutputTokens ? Number(model.maxOutputTokens).toLocaleString() : "未提供"} · 思考档位 ${model.reasoningEfforts?.length ? esc(model.reasoningEfforts.join(" / ")) : "未提供，可自行配置"}</p><div class="cli-config-tokens"><label>上下文长度<input name="contextWindow" type="number" min="1" step="1" value="${c.contextWindow || ''}" placeholder="上游未提供；Pi 默认 128000"></label><label>最大输出 Token 数<input name="maxTokens" type="number" min="1" step="1" value="${c.maxTokens || ''}" placeholder="上游未提供；Pi 默认 16384"></label></div><div class="cli-config-capabilities"><label><input name="reasoning" type="checkbox" ${c.reasoning ? 'checked' : ''}>支持扩展思考</label><label><input name="image" type="checkbox" ${c.input?.includes('image') ? 'checked' : ''}>支持图片输入</label></div><h3>思考档位</h3><div class="cli-thinking-levels">${levels.map(level=>selectField({name:'thinking-'+level,label:level==='off'?'关闭':level,value:mapping[level]===null?'unsupported':mapping[level]===undefined?'default':'value:'+mapping[level],options:[{value:'default',label:'跟随目录 / Pi 默认'},{value:'unsupported',label:'不支持此档位'},...efforts.map(e=>({value:'value:'+e,label:e}))]})).join('')}</div><p class="cli-subtext">映射值发送给上游；不支持的档位在 Pi 中隐藏。填写 Token 参数不会扩大模型真实能力。能力按上游、llm-pricing、手动设置的顺序取值。手动值持久保留，仅在前两项缺失时生效。</p><p class="cli-feedback is-error" data-config-error role="alert"></p></div><div class="dialog-footer proxy-drawer-footer"><button type="button" class="secondary" data-config-reset>恢复跟随目录</button><button type="submit" class="primary">保存配置</button></div></form>`,{titleId:'cli-model-config-title'});
+    drawer.open(`<form class="proxy-drawer-form cli-model-form"><div class="dialog-header proxy-drawer-header"><div><h2 id="cli-model-config-title">${esc(model.name)}</h2><p class="cli-subtext">Pi 模型个性化配置</p></div><button type="button" data-close aria-label="关闭模型配置">${icon('close')}</button></div><div class="form-body proxy-drawer-body"><p class="cli-subtext">有效目录：上下文 ${model.contextWindow ? Number(model.contextWindow).toLocaleString() : "未提供"} · 最大输出 ${model.maxOutputTokens ? Number(model.maxOutputTokens).toLocaleString() : "未提供"} · 思考档位 ${model.reasoningEfforts?.length ? esc(model.reasoningEfforts.join(" / ")) : "未提供，可自行配置"}</p><div class="cli-config-tokens"><label>上下文长度<input name="contextWindow" type="number" min="1" step="1" value="${c.contextWindow || ''}" placeholder="上游未提供；Pi 默认 128000"></label><label>最大输出 Token 数<input name="maxTokens" type="number" min="1" step="1" value="${c.maxTokens || ''}" placeholder="上游未提供；Pi 默认 16384"></label></div><div class="cli-config-capabilities"><label><input name="reasoning" type="checkbox" ${c.reasoning ? 'checked' : ''}>支持扩展思考</label><label><input name="image" type="checkbox" ${initialImage ? 'checked' : ''}>支持图片输入</label></div><h3>思考档位</h3><div class="cli-thinking-levels">${levels.map(level=>selectField({name:'thinking-'+level,label:level==='off'?'关闭':level,value:mapping[level]===null?'unsupported':mapping[level]===undefined?'default':'value:'+mapping[level],options:[{value:'default',label:'跟随目录 / Pi 默认'},{value:'unsupported',label:'不支持此档位'},...efforts.map(e=>({value:'value:'+e,label:e}))]})).join('')}</div><p class="cli-subtext">映射值发送给上游；不支持的档位在 Pi 中隐藏。填写 Token 参数不会扩大模型真实能力。图片输入以手动设置为准；其余能力按上游、llm-pricing、手动设置的顺序取值，仅在前两项缺失时生效。</p><p class="cli-feedback is-error" data-config-error role="alert"></p></div><div class="dialog-footer proxy-drawer-footer"><button type="button" class="secondary" data-config-reset>恢复跟随目录</button><button type="submit" class="primary">保存配置</button></div></form>`,{titleId:'cli-model-config-title',onBeforeClose:()=>{overridesDirty=false;}});
     const form = drawer.element.querySelector('form');
+    const markDirty = () => { overridesDirty = true; };
+    form.addEventListener('input', markDirty);
+    form.addEventListener('change', markDirty);
     async function persist(next) {
+      overridesDirty = true;
       const updated={...modelOverrides,[id]:next};
-      const submit=form.querySelector('[type="submit"]');submit.disabled=true;drawer.setBusy(true);
+      const submit=form.querySelector('[type="submit"]'),reset=form.querySelector('[data-config-reset]');
+      submit.disabled=true;reset.disabled=true;drawer.setBusy(true);
       try { await request('configuration',{api,expectedVersion:snapshot.version,modelOverrides:Object.fromEntries(Object.entries(updated).filter(([key])=>catalog().some(m=>m.id===key)))}); modelOverrides=updated;overridesDirty=false; await load(); drawer.close();feedback('个性化配置已保存，后续一键同步和自动同步将使用这些设置。'); }
       catch(error){form.querySelector('[data-config-error]').textContent=error.message;}
-      finally{submit.disabled=false;drawer.setBusy(false);}
+      finally{submit.disabled=false;reset.disabled=false;drawer.setBusy(false);}
     }
     form.querySelector('[data-config-reset]').onclick=()=>void persist({});
     form.onsubmit=event=>{
       event.preventDefault(); const data = new FormData(form), next = {...(modelOverrides[id]?.cost?{cost:modelOverrides[id].cost}:{})};
       for(const key of ['contextWindow','maxTokens']) { const v=data.get(key); if(v) { if(!Number.isSafeInteger(Number(v))||Number(v)<1){form.querySelector('[data-config-error]').textContent='Token 参数需为正整数';return;} next[key]=Number(v); } }
-      next.reasoning=data.has('reasoning'); next.input=data.has('image')?['text','image']:['text'];
+      next.reasoning=data.has('reasoning');
+      const image=data.has('image');
+      if(image!==initialImage)next.input=image?['text','image']:['text'];
+      else if(modelOverrides[id]?.input)next.input=modelOverrides[id].input;
       const map={}; for(const level of levels){const value=data.get('thinking-'+level);if(value==='unsupported')map[level]=null;else if(value.startsWith('value:'))map[level]=value.slice(6);}
       if(Object.keys(map).length)next.thinkingLevelMap=map;
       void persist(next);

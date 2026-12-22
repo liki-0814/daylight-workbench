@@ -39,7 +39,7 @@ export async function runExtensionBrowser(verify) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await runExtensionBrowser(verifyExtensions);
 
 async function verifyExtensions({ page, fixture, url, checks, dialog, closed, choose }) {
-  const output = path.resolve(process.argv[3] || 'docs/verification/extensions/browser');
+  const output = path.resolve(process.argv[3] || '.local/verification/extensions/browser');
   await fs.mkdir(output, { recursive: true });
   const screenshot = name => page.screenshot({ path: path.join(output, name + '.png'), fullPage: true });
   const viewports = [[1920, 1080], [1360, 900], [1024, 768], [800, 600], [760, 600], [390, 844]];

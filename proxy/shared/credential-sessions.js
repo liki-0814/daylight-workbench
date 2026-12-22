@@ -61,7 +61,6 @@ export class CredentialSessions {
  async state(){
   const version=this.file&&this.version();
   const stored=this.file?(version===undefined?undefined:await readJson(this.file)):this.memory;
-  if(this.file&&version!==this.version())throw superseded();
   if(stored===undefined&&version===undefined)return {current:this.secrets?this.key:null,retired:[]};
   const state=this.check(stored||{});
   versions.set(state,version);

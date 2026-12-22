@@ -58,20 +58,6 @@
     }
   },
   {
-    "name": "invalid date",
-    "path": "/api/v1/actions",
-    "code": 400,
-    "method": "POST",
-    "body": {
-      "expectedVersion": 0,
-      "requestId": "invalid-date",
-      "day": "2026-02-30",
-      "action": {
-        "type": "undo"
-      }
-    }
-  },
-  {
     "name": "old receipt survives shared runtime",
     "path": "/api/v1/actions",
     "code": 200,
@@ -101,7 +87,7 @@
     "body": {
       "expectedVersion": 0,
       "requestId": "project-contract",
-      "day": "2026-10-04",
+      "day": "2026-02-30",
       "action": {
         "type": "project.create",
         "id": "p-contract",
@@ -122,7 +108,7 @@
     "body": {
       "expectedVersion": 0,
       "requestId": "project-contract",
-      "day": "2026-10-04",
+      "day": "2026-02-30",
       "action": {
         "type": "project.create",
         "id": "p-contract",
@@ -139,7 +125,7 @@
     "body": {
       "expectedVersion": 0,
       "requestId": "project-contract",
-      "day": "2026-10-04",
+      "day": "2026-02-30",
       "action": {
         "type": "project.create",
         "name": "other"
@@ -154,7 +140,6 @@
     "body": {
       "expectedVersion": 0,
       "requestId": "stale-contract",
-      "day": "2026-10-04",
       "action": {
         "type": "task.create",
         "title": "stale"
@@ -169,7 +154,6 @@
     "body": {
       "expectedVersion": 1,
       "requestId": "failed-batch-contract",
-      "day": "2026-10-04",
       "action": {
         "type": "batch",
         "actions": [
@@ -188,7 +172,7 @@
   },
   {
     "name": "today scope rejected",
-    "path": "/api/v1/tasks?scope=today&day=2026-10-04",
+    "path": "/api/v1/tasks?scope=today",
     "code": 400
   },
   {
@@ -282,7 +266,6 @@
     "body": {
       "expectedVersion": 1,
       "requestId": "task-contract",
-      "day": "2026-10-04",
       "action": {
         "type": "task.create",
         "id": "t-contract",
@@ -302,7 +285,6 @@
     "body": {
       "expectedVersion": 2,
       "requestId": "done-contract",
-      "day": "2026-10-04",
       "action": {
         "type": "task.status",
         "id": "t-contract",
@@ -319,15 +301,13 @@
       "state": {
         "schema": 1,
         "projects": [],
-        "tasks": [],
-        "plans": {}
+        "tasks": []
       }
     },
     "method": "POST",
     "body": {
       "expectedVersion": 3,
       "requestId": "delete-contract",
-      "day": "2026-10-04",
       "action": {
         "type": "project.delete",
         "id": "p-contract"
@@ -345,7 +325,6 @@
     "body": {
       "expectedVersion": 4,
       "requestId": "undo-contract",
-      "day": "2026-10-04",
       "action": {
         "type": "undo"
       }
@@ -365,7 +344,6 @@
     "body": {
       "expectedVersion": 3,
       "requestId": "delete-contract",
-      "day": "2026-10-04",
       "action": {
         "type": "project.delete",
         "id": "p-contract"
@@ -374,7 +352,7 @@
   },
   {
     "name": "task query",
-    "path": "/api/v1/tasks?scope=all&status=done&day=2026-10-04",
+    "path": "/api/v1/tasks?scope=all&status=done",
     "code": 200,
     "expect": {
       "version": 5,
@@ -386,9 +364,13 @@
     }
   },
   {
-    "name": "invalid query",
+    "name": "legacy query date is ignored",
     "path": "/api/v1/tasks?day=2026-02-30",
-    "code": 400
+    "code": 200,
+    "expect": {
+      "version": 5,
+      "counts": { "open": 0, "done": 1, "total": 1 }
+    }
   },
   {
     "name": "blocked asset",

@@ -149,7 +149,7 @@ try {
     }
     finally { await connection?.close(); }
   }
-  const output = path.resolve(process.argv.slice(2).find(arg => arg !== '--fixture') || (fixture ? '.local/verification/extensions/bindings.json' : 'docs/verification/extensions/clients.json'));
+  const output = path.resolve(process.argv.slice(2).find(arg => arg !== '--fixture') || (fixture ? '.local/verification/extensions/bindings.json' : '.local/verification/extensions/clients.json'));
   const scope = fixture ? 'Synthetic commands. Checked selection and per-client Skill links only. No CLI execution.' : 'Installed CLI discovery with isolated HOME, config and project. No inference or MCP discovery.';
   const report = { results, testedAt: new Date().toISOString(), scope };
   await fs.mkdir(path.dirname(output), { recursive: true });

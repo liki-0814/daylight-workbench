@@ -17,8 +17,7 @@ test('Skill rejects retired commands before transport and rejects legacy action 
     await closeWorkbench(server);
     await rm(dataDir, { recursive: true, force: true });
   });
-  const state = fixtureState();
-  state.plans['2026-10-06'] = ['task-1'];
+  const state = { ...fixtureState(), plans: { '2026-10-06': ['task-1'] } };
   const seed = JSON.stringify({ version: 0, state });
   const file = path.join(dataDir, 'state.json');
   await writeFile(file, seed);
@@ -29,18 +28,13 @@ test('Skill rejects retired commands before transport and rejects legacy action 
   let requests = 0;
   server.on('request', () => requests++);
   const cli = (...args) => execFile('python3', ['skills/daylight-workbench/scripts/workbench.py', '--url', url, '--data-dir', dataDir, ...args]);
-  for (const args of [
-    ['calendar'], ['focus-state'], ['focus-stats'], ['focus-sessions'], ['task-focus'],
-    ['focus-export'], ['focus-prepare'], ['focus-apply'], ['conversations'], ['delete-conversation'],
-    ['tasks', '--scope', 'today'], ['state', '--view', 'today'],
-  ]) {
+  const retired = ['calendar', 'focus-state', 'focus-stats', 'focus-sessions', 'task-focus',
+    'focus-export', 'focus-prepare', 'focus-apply', 'conversations', 'delete-conversation'];
+  for (const args of [...retired.map(name => [name]), ['tasks', '--scope', 'today'], ['state', '--view', 'today']]) {
     await assert.rejects(cli(...args), error => {
-      assert.equal(error.code, 2, args.join(' '));
-      assert.match(error.stderr, /invalid choice/);
-      assert.equal(error.stdout, '');
       assert.ok(!error.stderr.includes(token));
-      return true;
-    });
+      return error.code === 2 && error.stdout === '' && /invalid choice/.test(error.stderr);
+    }, args.join(' '));
   }
   assert.equal(requests, 0);
   const actionFile = path.join(dataDir, 'action.json');

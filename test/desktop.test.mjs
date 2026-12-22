@@ -29,7 +29,7 @@ test('desktop migration preserves tasks, token and original files, and never ove
 
 test('menu bar lists all pending tasks in task order, independent of archived plans', () => {
   const state = fixtureState();
-  state.plans['2026-09-07'] = ['task-7', 'task-1'];
+  state.plans = { '2026-09-07': ['task-7', 'task-1'] };
   state.tasks[0].status = 'done';
   state.tasks[6].status = 'active';
   const tray = getTrayState(state);

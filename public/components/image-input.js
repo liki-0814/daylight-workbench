@@ -71,7 +71,8 @@ export function mountImageInput(root, { onChange, onError, onPreviewChange }) {
         const added = await Promise.all(items.map(item => { const file = item.getAsFile(); if (!file) throw new Error('图片不可读取，请重新复制'); return readImage(file); }));
         if (ticket !== generation) return true;
         const next = images.concat(added);
-        if (next.reduce((sum, image) => sum + image.data.length * 3 / 4, 0) > maxImageBytes) throw new Error('图片总大小不能超过 2 MB，请减少图片');
+        const bytes = data => data.length * 3 / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+        if (next.reduce((sum, image) => sum + bytes(image.data), 0) > maxImageBytes) throw new Error('图片总大小不能超过 2 MB，请减少图片');
         images = next;
       } catch (error) { if (ticket === generation) onError?.(error); }
       finally { if (ticket === generation) { pending = false; paint(); } }

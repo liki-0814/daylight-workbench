@@ -151,3 +151,9 @@ test('Function tools use each protocol wire shape in both directions', () => {
   const fromMessages = { model: 'any-model', max_tokens: 32, messages: [{ role: 'user', content: 'hi' }], tools: [{ name: 'read', description: 'Read', input_schema: parameters }] };
   assert.deepEqual(convertRequest(fromMessages, 'messages', 'chat').tools, [{ type: 'function', function: { name: 'read', description: 'Read', parameters } }]);
 });
+
+test('Responses file IDs pass through natively and cannot silently disappear in Chat',()=>{
+ const request={model:'img',input:[{role:'user',content:[{type:'input_text',text:'read'},{type:'input_image',file_id:'file-example'}]}]};
+ assert.deepEqual(convertRequest(request,'responses','responses'),request);
+ assert.throws(()=>convertRequest(request,'responses','chat'),{status:400,code:'invalid_request',message:/file_id/});
+});

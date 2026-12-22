@@ -31,6 +31,9 @@ test('polling a job never rewrites media-jobs.json unless a job expired or data 
   await jobs.remove('vid_missing');
   assert.equal(await identity(jobs.file), created, 'removing nothing must not write');
 
+  await jobs.dropAccount('grok', 'other');
+  assert.equal(await identity(jobs.file), created, 'a missing account must not trigger a write');
+
   clock += DAY - 1000;
   assert.equal((await jobs.get(open.id)).status, 'in_progress');
   assert.equal(await identity(jobs.file), created, 'not yet expired');
@@ -52,4 +55,6 @@ test('polling a job never rewrites media-jobs.json unless a job expired or data 
   assert.equal(JSON.parse(await readFile(jobs.file, 'utf8')).find(row => row.id === done.id).status, 'failed');
   assert.equal((await jobs.remove(done.id)).id, done.id);
   assert.notEqual(await identity(jobs.file), saved);
+  await jobs.dropAccount('grok', 'a');
+  assert.deepEqual(JSON.parse(await readFile(jobs.file, 'utf8')), []);
 });

@@ -85,10 +85,10 @@ export function modelConfig(model, previous = {}, api = 'openai-responses', over
   }
   if (model.thinkingLevelMap) next.thinkingLevelMap = { ...next.thinkingLevelMap, ...model.thinkingLevelMap };
   const levelMap = next.thinkingLevelMap;
-  for (const key of ['contextWindow','maxTokens','reasoning','input']) if (next[key] === undefined && override[key] !== undefined) next[key] = override[key];
+  for (const key of ['contextWindow','maxTokens','reasoning']) if (next[key] === undefined && override[key] !== undefined) next[key] = override[key];
   if (override.cost) next.cost = override.cost;
   if (override.thinkingLevelMap && !model.reasoningEfforts?.length && !model.reasoningEffortsProvided && model.isReasoning !== false) next.thinkingLevelMap = {...override.thinkingLevelMap, ...levelMap};
-  if (typeof model.isVL === 'boolean') next.input = model.isVL ? ['text', 'image'] : ['text'];
+  next.input = override.input ?? (model.isVL === true ? ['text', 'image'] : ['text']);
 
   next.compat = { ...previous.compat, supportsLongCacheRetention: false };
   if (api === 'anthropic-messages' && typeof model.supportsAdaptiveThinking === 'boolean') next.compat.forceAdaptiveThinking = model.supportsAdaptiveThinking;

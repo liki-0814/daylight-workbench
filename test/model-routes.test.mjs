@@ -103,3 +103,27 @@ test('HTTP forward accepted body failure is never replayed on backup',async t=>{
 test('deleting a source removes its route preferences and promotes the remaining source',async t=>{
  const dir=await temporary(t),file=path.join(dir,'routes.json');const providers={a:source(),b:source()},router=new ModelRouter(providers,{routesFile:file});await router.listModels();router.success((await router.resolve({model:'shared'})),'conversation');delete providers.a;await router.forgetSource('a');const route=(await router.routes())[0];assert.equal(route.primary,'b');assert.equal(route.needsAttention,false);assert.deepEqual(route.order,['b']);assert.equal(router.sessions.size,0);const saved=JSON.parse(await readFile(file));assert.deepEqual(saved.shared.order,['b']);
 });
+
+test('encrypted Responses history stays on the original source even after an upstream error',async t=>{
+ const calls=[];
+ const provider=name=>({...source(),execute:async({raw,protocol})=>{
+  calls.push(name);
+  return {kind:'response',response:Response.json({error:'unavailable'},{status:503}),model:raw.model,protocol};
+ }});
+ const {port,key}=await bridgeFixture(t,{a:provider('first'),b:provider('backup')});
+ const request=input=>fetch(`http://127.0.0.1:${port}/v1/responses`,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'shared',input,include:['reasoning.encrypted_content']})});
+ assert.equal((await request([{type:'reasoning',encrypted_content:'opaque'}])).status,503);
+ assert.deepEqual(calls,['first']);
+ await request('fresh');
+ assert.deepEqual(calls,['first','first','backup']);
+});
+
+test('encrypted history uses the ready source after failover unless a conversation is bound',async()=>{
+ const router=new ModelRouter({a:source(),b:source(),c:source()});
+ const request={model:'shared'},[a,b]=await router.candidates(request);
+ router.success(a,'pinned');
+ router.failed(a);
+ router.success(b);
+ assert.deepEqual(await router.candidates(request,{encrypted:true}),[b]);
+ assert.deepEqual(await router.candidates(request,{encrypted:true,conversationId:'pinned'}),[a]);
+});

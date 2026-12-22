@@ -78,8 +78,6 @@ export function createTransactions({ root, assertTarget, fault = () => {} }) {
       try {
         for (let index = 0; index < record.steps.length; index++) {
           const step = record.steps[index];
-          await assertTarget(step.path);
-          if (hash(await snapshot(step.path)) !== hash(step.before)) throw error('文件在保存期间发生变化', 409, 'EXTENSIONS_VERSION_CONFLICT');
           await fault('beforeStep', index, record);
           await assertTarget(step.path);
           if (hash(await snapshot(step.path)) !== hash(step.before)) throw error('文件在保存期间发生变化', 409, 'EXTENSIONS_VERSION_CONFLICT');

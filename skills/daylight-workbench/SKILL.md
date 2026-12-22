@@ -32,9 +32,11 @@ daylight_cli apply --expected-version "$VERSION" --request-id "$REQUEST_ID" --fi
 daylight_cli export --out "$NEW_LOCAL_FILE"
 ```
 
-先读 `state` 的 `version`、`localDate` 和真实项目、任务 ID。初始清单可能为空，重名时核实目标。直接记录用户明确的任务，保留项目与任务两层结构，不自行拆分或补日期、时长、优先级。仅在用户请求建议时协助规划。`day` 仅用于历史兼容。旧服务可用 `state --view all|inbox|done`。
+先读 `state` 的 `version`、`localDate` 和真实项目、任务 ID。初始清单可能为空，重名时核实目标。直接记录用户明确的任务，保留项目与任务两层结构，不自行拆分或补日期、时长、优先级。仅在用户请求建议时协助规划。旧服务可用 `state --view all|inbox|done`。
 
-创建、更新、改状态、删除及撤销都通过 `apply` 提交单个 action，相关改动用原子 `batch`。成功后核对回执和当前状态。任务删除清除历史日期引用。删除项目前提示项目名及含已完成任务在内的总数，级联删除全部任务和日期引用，保留本地文件。`{"type":"undo"}` 恢复最近一次全局任务写入前的状态，先核对没有别人的后续写入。导出只写新文件，不上传。
+创建、更新、改状态、删除及撤销都通过 `apply` 提交单个 action，相关改动用原子 `batch`。成功后核对回执和当前状态。删除项目前提示项目名及含已完成任务在内的总数，级联删除全部任务，保留本地文件。`{"type":"undo"}` 恢复最近一次全局任务写入前的状态，先核对没有别人的后续写入。导出只写新文件，不上传。
+
+`state` 不再包含 `plans`：旧数据文件里的 `plans` 只读保留到下一次成功写入，之后只存 `schema`、`projects`、`tasks`；删除任务或项目也不再清理其中的引用，不要依赖它。`tasks --date` 和 `apply --date` 仍可传，但服务端的顶层 `day` 不校验、不回显、不按日期筛选；action 内的 `day`、`today`、`planDay` 仍会被拒绝，不要把日期挪进 action 绕过。
 
 ## 优化 Skill 和 MCP
 
@@ -81,6 +83,8 @@ daylight_cli proxy-login-state --source qoder-cn
 
 来源保存、启停或删除，模型设置、路由、代理服务和账号操作均先预览。核对目标地址、影响、`requiresKey` 和 `requiresKeys`，需要凭据时交由用户在 Daylight 安全输入。普通代理写入用 `proxy-state.version` 和已审阅的同一 action，完成后重读。登录用 `{"type":"auth.login","sourceId":"qoder-cn"}` 发起，用户完成网页登录后查授权状态，单独核对连接与目录。
 
+自定义来源的模型支持 `isVL` 视觉能力：`model.setting` 可把 `field` 设为 `isVL`、`value` 设为布尔值，也可以在 `source.save` 的 `models` 里直接写 `isVL`。目录发现会从上游的 `capabilities.vision` 和 `supports_image_in` 读出该值，并记在 `upstreamCapabilities` 里，方便区分手动设置和上游声明。`isVL` 只说明模型能收图片，不代表某个 Key、上游或本机代理真的能跑通图片请求。
+
 ## Pi 模型同步与原生 Skill
 
 ```sh
@@ -95,6 +99,8 @@ daylight_cli pi-state --api openai-responses
 **所有 `pi.*` 写入的 `--expected-version` 必须来自 `pi-state` 返回的 `version`，不能使用 `proxy-state.version`。** 全程选择同一 API，恢复时省略 `--api`。检查目录警告、保留模型、变更和默认模型，确认预览版本未变化。带个性化或默认模型时，`pi-prepare --file` 读取 options 对象，`proxy-prepare` 和 `proxy-apply` 读取包含 type 和 options 的 action。`pi.configuration` 保存个性化，`pi.apply` 全量同步，`pi.automatic` 控制自动同步，`pi.restore` 恢复上次备份。每次新写入前重新取版本。
 
 独立 Pi 在 `~/.pi/agent/skills` 或 `$PI_CODING_AGENT_DIR/skills` 发现 Skill。获授权后将完整 Skill 目录接入，或对已有共享来源使用 `client.select` 和 `binding.connect`。核对 Pi 的 `get_commands` 中有 `skill:daylight-workbench`。仓库源码、独立安装副本、宿主实际发现分别核对，升级源码不自动同步独立副本。Pi 支持 Skill 链接和模型同步，暂无原生 MCP 适配器。Daylight 内置临时问答的 Pi 使用 `--no-skills`，不会加载本 Skill。
+
+同步时模型的 `input` 默认跟随 `isVL`：为 true 写 `["text","image"]`，否则写 `["text"]`。`modelOverrides` 里手工写的 `input` 优先于这个默认，所以手工关掉图片后，即使上游声明支持视觉也不会再写入 `image`；清掉这条覆盖才会回到跟随上游。
 
 ## 人工与 Web 边界
 

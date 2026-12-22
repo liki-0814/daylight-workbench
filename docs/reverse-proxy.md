@@ -106,8 +106,6 @@ Qoder 也有图像和视频，同一次登录，走 `api3.qoder.sh` 的 `/algo/a
 
 Grok 输出预算为可选项：请求未传且没有历史默认预算时，不向上游发送 `max_output_tokens`，不增加固定 token 上限。历史已保存预算仍作为默认值，客户端显式值优先；统一页面不再单独提供预算输入框，容量选择的语义见下文。订阅通道能力以其在线目录和实际返回为准，不能用公开 API 的规格替换。流式请求采用五分钟无数据超时，收到数据后重新计时，不因总时长超过五分钟截断持续输出。
 
-历史验收（2026-09-30）：四个在线模型文本推理通过；grok-4.7 的图片、结构化输出、函数工具回传、网页/X 搜索通过，彼时安装的 Pi 通过三种协议的工具与多轮回传。该记录来自统一架构重构前，不代表 0.4.0 已完成相同真实账号回归。
-
 ## Codex
 
 Codex 标签通过 [Sign in with ChatGPT 的开源客户端流程](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)独立授权。点击“Continue with ChatGPT”后打开登录链接，使用本机随机端口回调、PKCE、state、nonce 和签名校验；保留稳定 host ID 与授权返回的 client ID。访问、刷新和 ID 令牌保存在 Daylight 的私有目录，不读取 `CODEX_HOME`，不启动 app-server。模型与推理直接调用 `https://api.openai.com/v1/models` 和 `/responses`，模型目录按账号缓存五分钟，401 最多续期重试一次。需要用户授权 `chatgpt.tokens.use.direct`，实际可用性受套餐及上游准入限制。
@@ -187,9 +185,9 @@ Copilot Messages 和直接连接 `https://api.anthropic.com` 的自定义 Messag
 
 `GET /api/proxy/requests` 的 `promptCacheTtl`、`promptCacheReason` 表示本次请求采用的策略与原因，`caller` 表示保留调用方策略。是否实际命中仍以 `usage.cacheReadTokens` 为准，策略选择不是缓存成功的证明。
 
-2026-10-28 的真实 Copilot 试验未显式指定 TTL：首个请求写入 5 分钟缓存，静置 306 秒后自动改用 1 小时；再次静置 315 秒，读取缓存 13,097 Token，重新写入为 0。记录见[自适应实测](verification/proxy-cache/2026-10-28-adaptive.json)。该记录证明当前账号、模型与前缀的这条路径，不代表所有兼容上游或实际账单节省比例。
+真实 Copilot 试验未显式指定 TTL：首个请求写入 5 分钟缓存，静置 306 秒后自动改用 1 小时；再次静置 315 秒，读取缓存 13,097 Token，重新写入为 0。这只证明该账号、模型与前缀的这条路径，不代表所有兼容上游或实际账单节省比例。
 
-同日最终安装版通过真实代理完成有 ID／无 ID 对照。有 ID 会话先用 `prompt_cache_key` 接入，静置 358 秒后以同值请求头接续，自动写入 13,112 Token 的 1 小时缓存；再次静置 325 秒后切回正文 key，读取 13,112 Token、重新写入为 0。期间修改系统提示，没有重置会话时间戳。无 ID 对照三轮均为 `5m / no-session-id`，只写入 5 分钟缓存，没有 1 小时写入。六次请求全部成功，未发送保活或显式指定 TTL，详见[安装版对照记录](verification/proxy-cache/2026-10-28-adaptive-installed.json)。
+安装版通过真实代理完成有 ID／无 ID 对照。有 ID 会话先用 `prompt_cache_key` 接入，静置 358 秒后以同值请求头接续，自动写入 13,112 Token 的 1 小时缓存；再次静置 325 秒后切回正文 key，读取 13,112 Token、重新写入为 0。期间修改系统提示，没有重置会话时间戳。无 ID 对照三轮均为 `5m / no-session-id`，只写入 5 分钟缓存，没有 1 小时写入。六次请求全部成功，未发送保活或显式指定 TTL。
 
 ## 模型路由与统一控件
 
@@ -256,7 +254,7 @@ node scripts/check-streaming-usage-pi.mjs /path/to/node_modules/@earendil-works/
 
 `test/standalone-accounts.test.mjs` 使用隔离凭据和模拟上游验证登录、续期、取消、退出、回调校验及账号隔离；`scripts/check-standalone-pi.mjs` 使用本机 Pi 验证 Kimi、Grok、Codex、AGY 四个独立来源的工具调用和多轮回传。模拟验证不代表真实账号已完成授权或推理。
 
-AGY 独立 OAuth 的端点、scope、回调和项目发现参考 [CLIProxyAPI 固定版本源码](https://github.com/router-for-me/CLIProxyAPI/tree/355fd10e76b82e03ba6625acc583b900286e4bf2/internal/auth/antigravity)。AGY 授权、续期、退出的边界回归使用隔离凭据和模拟上游。2026-10-16 用户完成独立登录后，真实 `gemini-3.8-flash` 和 `claude-opus-4-6-thinking` 均通过 Messages 文本推理，以及本机 Pi 1.2.0 `ModelRuntime` 的 Responses 工具调用、结果回传与续接；6 条请求均确认来自 AGY，HTTP 200 且完整结束。20 个受保护配置文件和已有登录记录核对未变。具体范围和摘要见 [真实验证记录](proxy-architecture.md#agy-独立登录后的真实验证)。
+AGY 独立 OAuth 的端点、scope、回调和项目发现参考 [CLIProxyAPI 固定版本源码](https://github.com/router-for-me/CLIProxyAPI/tree/355fd10e76b82e03ba6625acc583b900286e4bf2/internal/auth/antigravity)。AGY 授权、续期、退出的边界回归使用隔离凭据和模拟上游。
 
 ## 使用统计
 

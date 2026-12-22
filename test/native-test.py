@@ -10,7 +10,7 @@ import urllib.request
 import uuid
 
 root = pathlib.Path(__file__).resolve().parent.parent
-binary = root / 'dist/native/Daylight.app/Contents/MacOS/Daylight'
+binary = pathlib.Path(os.environ.get('DAYLIGHT_TEST_APP', str(root / 'dist/native/Daylight.app'))) / 'Contents/MacOS/Daylight'
 with tempfile.TemporaryDirectory(prefix='daylight-native-test-') as tmp:
     directory = pathlib.Path(tmp)
     with socket.socket() as sock:
@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-test-') as tmp:
         raise AssertionError('server not ready')
     try:
         initial = boot()
-        assert initial['state'] == {'schema': 1, 'projects': [], 'tasks': [], 'plans': {}}
+        assert initial['state'] == {'schema': 1, 'projects': [], 'tasks': []}
         stop()
         fixture = subprocess.check_output(['node', '--input-type=module', '-e', "import {fixtureState} from './test/fixtures.mjs'; console.log(JSON.stringify({version:0,state:fixtureState()}))"], cwd=root)
         (directory / 'state.json').write_bytes(fixture)
@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-test-') as tmp:
         assert query[0] == 200 and len(query[1]['tasks']) == 6, query
         assert query[1]['counts'] == {'open': 6, 'done': 0, 'total': 6}
         assert request('/api/v1/tasks?projectId=missing', headers=headers)[0] == 404
-        assert request('/api/v1/tasks?day=2026-02-30', headers=headers)[0] == 400
+        assert request('/api/v1/tasks?day=2026-02-30', headers=headers)[0] == 200
         assert request('/api/v1/tasks')[0] == 401
         assert request('/api/v1/actions', b'{broken', headers=headers)[0] == 400
         assert request('/skills/daylight-workbench/SKILL.md')[0] == 404

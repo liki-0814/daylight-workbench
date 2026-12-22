@@ -71,12 +71,18 @@ export function modelPriceLabel(model){
  return `${info.referenceEstimate?'参考估算':'价格'} / 百万 token：输入 ${label(cost.input)} · 输出 ${label(cost.output)} · 缓存读取 ${label(cost.cacheRead)} · ${info.cacheWriteIncluded?'缓存建立计入普通输入':'缓存写入 '+label(cost.cacheWrite)}${cost.tiers?.length?' · '+cost.tiers.length+' 档长上下文价':''}${!piModelCost(cost)?' · 价表不完整，Pi 沿用默认':''}${info.referenceEstimate?'（不代表订阅实际扣费）':''}`;
 }
 export function mergeDiscoveredModels(discovered,prior){
+ const priorModels=new Map(prior.map(model=>[model.upstreamId,stripModelMetadata(model)]));
  return discovered.map(row=>{
-  const model=stripModelMetadata(row),previous=prior.map(stripModelMetadata).find(p=>p.upstreamId===model.upstreamId);
+  const model=stripModelMetadata(row),previous=priorModels.get(model.upstreamId);
+  const manualVision=previous?.isVL!==previous?.upstreamCapabilities?.isVL?previous?.isVL:undefined;
+  const reasoningEfforts=model.isReasoning===false?[]:model.reasoningEfforts??previous?.reasoningEfforts;
   return{...model,id:previous?.id||model.id,enabled:previous?.enabled??false,referenceId:previous?.referenceId,
+   isVL:model.isVL??manualVision,isReasoning:model.isReasoning??previous?.isReasoning,defaultMaxTokens:model.defaultMaxTokens??previous?.defaultMaxTokens,
    contextLimit:model.contextLimit??model.contextWindow??previous?.contextLimit,outputLimit:model.outputLimit??model.maxOutputTokens??previous?.outputLimit,
    contextWindow:model.contextWindow&&previous?.contextWindow?Math.min(previous.contextWindow,model.contextWindow):model.contextWindow??previous?.contextWindow,
    maxOutputTokens:model.maxOutputTokens&&previous?.maxOutputTokens?Math.min(previous.maxOutputTokens,model.maxOutputTokens):model.maxOutputTokens??previous?.maxOutputTokens,
-   reasoningEfforts:model.reasoningEfforts??previous?.reasoningEfforts,reasoningEffortsProvided:model.reasoningEffortsProvided??previous?.reasoningEffortsProvided,effort:previous?.effort,manualCapacities:previous?.manualCapacities,upstreamCapabilities:model.upstreamCapabilities??Object.fromEntries(['contextWindow','maxOutputTokens','isReasoning','isVL','reasoningEfforts','reasoningEffortsProvided'].filter(k=>model[k]!==undefined).map(k=>[k,model[k]]))};
+   reasoningEfforts,reasoningEffortsProvided:model.reasoningEffortsProvided??previous?.reasoningEffortsProvided,
+   effort:reasoningEfforts&&!reasoningEfforts.includes(previous?.effort)?undefined:previous?.effort,manualCapacities:previous?.manualCapacities,
+   upstreamCapabilities:model.upstreamCapabilities??Object.fromEntries(['contextWindow','maxOutputTokens','isReasoning','isVL','reasoningEfforts','reasoningEffortsProvided'].filter(k=>model[k]!==undefined).map(k=>[k,model[k]]))};
  });
 }

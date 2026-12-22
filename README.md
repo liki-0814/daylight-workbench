@@ -12,11 +12,10 @@
 - **模型中转**：Qoder、Qoder CN、千问办公、WorkBuddy、AGY、Grok、Codex、Kimi、GitHub Copilot 与自定义上游共用接入地址、API Key 和服务开关，以及模型/额度组件。
 - **快捷问答**：`⌥Space` 面板中的临时单轮 AI 问答，支持粘贴剪贴板图片。
 - **应用内更新**：侧栏「更新」页检查 GitHub Releases 的正式发布，经 Ed25519 签名与 SHA-256 校验后在应用内升级，启动自检失败时自动恢复；默认仅提醒，详见 [应用内更新](docs/updates.md)。
-- **请求诊断**：统一查看来源状态、请求结果、阶段耗时、模型映射及上游实际返回的用量。
 
 ## 快速启动
 
-需要 **Node.js 22 或更新版本**。
+需要 **Node.js 22.19 或更新版本**。
 
 ```sh
 git clone https://github.com/liki-0814/daylight-workbench.git
@@ -51,7 +50,7 @@ PORT=4328 WORKBENCH_DATA_DIR="$PWD/.local/dev" npm run web
 
 ## macOS 应用
 
-当前构建目标为 **Apple Silicon，macOS 13 或更新版本**。构建需要 Node.js 22+、Python 3 和 Xcode Command Line Tools。
+当前构建目标为 **Apple Silicon，macOS 13 或更新版本**。构建需要 Node.js 22.19+、Python 3 和 Xcode Command Line Tools。
 
 ```sh
 npm ci --ignore-scripts
@@ -121,9 +120,9 @@ The Update page (sidebar, before Settings; the “检查更新…” menu item o
 
 ## 开发
 
-开发与测试需要 **Node 22**（见 `.nvmrc`，可用 `nvm use`）。仓库的 `.npmrc` 启用了 `engine-strict=true`，在较旧的 Node（如 20）上 `npm ci` / `npm install` 会直接报 `EBADENGINE` 失败。CI 使用 `actions/setup-node` 的 `node-version: '22'`。
+开发与测试需要 **Node 22.19 或更新版本**（`package.json` 的 `engines` 是 `>=22.19.0`；`.nvmrc` 与 CI 的 `node-version: '22'` 都取 22 的最新补丁版，满足这个下限）。仓库的 `.npmrc` 启用了 `engine-strict=true`，在更旧的 Node 上 `npm ci` / `npm install` 会直接报 `EBADENGINE` 失败。
 
-Node 22 is required for development and tests (see `.nvmrc`). With `engine-strict=true`, `npm ci` fails fast with `EBADENGINE` on older Node. CI uses `actions/setup-node` with `node-version: '22'`.
+Node 22.19 or newer is required for development and tests (`engines` is `>=22.19.0`; `.nvmrc` and CI's `node-version: '22'` both resolve to the latest 22.x patch, which satisfies it). With `engine-strict=true`, `npm ci` fails fast with `EBADENGINE` on older Node.
 
 `npm run check` 由 `scripts/check.mjs` 自动对所有受 git 跟踪的 JS/MJS 源文件（排除 `node_modules`、构建产物及 `public/components/{purify,marked}.js` 等第三方文件）执行 `node --check`，再运行各领域检查脚本；新增文件无需手动登记。启动 `createWorkbench` 的测试统一使用 `fixtures/workbench.mjs` 的 `closeWorkbench` 收尾，以关闭中转服务和保持连接。
 
@@ -167,9 +166,10 @@ Node 测试使用临时数据目录与模拟上游；原生测试针对实际 Ap
 | [快捷问答](docs/ai.md) | 临时运行、图片、设置及接口 |
 | [应用内更新](docs/updates.md) | 更新流程、签名与校验、迁移、发布步骤、测试 |
 | [反向代理](docs/reverse-proxy.md) | 来源接入、参数限制、模型路由与 Pi |
-| [中转架构](docs/proxy-architecture.md) | 后端/前端文件职责、公共契约、502 问题记录与验证边界 |
+| [中转架构](docs/proxy-architecture.md) | 后端/前端文件职责、公共契约、缓存状态与维护约定 |
 | [开发说明](docs/development.md) | 数据存储、Skill 安装、公共组件与开发约定 |
 | [macOS 应用](docs/native-app.md) | 构建、运行、打包与安装状态 |
+| [代理凭证恢复](docs/credential-recovery.md) | 升级迁移、旧凭据清理与备份范围 |
 | [本地管理 API](skills/daylight-workbench/references/api.md) | 外部工具读写、任务查询、版本与去重 |
 
 贡献方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。文档描述现行实现；已经完成的计划归入对应说明，不重复维护旧步骤。

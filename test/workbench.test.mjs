@@ -9,38 +9,34 @@ import { initialState, change, validate } from '../public/model.js';
 import { createWorkbench } from '../server.mjs';
 import { createTaskWorkbench, closeWorkbench } from '../fixtures/workbench.mjs';
 
-const day = '2026-09-07';
-
 test('first launch starts with no projects, tasks or plans', () => {
-  assert.deepEqual(initialState(), { schema: 1, projects: [], tasks: [], plans: {} });
+  assert.deepEqual(initialState(), { schema: 1, projects: [], tasks: [] });
 });
 
-test('switching active tasks, completing and restoring preserve archived plan order', () => {
+test('switching active tasks, completing and restoring ignore obsolete fields', () => {
   let state = fixtureState();
-  const archive = ['task-1', 'task-2'];
-  state.plans[day] = [...archive];
+  state.plans = { '2026-02-30': ['missing'] };
   for (const id of ['task-1', 'task-7']) state = applyAction(state, { type: 'task.status', id, status: 'active' });
   assert.deepEqual(state.tasks.filter(t => t.status === 'active').map(t => t.id), ['task-7']);
-  state = change(state, { type: 'toggle', id: 'task-7' }, day);
+  state = change(state, { type: 'toggle', id: 'task-7' });
   assert.equal(state.tasks[6].status, 'done');
   assert.ok(state.tasks[6].completedAt);
-  assert.deepEqual(state.plans, { [day]: archive });
-  state = change(state, { type: 'toggle', id: 'task-7' }, day);
+  assert.equal('plans' in state, false);
+  state = change(state, { type: 'toggle', id: 'task-7' });
   assert.equal(state.tasks[6].status, 'todo');
   assert.equal(state.tasks.length, 8);
-  assert.deepEqual(state.plans, { [day]: archive });
+  assert.equal('plans' in state, false);
 });
 
 test('creation, editing, project assignment and validation reject broken references', () => {
-  let state = change(fixtureState(), { type: 'add', id: 'custom', title: ' 临时任务 ', projectId: null }, day);
+  let state = change(fixtureState(), { type: 'add', id: 'custom', title: ' 临时任务 ', projectId: null });
   assert.equal(state.tasks.at(-1).title, '临时任务');
   assert.equal(state.tasks.at(-1).projectId, null);
   state = change(state, { type: 'edit', id: 'custom', title: '已明确的任务', projectId: 'project-a', notes: '保留上下文' });
   assert.equal(state.tasks.at(-1).notes, '保留上下文');
   assert.throws(() => change(state, { type: 'edit', id: 'custom', title: '错误关联', projectId: 'missing', notes: '' }));
   assert.throws(() => change(state, { type: 'add', id: 'custom', title: '重复 ID', projectId: null }));
-  assert.throws(() => validate({ ...state, plans: { '2026-02-30': [] } }));
-  assert.throws(() => validate({ ...state, plans: { [day]: ['missing'] } }));
+  assert.deepEqual(validate({ ...state, plans: 'obsolete' }), state);
 });
 
 test('HTTP: durable writes, restart, conflict detection, unauthorized and invalid writes', async () => {
@@ -57,7 +53,7 @@ test('HTTP: durable writes, restart, conflict detection, unauthorized and invali
     const initial = await (await fetch(`${url}/api/state`)).json();
     assert.deepEqual(initial.state, initialState());
     const next = fixtureState();
-    next.plans[day] = ['task-1'];
+    next.plans = { '2026-09-07': ['task-1'] };
     const headers = { Origin: url, 'X-Workbench-Token': initial.token, 'If-Match': String(initial.version) };
     let response = await fetch(`${url}/api/state`, { method: 'PUT', headers, body: JSON.stringify(next) });
     assert.equal(response.status, 200);
@@ -70,11 +66,11 @@ test('HTTP: durable writes, restart, conflict detection, unauthorized and invali
     assert.equal((await fetch(`${url}/server.mjs`)).status, 404);
     assert.equal((await fetch(`${url}/.local/state.json`)).status, 404);
     const backup = JSON.parse(await readFile(path.join(dataDir, 'state.previous.json'), 'utf8'));
-    assert.deepEqual(backup.state.plans, {});
+    assert.deepEqual(backup.state, initial.state);
     await stop();
     url = await boot();
     const restored = await (await fetch(`${url}/api/state`)).json();
-    assert.deepEqual(restored.state.plans[day], ['task-1']);
+    assert.equal('plans' in restored.state, false);
     assert.equal(restored.state.tasks.length, 8);
     assert.equal(restored.version, 1);
   } finally {

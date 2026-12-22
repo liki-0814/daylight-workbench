@@ -14,7 +14,7 @@
 
 管理页经 `/api/proxy` 调用管理服务和来源注册表。外部 Agent 使用 `/api/v1/proxy`，写入前先预览，并校验版本和请求编号。
 
-公共服务通过来源公开接口访问适配器；来源依赖 `shared/`，`shared/` 不导入来源目录。`ai/adapters/qoder.mjs` 是 AI 对话的 CLI/SDK 适配，与 `proxy/qoder/` 的模型 API 中转独立。
+公共服务通过来源公开接口访问适配器；来源依赖 `shared/`，`shared/` 不导入来源目录。
 
 ## 公共后端文件
 
@@ -216,33 +216,15 @@ Custom 的 `models.js` 声明草稿可编辑字段，通过 sources 的公开配
 
 ## 问题记录：并行工具历史导致 Qoder 502
 
-2026-10-03 定位：共享 Responses 转换把同一轮两个 function_call 拆为两条 assistant 消息，工具结果排列在两条消息之后，下游校验拒绝。共享转换已恢复同轮工具分组。
-
-错误链为上游连接 HTTP 200 → 包装内业务错误 400 invalid_request_error → Qoder provider_error → Daylight 502。单工具成功、并行工具复现失败，修复后短合成历史返回 OK；问题不在 COSY 签名、正文编码或 Pi 并行执行。
+共享 Responses 转换必须保持同轮工具分组。把同一轮的两个 function_call 拆成两条 assistant 消息，会让工具结果排到两条消息之后，下游校验拒绝；错误链是上游连接 HTTP 200 → 包装内业务错误 400 invalid_request_error → Qoder provider_error → Daylight 502。
 
 回归位于 `test/protocol-normalization.test.mjs`、`test/qoder.test.mjs` 和 Pi 集成检查。诊断可记录安全的 upstreamErrorStatus/upstreamErrorCode，缺失保持缺失，不保存上游错误正文、提示词、工具参数或凭据。
 
-## 验证与后续维护
+## 维护约定
 
-2026-10-03 此次重构的记录：
+修改公共代码执行 `npm run check`、`npm test`；涉及原生资源或进程执行相应原生测试与构建。新增来源先实现公开接口、认证描述和能力目录，再注册；避免复制页面或在公共推理层增加来源名称分支。默认不改真实客户端配置。
 
-- `npm run check`、200 项 Node 测试通过，覆盖协议、参数、缓存竞态、容量/设置、公开契约、兼容路径和前端状态。
-- 原生浏览器使用隔离模拟来源检查六个页面、容量/强度/Fast 保存、Custom 草稿保护与路由；960px 无横向溢出。
-- App 构建、`test/native-test.py`、`test/native-proxy-test.py` 通过；侧车测试使用模拟 Qoder，覆盖认证、流式、自动启动、父进程清理和缺失 Node 恢复。
-- 本机 Pi 库通过 Chat/Responses 配置格式检查，以及 Responses 的模拟流式思考、工具调用和结果续接。
-- 0.4.0 DMG 与镜像内 App 签名已校验；本地 App 已替换并启动，安装包与构建包一致，业务/配置摘要保留、代理自动启动。详情见 [macOS 应用记录](native-app.md#本地-040-打包记录)，安装核验不代替真实上游回归。
-
-此前真实 Pi → Qoder 的并行工具短历史验证只证明原缺陷修复；2026-09-30 的 Grok 实测覆盖文本、图片、结构化输出、工具回传和搜索，属于重构前证据。上述记录不代表重构后六个真实账号或全部协议已完成端到端验收，也未重放真实会话。
-
-2026-10-16 独立账号与公共组件复用的补充记录：
-
-- `npm run check`、454 项 Node 测试通过；其中 `test/account-reuse.test.mjs` 的 14 项回归覆盖账号切换、迟到目录检查、授权取消、关闭清理、来源元数据一致性及 Copilot 原 Keychain 格式兼容。
-- 打包资源通过本机 Pi 库的模拟工具调用和结果续接：Kimi/Grok/Codex 使用 Responses，Copilot 覆盖三个协议。真实 Copilot 账号通过 Pi Messages 完成工具调用及结果续接，两次请求均记录为 Copilot、HTTP 200；该证据不代表其他独立账号或全部模型已完成真实推理。
-- 本机 App 已构建、签名校验并替换；业务数据、AI 会话、已有登录记录、Pi 配置与 CLI 登录文件保留。此阶段 AGY 目录失败仍会暂停 Pi 全量自动同步；后续已改为下文的按来源同步。
-
-后续应补充各来源真实账号回归；默认不改真实客户端配置。修改公共代码执行 `npm run check`、`npm test`；涉及原生资源/进程执行相应原生测试与构建。新增来源先实现公开接口、认证描述和能力目录，再注册；避免复制页面或在公共推理层增加来源名称分支。
-
-重命名资源时同步检查 server.mjs 和 native/Server.swift 静态允许列表、native/Proxy.swift 管理转发、scripts/check-proxy.mjs、构建依赖图与动态入口。安装包继续裁剪不可达模块，保留许可证；SDK 对话适配与纯模型 API 中转分别验证。
+重命名资源时同步检查 server.mjs 和 native/Server.swift 静态允许列表、native/Proxy.swift 管理转发、构建依赖图与动态入口。安装包继续裁剪不可达模块，保留许可证。
 
 
 来源基础信息统一在 `core/proxy-sources.js` 定义。Node 与桌面 helper 共用 `GET/POST /api/proxy/view` 和 `qoder/view.json`。服务启动或保存显示设置时，来源注册表按可见标签更新参与转发的适配器集合，聊天路由、媒体网关和 Pi 共用这一范围。自定义上游使用同一个“自定义”标签开关。保存时校验配置版本，成功后使相关目录缓存失效，并触发已开启的 Pi 自动同步。隐藏期间保存账号登录和单个模型的设置。
@@ -261,19 +243,4 @@ Custom 的 `models.js` 声明草稿可编辑字段，通过 sources 的公开配
 
 `cli/pi-config.js` 复用同一套预览、版本校验、写入事务、备份和恢复流程。来源临时失败时，当前路由仍能确认属于该来源的已启用模型可保留原定义，标记为 `retained`。来源隐藏、模型关闭或路由排除后失去最后一个参与来源的模型会从 Pi 移除。参与来源写入 `cli/pi-sync.json` 的 `modelSources`，同名模型可对应多个来源。目录告警使用 `catalogWarning`，协议、地址或 Key 变化与保留配置冲突时用 `catalogError` 阻止写入。
 
-回归覆盖健康来源新增/移除/容量/价表更新、失败模型原样保留、跨重启的来源集合、未知归属、共享模型、默认值/私有头保护、恢复及外部修改冲突。AGY 回归覆盖回调校验、PKCE、取消/拒绝/过期、并发续期、退出竞态、原凭据兼容导入、目录权限与迟到账号结果。真实 AGY 推理和 Pi 调用已在用户完成独立登录后验证，范围见下文。
-
-2026-10-16 本轮验证：`npm run check`、456 项 Node 测试、签名 App 构建与原生数据服务测试通过；打包资源使用本机 Pi 1.2.0 完成 Kimi/Grok/Codex/AGY 的模拟 Responses 工具调用及续接，Copilot 完成三个协议的模拟回归。隔离浏览器验收覆盖部分同步、AGY 授权/取消/刷新/退出、空结果和焦点恢复；六个来源在 1440px 与 900px 下公共布局锚点一致，无横向溢出。源码及安装包未包含本机 AGY OAuth 客户端配置值。
-
-### AGY 独立登录后的真实验证
-
-2026-10-16 14:27（Asia/Shanghai），在已安装的 App（代码提交 `1966434`）上使用真实 AGY 账号验证；配置及请求摘要见 [AGY 验证记录](verification/proxy/agy-independent-login.json)。
-
-| 模型 | 实际上游模型 | Messages 文本推理 | Pi Responses 工具调用与结果续接 |
-| --- | --- | --- | --- |
-| `gemini-3.8-flash` | `gemini-3.8-flash-low` | 通过，回答 17 + 25 = 42 | 通过，调用 calculator 后回传 42，模型正确续答 |
-| `claude-opus-4-6-thinking` | `claude-opus-4-6-thinking` | 通过，回答 17 + 25 = 42 | 通过，调用 calculator 后回传 42，模型正确续答 |
-
-Pi 检查使用本机 Pi 1.2.0 的 `ModelRuntime` 和临时模型/认证配置，通过已安装 App 的 HTTP 网关发起 Responses 请求。每个模型分别完成一次原生 Messages 文本请求、一次 Pi 流式工具调用、一次工具结果续接。6 条请求均记录为 `provider: agy`，客户端与上游 HTTP 状态均为 200、结果为 `completed`；工具调用记录确认观察到工具事件。测试按请求指定 low 思考强度，没有改动保存的默认值。
-
-前后比对的 20 个受保护配置文件摘要一致；Pi 的 models/settings/auth 文件、默认模型、思考档位、个性化设置及已有登录记录未变，临时配置已清理。该结果覆盖上述两个模型和两条调用路径，不代表其他模型、全部协议组合或长会话均已验证。
+回归覆盖健康来源新增/移除/容量/价表更新、失败模型原样保留、跨重启的来源集合、未知归属、共享模型、默认值/私有头保护、恢复及外部修改冲突。AGY 回归覆盖回调校验、PKCE、取消/拒绝/过期、并发续期、退出竞态、原凭据兼容导入、目录权限与迟到账号结果。

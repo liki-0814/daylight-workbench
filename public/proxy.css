@@ -373,6 +373,7 @@
   gap: var(--space-3) var(--space-4);
   align-items: center;
 }
+.proxy-model-options > .ui-switch { justify-self: start; }
 .proxy-model-field .select-field {
   display: grid;
   grid-template-columns: 6.5em minmax(0,1fr);

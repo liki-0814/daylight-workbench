@@ -4,11 +4,11 @@ import { change, validate } from './public/model.js';
 export const operations = {
   'project.create': 'name, path?, id?',
   'project.update': 'id, name?, path?',
-  'project.delete': 'id (deletes project, all its tasks including completed tasks, and their plan references; local files are untouched)',
+  'project.delete': 'id (deletes project and all its tasks including completed tasks, leaving local files untouched)',
   'task.create': 'title, projectId? (null = 未归类（旧称收件箱）), notes?, id?',
   'task.update': 'id, title?, projectId?, notes?',
   'task.status': 'id, status (todo | active | done)',
-  'task.delete': 'id (also removes plan references)',
+  'task.delete': 'id',
   batch: 'actions (1–100 actions, atomic; no nested batch or undo)',
   undo: 'restores the immediately previous successful write; expectedVersion required',
 };

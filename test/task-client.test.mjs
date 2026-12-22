@@ -5,7 +5,6 @@ import { initialState, change } from '../public/model.js';
 
 function fixture() {
   const state = change(initialState(), { type: 'add', id: 'task-a', title: '原名称', notes: '', projectId: null });
-  state.plans['2026-10-06'] = ['task-a'];
   let record = { state, version: 1 }, snapshot = structuredClone(record), failAfterWrite = false;
   const requests = [];
   const fetch = async (url, options = {}) => {
@@ -30,7 +29,7 @@ function fixture() {
   };
 }
 
-test('undo restores only the latest save and keeps the edited task and original historical plans', async () => {
+test('undo restores only the latest save and keeps the edited task', async () => {
   const f = fixture(), edited = structuredClone(f.snapshot.state);
   edited.tasks[0].title = '新名称';
   await f.client.saveState(edited);
@@ -39,7 +38,6 @@ test('undo restores only the latest save and keeps the edited task and original 
   assert.equal(f.client.getUndo().version, 3);
   await f.client.undo();
   assert.deepEqual(f.record.state, edited);
-  assert.deepEqual(f.record.state.plans, { '2026-10-06': ['task-a'] });
   assert.equal(f.record.version, 4);
   assert.equal(f.client.getUndo(), null);
   assert.equal(f.client.act, undefined);

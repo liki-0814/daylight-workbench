@@ -9,7 +9,6 @@ export function fixtureState() {
       id: `task-${i + 1}`, projectId: i < 6 ? 'project-a' : 'project-b',
       title: `测试任务 ${i + 1}`, notes: '', status: 'todo', completedAt: null,
     })),
-    plans: {},
   };
 }
 

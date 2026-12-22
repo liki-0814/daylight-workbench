@@ -37,5 +37,5 @@ try {
     taskBaselineP95Ms: baselineMs, taskScanningP95Ms: scanningMs, taskP95ChangePercent: (scanningMs / baselineMs - 1) * 100,
     measuredAt: new Date().toISOString(), scope: 'Node loopback HTTP with synthetic sources. No MCP execution, native startup or browser timing.',
   };
-  const output = path.resolve(process.argv[2] || 'docs/verification/extensions/performance.json'); await fs.mkdir(path.dirname(output), { recursive: true }); await fs.writeFile(output, JSON.stringify(report, null, 2)); console.log(JSON.stringify(report));
+  const output = path.resolve(process.argv[2] || '.local/verification/extensions/performance.json'); await fs.mkdir(path.dirname(output), { recursive: true }); await fs.writeFile(output, JSON.stringify(report, null, 2)); console.log(JSON.stringify(report));
 } finally { await closeWorkbench(server); await fs.rm(temporary, { recursive: true, force: true }); }

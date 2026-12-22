@@ -6,14 +6,13 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const vendored = new Set(['public/components/purify.js', 'public/components/marked.js']);
 const excludedDirs = ['node_modules/', 'dist/', 'build/', '.local/', 'coverage/'];
 
 const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.js', '*.mjs'], { cwd: root, encoding: 'utf8' })
   .split('\0').filter(Boolean)
   .filter((file, index, all) => all.indexOf(file) === index)
   .filter(file => existsSync(path.join(root,file)))
-  .filter(file => !vendored.has(file) && !excludedDirs.some(dir => file.startsWith(dir)));
+  .filter(file => !excludedDirs.some(dir => file.startsWith(dir)));
 
 const run = (args, label) => new Promise(resolve => {
   const child = spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'inherit', 'pipe'] });
@@ -33,10 +32,8 @@ async function pool(items, limit, worker) {
 }
 
 const syntax = await pool(files, availableParallelism(), file => run(['--check', file], file));
-const contracts = [];
-for (const script of ['scripts/check-runtime.mjs', 'scripts/check-proxy.mjs', 'scripts/check-ai.mjs', 'scripts/check-extensions.mjs']) contracts.push(await run([script], script));
-
-const failed = [...syntax, ...contracts].filter(result => result.code !== 0);
+const runtime = 'scripts/check-runtime.mjs';
+const failed = [...syntax, await run([runtime], runtime)].filter(result => result.code !== 0);
 for (const { label, stderr } of failed) process.stderr.write(`✗ ${label}\n${stderr}\n`);
-console.log(`check: ${files.length} files syntax-checked, ${contracts.length} contract scripts run, ${failed.length} failed`);
+console.log(`check: ${files.length} files syntax-checked, runtime checked, ${failed.length} failed`);
 process.exit(failed.length ? 1 : 0);

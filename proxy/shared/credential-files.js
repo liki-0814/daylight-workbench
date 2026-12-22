@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {constants, lstatSync, mkdirSync, readlinkSync, renameSync, unlinkSync} from 'node:fs';
+import {constants, lstatSync, mkdirSync, renameSync, unlinkSync} from 'node:fs';
 import {open} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,14 +8,6 @@ import {serial} from './store.js';
 
 const invalid = () => Object.assign(new Error('凭据文件或目录异常，请检查文件、所有者和权限'), {code: 'CREDENTIAL_STORAGE_INVALID', status: 500});
 const conflict = () => Object.assign(new Error('凭据文件已变更，请刷新后重试'), {code: 'CREDENTIAL_STORAGE_CONFLICT', status: 409});
-
-async function protectedIO(operation) {
-  try { return await operation(); }
-  catch (error) {
-    if (error?.code === 'CREDENTIAL_STORAGE_CONFLICT') throw conflict();
-    throw invalid();
-  }
-}
 
 function absolute(dataDir) {
   if (typeof dataDir !== 'string' || !dataDir || dataDir.includes('\0')) throw invalid();
@@ -66,9 +58,9 @@ const sameFile = (a, b) => a?.dev === b?.dev && a?.ino === b?.ino;
 export const sameCredentialVersion = (a, b) => sameFile(a, b) && a?.ctimeNs === b?.ctimeNs && a?.size === b?.size;
 
 function checkDirectory({base, directory, privateDirectory}, create = false) {
-  let current = path.parse(directory).root;
+  let current = base;
   let info;
-  for (const part of directory.slice(current.length).split(path.sep)) {
+  for (const part of ['', ...path.relative(base, directory).split(path.sep)]) {
     current = path.join(current, part);
     info = stat(current);
     if (!info && create) {
@@ -77,22 +69,16 @@ function checkDirectory({base, directory, privateDirectory}, create = false) {
       info = stat(current);
     }
     if (!info) return undefined;
-    if (process.platform === 'darwin' && (current === '/var' || current === '/tmp') &&
-        info.isSymbolicLink() && readlinkSync(current) === 'private' + current) continue;
-    if (!info.isDirectory()) throw invalid();
-    if ((current === base || current.startsWith(base + path.sep)) &&
-        (Number(info.uid) !== process.getuid() || (Number(info.mode) & 0o022))) throw invalid();
+    if (!info.isDirectory() || Number(info.uid) !== process.getuid() || (Number(info.mode) & 0o022)) throw invalid();
     if (privateDirectory && current === directory && (Number(info.mode) & 0o7777) !== 0o700) throw invalid();
   }
   return info;
 }
 
 export async function ensureCredentialRoot(dataDir) {
-  return protectedIO(() => {
-    const target = privateRoot(dataDir);
-    if (!checkDirectory(target, true)) throw invalid();
-    return target.directory;
-  });
+  const target = privateRoot(dataDir);
+  checkDirectory(target, true);
+  return target.directory;
 }
 
 function checkFile(info, isolated) {
@@ -118,9 +104,10 @@ async function snapshot(target, create = false) {
     checkFile(opened, target.isolated);
     if (!sameCredentialVersion(info, opened)) throw conflict();
     const bytes = await handle.readFile();
-    if (!sameCredentialVersion(info, await handle.stat({bigint: true}))) throw conflict();
-    result.text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
-    result.value = JSON.parse(result.text);
+    try {
+      result.text = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+      result.value = JSON.parse(result.text);
+    } catch { throw invalid(); }
   } finally { await handle.close(); }
   recheck(result);
   return result;
@@ -139,9 +126,7 @@ async function replace(before, value, dependency, guard) {
   let written, published = false;
   try {
     try {
-      const created = await handle.stat({bigint: true});
-      checkFile(created);
-      recheck({target: temporary, directory, info: created});
+      checkFile(await handle.stat({bigint: true}));
       await handle.writeFile(text);
       await handle.sync();
     } finally {
@@ -152,7 +137,6 @@ async function replace(before, value, dependency, guard) {
     if (!sameCredentialVersion(written, staged.info) || staged.text !== text) throw conflict();
     if (guard?.() === false) throw conflict();
     if (dependency) recheck(dependency);
-    recheck(staged);
     recheck(before);
     renameSync(temporary.file, target.file);
     published = true;
@@ -172,10 +156,8 @@ function remove(before) {
 }
 
 export async function readCredentialSnapshot(dataDir, filename) {
-  return protectedIO(async () => {
-    const {value, info} = await snapshot(location(dataDir, filename));
-    return {value, info};
-  });
+  const {value, info} = await snapshot(location(dataDir, filename));
+  return {value, info};
 }
 
 export async function readCredential(dataDir, filename) {
@@ -183,15 +165,13 @@ export async function readCredential(dataDir, filename) {
 }
 
 export async function writeCredential(dataDir, filename, jsonValue, options = {}) {
-  return protectedIO(async () => {
-    const before = await snapshot(location(dataDir, filename), true);
-    if (Object.hasOwn(options, 'expected') && !sameCredentialVersion(options.expected, before.info)) throw conflict();
-    await replace(before, jsonValue, undefined, options.guard);
-  });
+  const before = await snapshot(location(dataDir, filename), true);
+  if (Object.hasOwn(options, 'expected') && !sameCredentialVersion(options.expected, before.info)) throw conflict();
+  await replace(before, jsonValue, undefined, options.guard);
 }
 
 export async function deleteCredential(dataDir, filename) {
-  return protectedIO(async () => remove(await snapshot(location(dataDir, filename))));
+  remove(await snapshot(location(dataDir, filename)));
 }
 
 function revision({info}) {
@@ -222,7 +202,7 @@ export class FileAccountStore {
   reset() { return this.logout(); }
 
   #access(operation, account) {
-    return this.#io(() => protectedIO(async () => {
+    return this.#io(async () => {
       if (operation === 'save') this.#validate(account);
       const result = this.#legacy.isolated
         ? await this.#isolated(operation, account)
@@ -233,7 +213,7 @@ export class FileAccountStore {
       if (operation === 'save') this.#versions.set(account, info);
       this.current = structuredClone(value);
       return value;
-    }));
+    });
   }
 
   #validate(account) {

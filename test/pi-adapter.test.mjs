@@ -14,7 +14,7 @@ const fs=require('fs'),rl=require('readline').createInterface({input:process.std
 fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({args:process.argv.slice(2)})+'\\n');
 rl.on('line',line=>{const r=JSON.parse(line);fs.appendFileSync(${JSON.stringify(log)},line+'\\n');if(!r.id||r.type==='extension_ui_response')return;
 const model={provider:'local',id:'example',name:'Example',reasoning:true,contextWindow:100000,maxTokens:8000};
-const data=r.type==='get_available_thinking_levels'?{levels:['off','low']}:r.type==='get_available_models'?{models:[model]}:r.type==='get_state'?{model,sessionId:'pi-session'}:{};
+const data=r.type==='get_available_thinking_levels'?{levels:['off','low']}:r.type==='get_available_models'?{models:[model,{...model,id:'single',thinkingLevelMap:{off:null,minimal:null,low:null,medium:null,high:'high'}},{...model,id:'extended',thinkingLevelMap:{xhigh:'xhigh',max:'ultra'}},{...model,id:'plain',reasoning:false}]}:r.type==='get_state'?{model,sessionId:'pi-session'}:{};
 console.log(JSON.stringify({type:'response',id:r.id,success:true,data}));
 if(r.type==='prompt')for(const e of ${JSON.stringify(events)})console.log(JSON.stringify(e));
 });`);
@@ -29,6 +29,9 @@ test('Pi discovers provider-qualified models, CLI default without loading skills
   const f = await fixture(t);
   const result = await discover({ path: f.bin }, f.dir);
   assert.equal(result.models[0].id, 'local/example'); assert.equal(result.defaultModel, 'local/example');
+  assert.deepEqual(result.models.map(m => m.efforts), [
+    ['off','minimal','low','medium','high'], ['high'], ['off','minimal','low','medium','high','xhigh','max'], ['off'],
+  ]);
   assert.equal(result.skills, undefined);
   const calls=await f.calls(); assert(calls[0].args.includes('--no-session')); assert(calls[0].args.includes('--no-mcp'));
   assert(calls[0].args.includes('--no-skills')); assert(!calls.some(c=>c.type==='get_commands'));

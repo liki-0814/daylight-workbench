@@ -1,6 +1,6 @@
 import {stripModelMetadata,mergeModelPrices,validRate} from '../../core/model-metadata.js';
 import {booleanCapability,reasoningCapabilities,mergeModelCapabilities} from '../../core/model-capabilities.js';
-export const customSettingFields = ['enabled','contextWindow','maxOutputTokens','defaultMaxTokens','reasoningEfforts','effort'];
+export const customSettingFields = ['enabled','isVL','contextWindow','maxOutputTokens','defaultMaxTokens','reasoningEfforts','effort'];
 import {applyCapacitySettings} from '../shared/model-settings.js';
 import {invalid} from '../shared/protocol.js';
 const limits=['contextWindow','maxOutputTokens','defaultMaxTokens','contextLimit','outputLimit'];
@@ -44,7 +44,8 @@ export function parseModels(data){
    const contextWindow=positive([m.context_length,m.context_window,m.contextWindow,m.limit?.context]);
    const maxOutputTokens=positive([m.max_output_tokens,m.max_completion_tokens,m.maxOutputTokens,m.limit?.max_output_tokens,m.limit?.output]);
    const reasoningEfforts=m.reasoningEfforts||m.reasoning_efforts||m.supported_reasoning_efforts||m.reasoning?.effort?.valid||m.think_efforts?.valid_efforts;
-   const parsed={id:m.id,upstreamId:m.id,...(m.cost&&typeof m.cost==='object'?{cost:m.cost}:m.pricing?{cost:{input:m.pricing.input??null,output:m.pricing.output??null,cacheRead:m.pricing.cached_input??null,cacheWrite:m.pricing.cache_write??null}}:{}),...(Array.isArray(reasoningEfforts)?{reasoningEffortsProvided:true}:{}),...(Array.isArray(reasoningEfforts)||typeof m.supports_reasoning==='boolean'?reasoningCapabilities(m.supports_reasoning,reasoningEfforts):{}),...(typeof m.supports_image_in==='boolean'?{isVL:booleanCapability(m.supports_image_in)}:{}),...(contextWindow?{contextWindow}:{}),...(maxOutputTokens?{maxOutputTokens}:{})};
+   const isVL=booleanCapability(m.capabilities?.vision)??booleanCapability(m.supports_image_in);
+   const parsed={id:m.id,upstreamId:m.id,...(m.cost&&typeof m.cost==='object'?{cost:m.cost}:m.pricing?{cost:{input:m.pricing.input??null,output:m.pricing.output??null,cacheRead:m.pricing.cached_input??null,cacheWrite:m.pricing.cache_write??null}}:{}),...(Array.isArray(reasoningEfforts)?{reasoningEffortsProvided:true}:{}),...(Array.isArray(reasoningEfforts)||typeof m.supports_reasoning==='boolean'?reasoningCapabilities(m.supports_reasoning,reasoningEfforts):{}),...(isVL!==undefined?{isVL}:{}),...(contextWindow?{contextWindow}:{}),...(maxOutputTokens?{maxOutputTokens}:{})};
    return {...parsed,upstreamCapabilities:Object.fromEntries(['contextWindow','maxOutputTokens','isReasoning','isVL','reasoningEfforts','reasoningEffortsProvided'].filter(k=>parsed[k]!==undefined).map(k=>[k,parsed[k]]))};
   });
 }

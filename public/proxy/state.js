@@ -76,5 +76,5 @@ export function createProxyState(api){
    try{await auth(id,'poll');}catch(e){if(logins.get(id)===login){logins.set(id,{...login,error:e.message});notify();}}
   }));
  }
- return {api,refresh,resource,cachedResource:(id,kind)=>resources.get(id+':'+kind)?.value,setModel,setMediaModel,auth,pollLogins,cancel,invalidate,source,login:id=>logins.get(id),authNotice:id=>{const notice=authNotices.get(id);return notice?.repair&&source(id)?.credentialRecovery?undefined:notice?.message;},get status(){return status;},get sources(){return sources;},get error(){return error;},subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},dispose(){disposed=true;for(const row of resources.values())row.controller?.abort();listeners.clear();}};
+ return {api,refresh,resource,cachedResource:(id,kind)=>resources.get(id+':'+kind)?.value,setModel,setMediaModel,auth,pollLogins,cancel,invalidate,source,login:id=>logins.get(id),authNotice:id=>authNotices.get(id)?.message,get status(){return status;},get sources(){return sources;},get error(){return error;},subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},dispose(){disposed=true;for(const row of resources.values())row.controller?.abort();listeners.clear();}};
 }

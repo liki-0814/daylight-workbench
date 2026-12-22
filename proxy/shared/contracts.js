@@ -43,7 +43,7 @@ export function modelCapabilities(models,fields){
 export function validateModelSetting(model, {field,value}) {
  const fail=message=>{throw Object.assign(new Error(message),{status:400});};
  if(!model.settingFields?.includes(field))fail('此来源不支持该模型设置');
- if(['enabled','fast'].includes(field)&&typeof value!=='boolean')fail('开关必须为布尔值');
+ if(['enabled','fast','isVL'].includes(field)&&typeof value!=='boolean')fail('开关必须为布尔值');
  if(['context','contextWindow','maxOutputTokens','defaultMaxTokens','maxTokens'].includes(field)&&!(field==='maxTokens'&&value===null)&&!positiveCapacity(value))fail('Token 参数必须为正整数');
  if(['contextWindow','maxOutputTokens'].includes(field)){const ceiling=capacityLimit(model,field);if(!ceiling||value>ceiling)fail('所选容量超出模型支持的上限');}
  if(['maxTokens','defaultMaxTokens'].includes(field)&&value!==null&&model.maxOutputTokens&&value>model.maxOutputTokens)fail('输出预算超出模型支持的上限');

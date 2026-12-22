@@ -15,7 +15,10 @@ export async function discover(settings, cwd, signal) {
     const [available, state] = await Promise.all([rpc.call('get_available_models'), rpc.call('get_state')]);
     return { path: bin, defaultModel: state.model ? modelId(state.model) : '', models: available.models.map(model => ({
       id: modelId(model), name: `${model.name || model.id} · ${model.provider}`,
-      efforts: model.reasoning ? piEfforts : ['off'],
+      efforts: model.reasoning ? piEfforts.filter(level => {
+        const mapped = model.thinkingLevelMap?.[level];
+        return mapped !== null && (mapped !== undefined || !['xhigh', 'max'].includes(level));
+      }) : ['off'],
       maxInputTokens: model.contextWindow, maxOutputTokens: model.maxTokens,
     })) };
   } finally { signal?.removeEventListener('abort', abort); await rpc.close(); }

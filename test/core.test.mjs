@@ -11,7 +11,7 @@ test('the generated native entry loads without Node or source-text rewriting', a
   vm.runInContext(await buildNativeCore(), context);
   const core = context.Daylight;
   const state = core.initialState();
-  const next = core.applyAction(state, { type: 'task.create', title: 'native UUID' }, '2026-10-04');
+  const next = core.applyAction(state, { type: 'task.create', title: 'native UUID' });
   assert.match(next.tasks[0].id, /^[a-f0-9-]{36}$/);
   assert.equal(core.taskQuery(next, 1, {status:'open'}).tasks.length, 1);
   for (const route of [resolveRoute, core.resolveRoute]) {
@@ -26,12 +26,15 @@ test('the generated native entry loads without Node or source-text rewriting', a
   const caps = JSON.parse(JSON.stringify(core.capabilities()));
   assert.deepEqual(caps, capabilities());
   assert.deepEqual(caps.taskQuery.scope, ['all']);
+  assert.deepEqual(caps.taskQuery.parameters, ['projectId','unassigned','query']);
+  assert.doesNotMatch(caps.writes, /day/);
+  assert.ok(!('plans' in state));
   for (const key of ['focus', 'calendarQuery', 'taskPlanning', 'aiConversations']) assert.ok(!Object.hasOwn(caps, key));
   assert.ok(caps.proxy && caps.extensions);
   assert.ok(!Object.keys(caps.operations).some(key => key.startsWith('plan.')));
   assert.doesNotMatch(caps.operations['task.create'], /today|planDay/);
   assert.throws(() => core.taskQuery(next, 1, {scope:'today'}), error => error.status === 400);
-  assert.throws(() => core.applyAction(next, {type:'task.create', title:'旧请求', today:true}, '2026-10-04'));
+  assert.throws(() => core.applyAction(next, {type:'task.create', title:'旧请求', today:true}));
   const migrate = '/api/proxy/custom/sources/migrate-key';
   for (const route of [resolveRoute, core.resolveRoute]) {
     assert.deepEqual({ ...route(migrate, 'POST') }, { auth: 'webOrigin', handler: 'proxy', target: migrate });

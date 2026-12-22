@@ -2,7 +2,7 @@
 
 原生 AppKit + WKWebView 外壳，复用系统 JavaScriptCore 运行任务逻辑。安装包不包含 Electron、Chromium、Node.js、Pi CLI 或个人 skill；窗口标题栏固定为与页面一致的亮色。需要 macOS 13 或更高版本。
 
-构建需要 Node.js 22+、Xcode Command Line Tools（Swift）及 Python 3。Apple Silicon 安装包由 `npm run dist:mac` 生成到 `dist/`。将 DMG 中的 Daylight 拖入 Applications 后启动。任务管理不依赖 Node.js；AI 和反向代理模块需要本机 Node.js 22 或更新版本。发布版使用固定自签名证书「Daylight Release Code Signing」，正式本地与 CI 构建必须显式配置签名身份；`--development` 使用隔离 Bundle ID 和凭证服务的 ad-hoc 签名；均未配置 Apple Developer ID 签名及公证。首次从 ad-hoc 迁移到自签名版本需手动安装一次 DMG（一次性重新授权），见 [应用内更新](updates.md)。
+构建需要 Node.js 22.19+、Xcode Command Line Tools（Swift）及 Python 3。Apple Silicon 安装包由 `npm run dist:mac` 生成到 `dist/`。将 DMG 中的 Daylight 拖入 Applications 后启动。任务管理不依赖 Node.js；AI 和反向代理模块需要本机 Node.js 22.19 或更新版本。发布版使用固定自签名证书「Daylight Release Code Signing」，正式本地与 CI 构建必须显式配置签名身份；`--development` 使用隔离 Bundle ID 和凭证服务的 ad-hoc 签名；均未配置 Apple Developer ID 签名及公证。首次从 ad-hoc 迁移到自签名版本需手动安装一次 DMG（一次性重新授权），见 [应用内更新](updates.md)。
 
 菜单栏列出最多 12 条待办，支持标记完成和查看任务。关闭窗口后应用继续驻留，⌘Q 退出并停止本地接口。任务显示和历史数据规则见[任务与导航](tasks.md)。
 

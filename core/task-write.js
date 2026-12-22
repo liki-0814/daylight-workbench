@@ -1,6 +1,5 @@
 import { applyAction } from '../agent-api.mjs';
-import { localDate, validate } from '../public/model.js';
-import { isCivilDate } from './date.js';
+import { validate } from '../public/model.js';
 
 export const fingerprintText = raw => JSON.stringify(JSON.parse(raw));
 
@@ -13,8 +12,6 @@ export function prepareTaskWrite(record, input, fingerprint, { busy = false, pre
     return { code: 200, value: { version: record.version, state: record.state, replayed: true, appliedVersion: receipt.appliedVersion } };
   }
   if (busy || input.expectedVersion !== record.version) return reject(409, '数据版本已变化，请重新读取并核对操作', { version: record.version });
-  const day = input.day ?? localDate();
-  if (!isCivilDate(day)) return reject(400, 'day 必须是有效的 YYYY-MM-DD 日期');
   try {
     let state;
     if (input.action?.type === 'undo') {

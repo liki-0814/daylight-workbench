@@ -17,7 +17,12 @@ import {fillModelMetadata} from '../core/model-metadata.js';
 
 test('missing upstream capability fields stay unknown across providers and Pi',()=>{
  const models=[qoder({key:'q'}),kimi({data:[{id:'k'}]})[0],grok({data:[{id:'g',api_backend:'responses'}]})[0],codex({models:[{slug:'c',visibility:'list'}],meta:{}})[0],custom({data:[{id:'u'}]})[0]];
- for(const m of models){assert.equal(m.isReasoning,undefined,m.id);assert.equal(m.isVL,undefined,m.id);const configured=modelConfig(m,{reasoning:true,input:['text','image']});assert.equal(configured.reasoning,true);assert.deepEqual(configured.input,['text','image']);}
+ for(const m of models){assert.equal(m.isReasoning,undefined,m.id);assert.equal(m.isVL,undefined,m.id);const configured=modelConfig(m,{reasoning:true,input:['text','image']});assert.equal(configured.reasoning,true);assert.deepEqual(configured.input,['text']);}
+});
+test('custom vision uses explicit booleans and prefers the standard capability',()=>{
+ const rows=custom({data:[{id:'yes',capabilities:{vision:true}},{id:'no',capabilities:{vision:false},supports_image_in:true},{id:'legacy',supports_image_in:true},{id:'unknown',capabilities:{vision:'yes'}}]});
+ assert.deepEqual(rows.map(m=>m.isVL),[true,false,true,undefined]);
+ assert.deepEqual(validateModels(rows).map(m=>m.upstreamCapabilities.isVL),[true,false,true,undefined]);
 });
 test('declared reasoning levels and thinking-only metadata are positive evidence',()=>{
  const models=[qoder({key:'q',thinking_config:{enabled:{efforts:{high:{}}}}}),kimi({data:[{id:'k',reasoning:{type:'only',effort:{valid:['high']}}}]})[0],grok({data:[{id:'g',api_backend:'responses',reasoning_efforts:[{value:'high'}]}]})[0],codex({models:[{slug:'c',visibility:'list',supported_reasoning_efforts:[{reasoning_effort:'high'}]}],meta:{}})[0],custom({data:[{id:'u',reasoning_efforts:['high']}]})[0]];
