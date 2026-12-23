@@ -16,7 +16,7 @@ export const settingsPage = `
           <section id="settings-section-shortcuts" class="settings-panel settings-shortcuts-panel" aria-label="快捷键">
             ${sectionHeading({title:'快捷键',className:'settings-heading'})}
             <ul class="shortcut-list">
-              <li><div><strong>快捷问答与搜索</strong></div><span class="keys"><kbd>⌥</kbd><kbd>Space</kbd></span></li>
+              <li><div><strong>快捷问答与搜索</strong></div><span class="keys"><kbd>⌃</kbd><kbd>Space</kbd></span></li>
               <li><div><strong>新建任务</strong></div><span class="keys"><kbd>⌘</kbd><kbd>K</kbd></span></li>
               <li><div><strong>搜索任务</strong></div><span class="keys"><kbd>/</kbd></span></li>
               <li><div><strong>打开设置</strong></div><span class="keys"><kbd>⌘</kbd><kbd>,</kbd></span></li>

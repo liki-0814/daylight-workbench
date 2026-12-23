@@ -7,10 +7,10 @@
 ## 功能
 
 - **项目与任务**：待办列表按项目分组、已完成折叠区、项目与未归类筛选、关键词搜索和最近一次操作撤销。
-- **macOS 桌面**：菜单栏任务入口、窗口关闭后驻留，以及 `⌥Space` 快速搜索。
+- **macOS 桌面**：菜单栏任务入口、窗口关闭后驻留，以及 `⌃Space` 快速搜索。
 - **扩展管理**：维护 ~/.agents 下的 Skills、MCP 与已识别的本地 CLI 接入，支持变更预览、归档与回执恢复。
 - **模型中转**：Qoder、Qoder CN、千问办公、WorkBuddy、AGY、Grok、Codex、Kimi、GitHub Copilot 与自定义上游共用接入地址、API Key 和服务开关，以及模型/额度组件。
-- **快捷问答**：`⌥Space` 面板中的临时单轮 AI 问答，支持粘贴剪贴板图片。
+- **快捷问答**：`⌃Space` 面板中的临时单轮 AI 问答，支持粘贴剪贴板图片。
 - **应用内更新**：侧栏「更新」页检查 GitHub Releases 的正式发布，经 Ed25519 签名与 SHA-256 校验后在应用内升级，启动自检失败时自动恢复；默认仅提醒，详见 [应用内更新](docs/updates.md)。
 
 ## 快速启动
@@ -28,7 +28,7 @@ npm run web
 
 安装依赖时跳过 SDK 的下载脚本；AI 使用已经安装并登录的本机 CLI。只使用任务管理时无需配置模型账号。
 
-在设置中选择 Pi 模型后可用 ⌥Space 临时提问。问答仅使用本机 Pi CLI。反向代理的内置来源支持独立网页登录。「扩展管理」维护 `~/.agents`，通过「CLI 配置」可将中转模型同步到 Pi。详见 [反向代理说明](docs/reverse-proxy.md)。
+在设置中选择 Pi 模型后可用 ⌃Space 临时提问。问答仅使用本机 Pi CLI。反向代理的内置来源支持独立网页登录。「扩展管理」维护 `~/.agents`，通过「CLI 配置」可将中转模型同步到 Pi。详见 [反向代理说明](docs/reverse-proxy.md)。
 
 只启动服务、稍后手动打开页面可用 `npm start`，或 `npm run web -- --no-open`。网页与桌面版共用默认数据目录和端口，切换模式先退出正在运行的实例；端口冲突时不会自动换端口启动第二份服务。菜单栏和全局快捷键由原生 App 提供。
 
@@ -90,11 +90,11 @@ POST /v1/messages
 ### 快捷问答、图片与后端识别 / Quick answer, images and backend detection
 
 - **Pi 检测**。可指定可执行文件绝对路径，留空时从 `PATH`、常见用户安装目录和 Homebrew 目录查找 `pi`。问答不会切换至其他 CLI。
-- **快捷问答**：`⌥Space` 面板（或菜单「快捷问答与搜索…」）使用设置中的 Pi 模型与思考强度，单轮回答、不写入对话历史，也不接入工作台工具。
+- **快捷问答**：`⌃Space` 面板（或菜单「快捷问答与搜索…」）使用设置中的 Pi 模型与思考强度，单轮回答、不写入对话历史，也不接入工作台工具。
 - **粘贴图片**：在 AI 模式下发送前可粘贴剪贴板图片，最多 4 张，合计不超过 2 MB（2,000,000 字节），仅支持 PNG、JPEG、WebP。单张超过 2 MB 时会在浏览器内缩放到最长边 2048 像素并转为 JPEG（原图上限 20 MB）；服务端还会校验 Base64 编码与文件头。只有图片没有文字时，默认提问「请描述并分析这些图片。」
 
 - **Pi discovery** uses the configured executable, or searches `PATH`, common user installation directories and Homebrew locations for `pi`.
-- **Quick answer**: the `⌥Space` panel (or the “快捷问答与搜索…” menu item) uses the Pi model and effort from Settings, answers a single turn, is not saved to conversation history and has no workbench tools.
+- **Quick answer**: the `⌃Space` panel (or the “快捷问答与搜索…” menu item) uses the Pi model and effort from Settings, answers a single turn, is not saved to conversation history and has no workbench tools.
 - **Image paste**: in AI mode, before sending, paste up to 4 clipboard images, 2 MB (2,000,000 bytes) in total, PNG/JPEG/WebP only. An image over 2 MB is downscaled in the browser to 2048 px on the long edge and re-encoded as JPEG (originals up to 20 MB); the server also validates Base64 and file signatures. Images without text are sent with the prompt “请描述并分析这些图片。”
 
 ### 检查更新 / Check for updates

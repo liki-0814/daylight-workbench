@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         appMenu.addItem(withTitle: "退出 Daylight", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = NSMenuItem(title: "文件", action: nil, keyEquivalent: ""); let fm = NSMenu(); file.submenu = fm; menu.addItem(file)
         fm.addItem(item("新建任务", key: "n") { self.show("new") })
-        let quick = item("快捷问答与搜索…") { self.launcher.toggle() }; quick.keyEquivalent = " "; quick.keyEquivalentModifierMask = [.option]; fm.addItem(quick)
+        let quick = item("快捷问答与搜索…") { self.launcher.toggle() }; quick.keyEquivalent = " "; quick.keyEquivalentModifierMask = [.control]; fm.addItem(quick)
         fm.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = NSMenuItem(title: "编辑", action: nil, keyEquivalent: ""); let em = NSMenu(); edit.submenu = em; menu.addItem(edit)
         for (title, selector, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] { em.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key) }

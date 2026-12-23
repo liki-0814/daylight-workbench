@@ -31,7 +31,7 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         let installed = InstallEventHandler(GetApplicationEventTarget(), launcherHotKeyHandler, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
         guard installed == noErr else { return }
         let identifier = EventHotKeyID(signature: OSType(0x44514C54), id: 1)
-        if RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), identifier, GetApplicationEventTarget(), 0, &hotKeyRef) != noErr {
+        if RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey), identifier, GetApplicationEventTarget(), 0, &hotKeyRef) != noErr {
             if let handlerRef { RemoveEventHandler(handlerRef) }
             handlerRef = nil
         }
