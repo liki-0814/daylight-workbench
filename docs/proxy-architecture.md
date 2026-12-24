@@ -35,7 +35,7 @@
 | `contracts.js` | 来源快照、模型可设置字段及值校验、执行结果契约、诊断错误分类 |
 | `router.js` | 聚合目录、别名、主备顺序、排除来源、冷却与来源级会话绑定 |
 | `source-state.js` | 根据公开快照、目录检查和真实请求记录生成来源状态与已观察能力 |
-| `request-records.js` | 一次客户端请求一条记录，包含路由尝试、阶段耗时、状态和真实用量 |
+| `request-records.js` | 一次客户端请求一条记录，包含路由尝试、阶段耗时、状态、上游结束原因和真实用量 |
 | `generation-speed.js` | 被动观测合并思考/正文/工具参数的生成速度、计数可信度和计时口径，按最近有效请求聚合 |
 | `protocol.js` | 跨协议请求转换、原生响应观察、不可表示字段检查 |
 | `prompt-cache.js` | Messages 缓存断点和调用方显式策略检测，不判断来源能力或保存历史 |
@@ -208,7 +208,7 @@ Copilot 在原生 Messages 路径调用共享策略；Custom 仅在直接连接�
 
 每个内置 provider 导出一份 `sourceDescription`，生产 snapshot 与注册表的兼容描述共用它。来源 `snapshot().authentication.operations` 声明可用授权操作，`listModels()` 中的 `settingFields` 声明每个模型可修改字段。外部 Agent 管理工具从实际来源目录枚举来源，使用 `/api/proxy/sources/:id`，不按来源名称枚举字段或授权路径；字段的通用类型和能力校验位于 contracts，实际保存仍由 provider 或 Custom 的完整配置事务处理。未声明的字段与授权操作拒绝执行。
 
-Custom 的 `models.js` 声明草稿可编辑字段，通过 sources 的公开配置提供给工具；逐 Key 权限与保存事务保持独立。来源 `capabilities.pi` 按 Pi API 名称给出已知不兼容原因，中转 service 将它带入共享客户端目录；cli/pi-config 不再根据来源名称决定协议限制。未声明限制不补造验证证据。
+Custom 的 `models.js` 声明草稿可编辑字段，通过 sources 的公开配置提供给工具；逐 Key 权限与保存事务保持独立。来源 `capabilities.pi` 按 Pi API 名称给出已知不兼容原因，中转 service 将它带入共享客户端目录，同时透传模型与来源的 `nativeProtocols` 供 `auto` 逐模型解析接口；cli/pi-config 不再根据来源名称决定协议限制。未声明限制不补造验证证据。
 
 历史管理路径及旧配置资源名称的映射只留在 management 的兼容层，tools 通过注入的兼容读取函数保留旧资源响应。来源在 `capabilities` 中声明 `startupDiscovery` 和 `publicModelNames`；注册表据此处理启动发现、公开名称及 Qoder 模型 ID 后缀。连接状态由 `snapshot()` 公开，状态接口只叠加路由检查错误，不按来源名称重建状态。没有公开快照的测试适配器只获得保守的默认快照，公共注册表不读取其私有缓存。新增来源时实现能力与执行入口并在 providers 注册，公共工具和 Pi 不需要增加来源名称分支。`test/source-capabilities.test.mjs` 核验声明式发现、名称、连接状态，以及陌生来源 ID 的设置、授权、重试和 Pi 限制。
 
@@ -242,5 +242,7 @@ Custom 的 `models.js` 声明草稿可编辑字段，通过 sources 的公开配
 ### Pi 按来源同步
 
 `cli/pi-config.js` 复用同一套预览、版本校验、写入事务、备份和恢复流程。来源临时失败时，当前路由仍能确认属于该来源的已启用模型可保留原定义，标记为 `retained`。来源隐藏、模型关闭或路由排除后失去最后一个参与来源的模型会从 Pi 移除。参与来源写入 `cli/pi-sync.json` 的 `modelSources`，同名模型可对应多个来源。目录告警使用 `catalogWarning`，协议、地址或 Key 变化与保留配置冲突时用 `catalogError` 阻止写入。
+
+接口默认 `auto`，按每个模型声明的原生协议解析 `api`，跳过来源 `capabilities.pi` 声明不兼容的协议：声明自适应思考的模型先看 `messages`，其余按 `responses`、`chat`、`messages` 的顺序，都不匹配时用 `openai-responses`。provider 级 `api` 固定为 `openai-responses`，解析为 Messages 的模型在自己条目上写入去掉 `/v1` 的 `baseUrl`，其余继承 provider 的 `/v1`。固定协议仍可用，固定后所有模型统一走该协议；`cli/pi-sync.json` 里已保存的固定协议不会自动变成 `auto`。
 
 回归覆盖健康来源新增/移除/容量/价表更新、失败模型原样保留、跨重启的来源集合、未知归属、共享模型、默认值/私有头保护、恢复及外部修改冲突。AGY 回归覆盖回调校验、PKCE、取消/拒绝/过期、并发续期、退出竞态、原凭据兼容导入、目录权限与迟到账号结果。

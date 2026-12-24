@@ -66,6 +66,7 @@ export class OpenAiChatStreamParser {
             this.finished = true;
             events.push({
                 type: "finish",
+                finishReason: choice.finish_reason,
                 reason: finish
             });
         }

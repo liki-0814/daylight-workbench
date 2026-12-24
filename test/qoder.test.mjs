@@ -153,7 +153,9 @@ test('manual lifecycle, PKCE login, key protection, overlay, non-streaming and s
   assert.equal((await f.api('models/setting', { id: 'test-model', field: 'enabled', value: false })).status, 200);
   assert.deepEqual((await (await f.client('models')).json()).data.map(m => m.id), ['qwen3.8-max-dogfooding']);
   assert.equal((await f.client('responses', { model: 'test-model', input: 'hi' })).status, 400);
-  const usage = JSON.stringify((await f.api('usage')).body); assert.ok(!usage.includes('private-prompt')); assert.ok(!usage.includes('private-access')); assert.ok(usage.includes('12'));
+  const history = (await f.api('usage')).body;
+  assert.equal(history.records.find(r=>r.outcome==='completed').finishReason, 'tool_calls');
+  const usage = JSON.stringify(history); assert.ok(!usage.includes('private-prompt')); assert.ok(!usage.includes('private-access')); assert.ok(usage.includes('12'));
   assert.equal((await f.api('service', { enabled: false })).body.state, 'stopped');
   await assert.rejects(fetch(`http://127.0.0.1:${f.port}/v1/models`));
 });

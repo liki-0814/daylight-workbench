@@ -83,14 +83,52 @@ test('Pi fully replaces Daylight with the complete catalog, removes stale defini
   assert.equal((await stat(path.join(f.piDir, 'models.json'))).mode & 0o777, 0o600);
   assert((await f.pi.state()).models.every(m => m.state === 'connected'));
 });
-test('one global API applies to all catalog models, for all three Pi protocols', async t => {
+test('auto selects each available native Pi API and keeps Messages at the SDK root across partial sync', async t => {
   const f = await fixture(t);
-  f.setCatalog([{ id: 'a', name: 'A', source: 'qoder' }, { id: 'b', name: 'B', source: 'agy' }]);
-  for (const [i, api] of piAPIs.entries()) {
+  const root = 'http://127.0.0.1:4319';
+  const catalog = [
+    {id:'r', nativeProtocols:['messages','chat','responses']},
+    {id:'c', nativeProtocols:['chat']},
+    {id:'m', nativeProtocols:['chat','messages','responses'], supportsAdaptiveThinking:true},
+    {id:'blocked', nativeProtocols:['responses','chat','messages'], supportsAdaptiveThinking:true,
+      pi:{'anthropic-messages':'blocked', 'openai-responses':'blocked'}},
+    {id:'unknown', nativeProtocols:[]},
+  ].map(m=>({...m, name:m.id, source:m.id}));
+  f.setCatalog(catalog);
+  const state = await f.pi.state(), plan = await f.pi.prepare({api:'auto'});
+  assert.equal(state.api, 'auto');
+  const provider = plan.config.providers.daylight;
+  assert.equal(provider.api, 'openai-responses');
+  assert.equal(provider.baseUrl, root+'/v1');
+  assert.deepEqual(provider.models, state.models.map(m=>m.configuration));
+  assert.deepEqual(provider.models.map(m=>[m.api,m.baseUrl]), [
+    ['openai-responses',undefined], ['openai-completions',undefined], ['anthropic-messages',root],
+    ['openai-completions',undefined], ['openai-responses',undefined],
+  ]);
+  assert.equal(provider.models[2].compat.forceAdaptiveThinking,true);
+  assert.equal(provider.models[1].compat.maxTokensField,'max_tokens');
+  await apply(f.pi,{api:'auto',modelOverrides:{m:{maxTokens:2345}}});
+  const saved = (await f.json('models')).providers.daylight.models;
+  assert.deepEqual(saved, provider.models.map(m=>m.id==='m'?{...m,maxTokens:2345}:m));
+  assert((await f.pi.state()).models.every(m=>m.state==='connected'));
+  f.setCatalog({models:catalog.filter(m=>m.id!=='m'),failedSources:[{id:'m',name:'M'}]});
+  const retained = (await f.pi.prepare({})).config.providers.daylight.models.at(-1);
+  assert.equal(retained.api,'anthropic-messages');assert.equal(retained.baseUrl,root);
+  await apply(f.pi,{},'partial');
+  assert.deepEqual((await f.json('models')).providers.daylight.models.at(-1),saved[2]);
+});
+test('fixed API applies to all catalog models and survives restart for all three Pi protocols', async t => {
+  const f = await fixture(t);
+  f.setCatalog([{ id: 'a', name: 'A', source: 'qoder', nativeProtocols:['chat'] }, { id: 'b', name: 'B', source: 'agy', nativeProtocols:['messages'] }]);
+  for (const [i, api] of piAPIs.filter(api=>api!=='auto').entries()) {
     const plan = await f.pi.prepare({ api });
     assert(plan.config.providers.daylight.models.every(m => m.api === api));
     await apply(f.pi, { api }, 'protocol-' + i);
     assert((await f.json('models')).providers.daylight.models.every(m => m.api === api));
+    const restarted = createPiConfig(f.serviceOptions);
+    await restarted.start();
+    try { assert.equal((await restarted.state()).api,api); }
+    finally { await restarted.close(); }
   }
   await assert.rejects(f.pi.state('other'), /接口无效/);
 });
@@ -281,7 +319,8 @@ test('the automatic timer updates the complete model set without an HTTP request
   assert.fail('automatic timer did not sync the catalog');
 });
 test('authenticated Node HTTP endpoints expose Pi state and execute only in the injected test directory', async t => {
-  const f = await fixture(t), models = [{ id: 'test', enabled: true, displayName: 'Test', provider: 'qoder', contextWindow: 1000 }];
+  const f = await fixture(t), models = [{ id: 'test', enabled: true, displayName: 'Test', provider: 'qoder', contextWindow: 1000 },
+    { id:'override', enabled:true, provider:'qoder', nativeProtocols:['messages'] }];
   const provider = { listModels: async () => models, cache: {}, credits: async () => ({}) };
   const server = await createWorkbench({ dataDir: f.dataDir, proxyOptions: { provider, includeGateway: false, includeAgy: false, includeGrok: false, piOptions: { piDir: f.piDir, getInfo: async () => ({ installed: true, version: 'test' }) } } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -290,9 +329,11 @@ test('authenticated Node HTTP endpoints expose Pi state and execute only in the 
   const call = (route, body, headers = {}) => fetch(base + '/api/cli/pi/' + route, { method: body ? 'POST' : 'GET', headers: { 'x-workbench-token': token, 'Content-Type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
   assert.equal((await fetch(base + '/api/cli/pi/state')).status, 403);
   assert.equal((await call('state', undefined, { Origin: 'https://example.com' })).status, 403);
-  const state = await (await call('state')).json(); assert.equal(state.models[0].id, 'test');
-  const result = await call('apply', { ids: ['test'], requestId: 'http-test', expectedVersion: state.version });
-  assert.equal(result.status, 200); assert.equal((await f.json('models')).providers.daylight.models.at(-1).api, 'openai-responses');
+  const state = await (await call('state')).json();
+  assert.deepEqual(Object.fromEntries(state.models.map(m=>[m.id,m.nativeProtocols])),{test:['chat'],override:['messages']});
+  const result = await call('apply', { ids: ['test','override'], requestId: 'http-test', expectedVersion: state.version });
+  assert.equal(result.status, 200);
+  assert.deepEqual(Object.fromEntries((await f.json('models')).providers.daylight.models.map(m=>[m.id,m.api])),{test:'openai-completions',override:'anthropic-messages'});
   assert.equal((await call('restore', {})).status, 200);
 });
 

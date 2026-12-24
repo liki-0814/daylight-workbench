@@ -2,7 +2,7 @@ import {operationError} from '../shared/operation-error.js';
 import {accountCatalogSnapshot,bindAccountCatalog,checkAccountCatalog} from '../shared/account-catalog.js';
 import {parseModels} from './models.js';
 import {agyQuota} from './quota.js';
-import {decodeRequest} from '../shared/protocol.js';
+import {decodeRequest,readWithIdle} from '../shared/protocol.js';
 import {CatalogCache} from '../shared/catalog-cache.js';
 import {modelCapabilities} from '../shared/contracts.js';
 import {modelSettings,applyCapacitySettings} from '../shared/model-settings.js';
@@ -21,7 +21,7 @@ export const sourceDescription = {id:'agy',name:'AGY',authentication:{mode:'brow
 export class AgyProvider {
   async listModels(force=false){return modelCapabilities(await this.catalogModels(typeof force==='object'?force.refresh===true:force),['enabled', 'effort']);}
   close(){this.catalogCache.invalidate();this.signatures.clear();this.auth.close?.();}
-  async execute({raw,protocol},context){const request=decodeRequest(raw,protocol);return{kind:'events',events:this.stream(request,context)};}
+  async execute({raw,protocol},context){const request=decodeRequest(raw,protocol);return{kind:'events',headerTimeoutOnly:true,events:this.stream(request,context)};}
   snapshot(){return accountCatalogSnapshot(sourceDescription, this);}
   constructor({ dataDir, fetchImpl = fetch, auth, lookup }) {
     Object.assign(this, { fetchImpl, lookup, auth:auth||new AgyAuth({dataDir,fetchImpl}) });
@@ -87,7 +87,7 @@ export class AgyProvider {
       let finished = false, index = 0, usageMetadata = {};
       try {
         for (;;) {
-          const chunk = await reader.read();
+          const chunk = await readWithIdle(reader, 300_000, '上游响应空闲超时');
           const frames = chunk.done ? [...parser.push(decoder.decode()), ...parser.flush()] : parser.push(decoder.decode(chunk.value, { stream: true }));
           for (const frame of frames) {
             if (!frame.data || frame.data === '[DONE]') continue;
@@ -104,7 +104,7 @@ export class AgyProvider {
                   yield { type: 'tool_call', index: index++, id, name: call.name, argumentsDelta: JSON.stringify(call.args || {}) };
                 }
               }
-              if (candidate.finishReason) { finished = true; yield { type: 'finish', reason: candidate.finishReason === 'MAX_TOKENS' ? 'length' : candidate.finishReason === 'STOP' ? 'stop' : 'content_filter' }; }
+              if (candidate.finishReason) { finished = true; yield { type: 'finish', finishReason: candidate.finishReason, reason: candidate.finishReason === 'MAX_TOKENS' ? 'length' : candidate.finishReason === 'STOP' ? 'stop' : 'content_filter' }; }
             }
             const u = data.usageMetadata;
             if (u) {

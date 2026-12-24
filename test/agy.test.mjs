@@ -81,7 +81,9 @@ test('one gateway/key serves Qoder and AGY; all protocols stream and aggregate; 
   const r=await client('chat/completions',{model:'qoder-model',messages:[{role:'user',content:'hello'}]});assert.match(await r.text(),/qoder-ok/);
   assert.equal((await api('/api/agy/models/setting',{id:'agy-model',field:'enabled',value:false})).code,200);
   assert.deepEqual((await(await client('models')).json()).data.map(m=>m.id),['qoder-model']);
-  assert.ok(!JSON.stringify((await api('/api/qoder/usage')).data).includes('secret'));
+  const usage=(await api('/api/qoder/usage')).data;
+  assert.ok(!JSON.stringify(usage).includes('secret'));
+  assert.equal(usage.records.find(r=>r.provider==='agy'&&r.outcome==='completed').finishReason,'STOP');
 });
 test('truncated AGY streams fail rather than reporting success', async () => {
  const p=new AgyProvider({dataDir:'/tmp/unused',auth:{token:async()=> 'secret'},fetchImpl:async()=>new Response('data: {"response":{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}}\n\n')});

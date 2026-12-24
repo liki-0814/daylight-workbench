@@ -2,7 +2,7 @@ import {operationError} from './shared/operation-error.js';
 import {validateModelSetting} from './shared/contracts.js';
 import {send,readBody,fail} from './gateway.js';
 import {RequestTrace} from './shared/request-records.js';
-import {events,observeResponse} from './shared/protocol.js';
+import {events,observeResponse,responseFinish} from './shared/protocol.js';
 import {normalizeQuota} from './shared/quota.js';
 
 export const legacyReadResources={'pi.state':'/api/cli/pi/state','qoder.credits':'/api/qoder/credits','qoder-cn.quota':'/api/proxy/sources/qoder-cn/quota','workbuddy.quota':'/api/proxy/sources/workbuddy/quota','agy.quota':'/api/agy/quota','grok.quota':'/api/grok/quota','kimi.quota':'/api/kimi-proxy/quota','codex.quota':'/api/codex-proxy/quota','copilot.quota':'/api/proxy/sources/copilot/quota','qwenwork.quota':'/api/proxy/sources/qwenwork/quota','qoder.login':'/api/proxy/status'};
@@ -105,7 +105,7 @@ export function createManagement({registry,router,sourceState,records,viewSettin
     }else{
      const data=await response.json();observeResponse(data,result.protocol,info=>trace.observe(info));
      if(data.error||(!data.choices&&!data.content&&!data.output))fail('上游未返回有效的模型响应');
-     trace.observe({finish:data.status==='incomplete'||data.choices?.[0]?.finish_reason==='length'||data.stop_reason==='max_tokens'?'length':'stop'});
+     trace.observe({finish:responseFinish(data)});
     }
    }else{for await(const event of result.events){trace.event(event);if(event.type==='error')throw Object.assign(new Error(event.message),{code:event.code,status:502});}}
    if(!['completed','truncated'].includes(trace.entry.outcome))fail('上游未返回成功的完整推理响应',502);

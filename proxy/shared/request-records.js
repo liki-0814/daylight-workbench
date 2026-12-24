@@ -47,6 +47,7 @@ export class RequestTrace {
     }
     if (info.content && row.firstContentMs === undefined) row.firstContentMs = this.now() - this.started;
     if (info.toolCall) row.toolCallObserved = true;
+    if (typeof info.finishReason === 'string' && info.finishReason) row.finishReason = info.finishReason;
     if (info.finish && !row.error) { row.outcome = info.finish === 'length' ? 'truncated' : 'completed'; this.generation.ended = this.now(); }
     if (info.error) this.fail(info.error);
   }
@@ -55,7 +56,7 @@ export class RequestTrace {
     if (event.type === 'usage') this.observe({ usage: event.usage });
     if (event.retries !== undefined) this.entry.retries = Math.max(this.entry.retries || 0, event.retries);
     if (['text', 'reasoning', 'tool_call'].includes(event.type)) this.observe({ content: !!(event.delta || event.name || event.argumentsDelta), toolCall: event.type === 'tool_call' });
-    if (event.type === 'finish') this.observe({ finish: event.reason });
+    if (event.type === 'finish') this.observe({ finish: event.reason, finishReason: event.finishReason });
     if (event.type === 'error') { this.observe({upstreamErrorStatus:event.upstreamErrorStatus,upstreamErrorCode:event.upstreamErrorCode});this.fail({ code: event.code }); this.entry.upstreamCode = this.entry.error.code; }
   }
   fail(error, outcome = 'failed') {

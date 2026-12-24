@@ -81,6 +81,8 @@ daylight_cli proxy-login-state --source qoder-cn
 
 按 `proxy-state` 的来源、`operations`、模型 `settingFields` 和路由选择动作。目录发现、检查和额度查询可能访问上游。`proxy-test` 不指定来源时检查运行中的本机代理。目录成功不能证明推理、流式、工具或计费可用。请求记录按需读取，避免传播敏感内容。额度缺失不能写成零，各来源口径见 API 参考。
 
+`proxy-requests` 的记录在上游明确返回结束原因时带 `finishReason`，原样保存上游字段，收到即记下，之后断流也保留；上游没返回就没有这个字段，不填推断值。Chat 记 `finish_reason`，Messages 记 `stop_reason`，Responses 记 `incomplete_details.reason`。`outcome` 口径不变。排查「模型说一句话就停」先看这一项：缺字段说明上游没给结束原因，值指向工具调用（`tool_calls`、`tool_use`）说明模型要调工具。
+
 来源保存、启停或删除，模型设置、路由、代理服务和账号操作均先预览。核对目标地址、影响、`requiresKey` 和 `requiresKeys`，需要凭据时交由用户在 Daylight 安全输入。普通代理写入用 `proxy-state.version` 和已审阅的同一 action，完成后重读。登录用 `{"type":"auth.login","sourceId":"qoder-cn"}` 发起，用户完成网页登录后查授权状态，单独核对连接与目录。
 
 自定义来源的模型支持 `isVL` 视觉能力：`model.setting` 可把 `field` 设为 `isVL`、`value` 设为布尔值，也可以在 `source.save` 的 `models` 里直接写 `isVL`。目录发现会从上游的 `capabilities.vision` 和 `supports_image_in` 读出该值，并记在 `upstreamCapabilities` 里，方便区分手动设置和上游声明。`isVL` 只说明模型能收图片，不代表某个 Key、上游或本机代理真的能跑通图片请求。
@@ -88,15 +90,17 @@ daylight_cli proxy-login-state --source qoder-cn
 ## Pi 模型同步与原生 Skill
 
 ```sh
-daylight_cli pi-state --api openai-responses --refresh
-daylight_cli pi-prepare --api openai-responses
-# pi-action.json 示例 {"type":"pi.apply","options":{"api":"openai-responses"}}
+daylight_cli pi-state --api auto --refresh
+daylight_cli pi-prepare --api auto
+# pi-action.json 示例 {"type":"pi.apply","options":{"api":"auto"}}
 daylight_cli proxy-prepare --file pi-action.json
 daylight_cli proxy-apply --file pi-action.json --expected-version "$PI_VERSION" --request-id "$REQUEST_ID"
-daylight_cli pi-state --api openai-responses
+daylight_cli pi-state --api auto
 ```
 
 **所有 `pi.*` 写入的 `--expected-version` 必须来自 `pi-state` 返回的 `version`，不能使用 `proxy-state.version`。** 全程选择同一 API，恢复时省略 `--api`。检查目录警告、保留模型、变更和默认模型，确认预览版本未变化。带个性化或默认模型时，`pi-prepare --file` 读取 options 对象，`proxy-prepare` 和 `proxy-apply` 读取包含 type 和 options 的 action。`pi.configuration` 保存个性化，`pi.apply` 全量同步，`pi.automatic` 控制自动同步，`pi.restore` 恢复上次备份。每次新写入前重新取版本。
+
+`api` 默认 `auto`，按模型原生协议直通：每个模型从自己声明的原生协议里选接口（`responses` → `openai-responses`、`chat` → `openai-completions`、`messages` → `anthropic-messages`），跳过来源声明不兼容的协议；声明自适应思考的模型先看 `messages`，其余按 `responses`、`chat`、`messages` 的顺序，都不匹配时用 `openai-responses`。`pi-state` 里每个模型的 `configuration.api` 是实际生效的接口；解析为 Messages 的模型在自己条目上带去掉 `/v1` 的 `baseUrl`，其余继承 provider 的 `/v1`。`openai-responses`、`openai-completions`、`anthropic-messages` 仍可固定选择，固定后所有模型统一走该协议。已保存的固定协议不会自动变成 `auto`，要切换就显式传 `auto` 再同步。
 
 独立 Pi 在 `~/.pi/agent/skills` 或 `$PI_CODING_AGENT_DIR/skills` 发现 Skill。获授权后将完整 Skill 目录接入，或对已有共享来源使用 `client.select` 和 `binding.connect`。核对 Pi 的 `get_commands` 中有 `skill:daylight-workbench`。仓库源码、独立安装副本、宿主实际发现分别核对，升级源码不自动同步独立副本。Pi 支持 Skill 链接和模型同步，暂无原生 MCP 适配器。Daylight 内置临时问答的 Pi 使用 `--no-skills`，不会加载本 Skill。
 

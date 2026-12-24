@@ -2,6 +2,7 @@ import {outputBudget,reasoningEffort} from './request-parameters.js';
 import {decodeChatRequest} from './protocols/openai-chat.js';
 import {decodeMessagesRequest} from './protocols/anthropic-messages.js';
 import {decodeResponsesRequest} from './protocols/openai-responses.js';
+import {createId} from './protocols/shared.js';
 import {SseParser} from './llm/sse.js';
 import {parseUsage,mergeUsage} from './llm/usage.js';
 import {toolTurns, repairToolTurns} from './tool-turns.js';
@@ -109,12 +110,43 @@ export function usageOf(u,protocol){
  if(protocol==='responses')return{inputTokens:u.input_tokens,outputTokens:u.output_tokens,totalTokens:u.total_tokens,cacheReadTokens:u.input_tokens_details?.cached_tokens,outputDetails:u.output_tokens_details,costUsdTicks:u.cost_in_usd_ticks,...(u.estimated?{estimated:true}:{})};
  return{inputTokens:u.input_tokens===undefined?undefined:u.input_tokens+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0),outputTokens:u.output_tokens,cacheReadTokens:u.cache_read_input_tokens,cacheWriteTokens:u.cache_creation_input_tokens,...(u.output_tokens_details?{outputDetails:{...u.output_tokens_details,...(u.output_tokens_details.thinking_tokens!==undefined?{reasoning_tokens:u.output_tokens_details.thinking_tokens}:{})}}:{})};
 }
+export function responseFinish(body) {
+ return body.choices?.[0]?.finish_reason || (body.status==='incomplete'||body.stop_reason==='max_tokens'?'length':'stop');
+}
+function chatTools(part) {
+ if(part?.tool_calls?.length)return part.tool_calls;
+ return part?.function_call?[{function:part.function_call}]:[];
+}
+function normalizeChatTools(choice, calls) {
+ const tools=[];
+ for(const part of [choice.delta,choice.message])for(const [position,t] of chatTools(part).entries()){
+  const index=t.index??position, prior=calls.get(t.id)??calls.get(index);
+  const fresh=!prior||t.id&&prior.id&&prior.id!==t.id;
+  const call=fresh?{index,id:t.id,sent:0}:prior;
+  if(fresh&&t.index==null)while(calls.has(call.index))call.index++;
+  const name=t.function?.name;
+  let args=t.function?.arguments||'';
+  // A final message contains the full arguments, including any prefix already sent.
+  if(part===choice.message)args=args.slice(call.sent);
+  if(part===choice.delta&&part.tool_calls?.length)tools.push(t.index==null?{...t,index:call.index}:t);
+  else if(fresh||args||!call.named&&name){
+   call.id??=t.id||createId('call');
+   tools.push({index:call.index,type:'function',...(fresh?{id:call.id}:{}),
+    function:{...(!call.named&&name?{name}:{}),arguments:args}});
+  }
+  call.sent+=args.length;
+  if(typeof name==='string'&&name.trim())call.named=true;
+  calls.set(call.index,call);
+  if(call.id)calls.set(call.id,call);
+ }
+ if(tools.length)choice.delta={...choice.delta,tool_calls:tools};
+}
 export function observeResponse(body, protocol, observe) {
  const response=body.response||body.message||body;
- observe({reportedModel:response.model,actualTier:response.service_tier,usage:usageOf(response.usage,protocol)});
  const choice=body.choices?.[0],parts=response.content||response.output,blocks=Array.isArray(parts)?parts:[];
- const tools=choice?.delta?.tool_calls||choice?.message?.tool_calls||[];
- const toolCall=tools.length>0||blocks.some(b=>b?.type==='function_call'||b?.type==='tool_use')||body.type==='response.function_call_arguments.delta'||body.item?.type==='function_call'||body.content_block?.type==='tool_use';
+ const finishReason=choice?.finish_reason??body.delta?.stop_reason??response.stop_reason??response.incomplete_details?.reason;
+ observe({reportedModel:response.model,actualTier:response.service_tier,usage:usageOf(response.usage,protocol),finishReason});
+ const toolCall=chatTools(choice?.delta).length>0||chatTools(choice?.message).length>0||blocks.some(b=>b?.type==='function_call'||b?.type==='tool_use')||body.type==='response.function_call_arguments.delta'||body.item?.type==='function_call'||body.content_block?.type==='tool_use';
  const content=!!(choice?.delta?.content||choice?.delta?.reasoning_content||choice?.message?.content||body.delta?.text||body.delta?.thinking||typeof body.delta==='string'&&body.delta||toolCall||blocks.some(b=>b?.text||Array.isArray(b?.content)&&b.content.some(c=>c?.text)));
  observe({content,toolCall});
 }
@@ -124,6 +156,7 @@ export function readWithIdle(reader,ms,message){
  idle.catch(()=>{});const raced=Promise.race([reader.read(),idle]).finally(()=>clearTimeout(timer));raced.catch(()=>{});raced.cancel=()=>clearTimeout(timer);return raced;
 }
 export async function* events(response,protocol,model,observe=()=>{}){
+ const chatCalls=new Map();
  const reader=response.body.getReader(),decoder=new TextDecoder(),parser=new SseParser();let terminal=false,usage,finish='stop',read;const toolArgs=new Map(),outputItems=new Map(),thoughtSignatures=new Map();
  try{while(true){read=readWithIdle(reader,300000,'上游响应空闲超时');const part=await read;
   for(const f of part.done?parser.flush():parser.push(decoder.decode(part.value,{stream:true}))){if(!f.data)continue;if(f.data==='[DONE]'){terminal=true;continue;}if(f.data.length>4000000)throw new Error('上游事件过大');const e=JSON.parse(f.data);
@@ -136,10 +169,12 @@ export async function* events(response,protocol,model,observe=()=>{}){
     if(e.type==='response.output_item.done')outputItems.set(e.output_index,e.item);
     if(['response.completed','response.incomplete'].includes(e.type)&&e.response&&(!e.response.output?.length)&&outputItems.size)e.response.output=[...outputItems.entries()].sort((a,b)=>a[0]-b[0]).map(([,item])=>item);
    }
+   if(protocol==='chat'&&e.choices?.[0])normalizeChatTools(e.choices[0],chatCalls);
    yield{type:'native',event:e,name:f.event||e.type};
    if(protocol==='chat'){
     const c=e.choices?.[0];if(c?.delta?.content)yield{type:'text',delta:c.delta.content};const thought=c?.delta?.reasoning_content??c?.delta?.reasoning;if(thought)yield{type:'reasoning',delta:thought};
-    for(const t of c?.delta?.tool_calls||[])yield{type:'tool_call',index:t.index,id:t.id,name:t.function?.name,argumentsDelta:t.function?.arguments||''};
+    for(const [index,t] of (c?.delta?.tool_calls||[]).entries())
+     yield{type:'tool_call',index:t.index??index,id:t.id,name:t.function?.name,argumentsDelta:t.function?.arguments||''};
     if(c?.finish_reason)finish=c.finish_reason;
    }else if(protocol==='messages'){
     if(e.type==='content_block_start'){
@@ -163,6 +198,12 @@ export async function* events(response,protocol,model,observe=()=>{}){
   }
   if(terminal||part.done)break;
  }
- if(!terminal){observe({error:{code:'incomplete_stream'}});throw new Error('上游连接提前结束');}observe({finish});yield{type:'finish',reason:finish};
+ if(!terminal){observe({error:{code:'incomplete_stream'}});throw new Error('上游连接提前结束');}
+ observe({finish});
+ if(protocol==='chat'&&(finish==='tool_calls'||finish==='function_call')&&![...chatCalls.values()].some(call=>call.named)){
+  const error={type:'error',code:'incomplete_tool_call',message:'上游声明调用工具，但未返回有效的工具调用'};
+  observe({error});yield error;return;
+ }
+ yield{type:'finish',reason:finish};
  }finally{read?.cancel();await reader.cancel().catch(()=>{});reader.releaseLock();}
 }

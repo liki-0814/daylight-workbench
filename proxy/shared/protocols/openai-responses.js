@@ -327,6 +327,7 @@ export async function* renderResponsesStream(events, model, options) {
                     ...skeleton,
                     status: "failed",
                     error: {
+                        code: e.code,
                         message: e.message
                     }
                 }

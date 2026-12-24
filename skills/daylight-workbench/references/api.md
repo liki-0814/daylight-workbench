@@ -145,7 +145,7 @@ CLI 自动发现只提供候选项，state.clients.selected 表示用户是否�
 | GET /state | `proxy-state` | 配置 version、service、sources、routes、operations，读取目录可能访问上游 |
 | POST /discover | `proxy-discover --source ID` | `{"sourceId":"qoder-cn"}` 刷新目录，读取 models |
 | POST /test | `proxy-test [--source ID]` | `{}` 检查已开启的本地代理 /v1/models，`{"sourceId":"qoder-cn"}` 检查指定来源目录。返回 ok、message，不推理 |
-| POST /requests | `proxy-requests [--limit 20]` | `{"limit":20}`，整数 1–1000，默认 20。records 最新在前，另有 retained、matched、error |
+| POST /requests | `proxy-requests [--limit 20]` | `{"limit":20}`，整数 1–1000，默认 20。records 最新在前，每条带 `outcome`，上游明确返回结束原因时另带 `finishReason`（原样保存上游字段，缺失即上游未返回），另有 retained、matched、error |
 | POST /loginState | `proxy-login-state --source ID` | `{"sourceId":"workbuddy"}`，要求来源支持 poll，核对 login、connected 和 error |
 | POST /read | `proxy-read --resource NAME [--options-file FILE]` | `{"resource":"pi.state","options":{}}`，options 必须是对象，支持资源见下 |
 | POST /prepare | `proxy-prepare --file ACTION` | `{"action":…}`，返回规范化 action、impact、requiresKey、requiresKeys，Pi 动作另返回 version |
@@ -176,7 +176,9 @@ CLI 自动发现只提供候选项，state.clients.selected 表示用户是否�
 
 ### Pi 动作和版本
 
-`pi-state [--api API] [--refresh]` 读取 `pi.state`，可强制刷新目录。`pi-prepare [--api API] [--file FILE]` 读取 `pi.prepare`，文件只含 options，命令行 api 覆盖文件同名值。API 可选 `openai-responses`、`openai-completions` 或 `anthropic-messages`。省略时按当前同步设置。核对返回的 ids、changes、defaultChanged、脱敏 config 和可选 settings。
+`pi-state [--api API] [--refresh]` 读取 `pi.state`，可强制刷新目录。`pi-prepare [--api API] [--file FILE]` 读取 `pi.prepare`，文件只含 options，命令行 api 覆盖文件同名值。API 可选 `auto`（默认）、`openai-responses`、`openai-completions` 或 `anthropic-messages`。省略时按当前同步设置。核对返回的 ids、changes、defaultChanged、脱敏 config 和可选 settings。
+
+`auto` 按模型原生协议直通，逐模型解析接口：`responses` → `openai-responses`、`chat` → `openai-completions`、`messages` → `anthropic-messages`。只在模型声明的原生协议里选，跳过来源 `capabilities.pi` 声明不兼容的协议；声明自适应思考的模型先看 `messages`，其余按 `responses`、`chat`、`messages` 的顺序，都不匹配时用 `openai-responses`。返回的 `api` 是本次请求的模式，每个模型的 `configuration.api` 是实际生效的接口。解析为 `anthropic-messages` 的模型在自己条目上写入去掉 `/v1` 的 `baseUrl`，其余继承 provider 的 `/v1`，provider 级 `api` 固定为 `openai-responses`。固定协议仍可用，固定后所有模型统一走该协议；`cli/pi-sync.json` 里已保存的固定协议不会自动变成 `auto`，需要显式传 `auto` 再同步。目录不可用的保留模型沿用 Pi 文件里已有的 `api` 和 `baseUrl`；固定协议下保留模型已写入的接口与所选协议不一致时，`catalogError` 会阻止写入。
 
 **全部 Pi 写入必须使用同一 API 下 `pi-state.version` 作为 `--expected-version`。** 核对 `pi-prepare` 和 `proxy-prepare` 的 version 与该值相同，变化则重新读取并审阅。用 `proxy-prepare` 和 `proxy-apply` 传入同一个 `{"type":"pi.apply","options":{"api":"openai-responses","defaultModel":"实际模型ID"}}` 等动作。不得混用 `proxy-state.version`。每次写后重新读取 Pi 状态。
 

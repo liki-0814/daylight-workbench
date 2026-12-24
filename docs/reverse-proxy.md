@@ -97,7 +97,7 @@ Grok 与其他来源共用地址、Key 和运行开关。Daylight 通过 xAI OID
 - Responses 保留原生事件、引用及不透明 reasoning 项，支持 `web_search` 和 `x_search`；Chat 的 `response_format` 和 Responses 的 `text.format` 可设置结构化输出。原生搜索只通过 Responses 开放，避免在协议转换时丢失事件语义。
 - 当前不支持 `previous_response_id`、`store=true`、手动 thinking token 预算、关闭思考、显式缓存控制/TTL、请求正文中的上下文长度覆盖，以及未列入支持范围的采样参数。请求这些功能会明确报错，不静默降级。页面的上下文选择仅调整客户端目录容量，不扩大上游窗口。多轮请带完整历史；Responses 可回传原生 reasoning 项。
 - usage 保留输入、输出、缓存读取、推理 token 与上游 `cost_in_usd_ticks`（官方单位：1 USD = 1e10 ticks）。这是上游报告的请求计价，不作为订阅额外实扣金额；缓存写入缺失不填零。部分客户端会自行用模型价表计算费用，不能据其显示的零费用判断上游计价。
-- Pi 推荐 `openai-responses`，也可使用 `openai-completions`。如使用 `anthropic-messages`，推理需配置 `compat.forceAdaptiveThinking=true`、关闭显式缓存标记（`cacheRetention: none`）；Grok 不接受 Claude 风格的手动 thinking 预算。用户的现有 Pi 配置不会自动修改。
+- Pi 默认 `auto` 按模型原生协议直通，Grok 只声明 Responses，会解析为 `openai-responses`；也可固定 `openai-responses` 或 `openai-completions`。如固定 `anthropic-messages`，推理需配置 `compat.forceAdaptiveThinking=true`、关闭显式缓存标记（`cacheRetention: none`）；Grok 不接受 Claude 风格的手动 thinking 预算。用户的现有 Pi 配置不会自动修改。
 - Grok 模型设置与目录缓存保存在 Daylight 数据目录的 `grok/`；真实请求记录仍在共享 `qoder/usage.json`，按实际来源归属。上游未知最大输出不会写入固定硬上限。
 
 图像和视频使用同一次 Grok 登录，走 `cli-chat-proxy.grok.com` 的 `/images/generations`、`/images/edits`、`/videos/generations`。本机入口是 `/v1/images/generations`、`/v1/images/edits`、`/v1/videos/generations` 和 `/v1/videos/{id}`。模型名单读取 `https://api.x.ai/v1/models` 里的 `grok-imagine-image*` 与 `grok-imagine-video*`，缓存 5 分钟，来源页刷新会重拉。对话用的 cli-chat-proxy `/models` 不含这些 id。目录暂时读不到时，先显示 `grok-imagine-image-2.0`、`grok-imagine-image`、`grok-imagine-image-quality`、`grok-imagine-video-1.5`、`grok-imagine-video-1.5-lite` 和 `grok-imagine-video`。目录里还没有的新 id 也可以直接请求；已知型号保留各自的参考图上限，新型号按 1.5 的上限转发，`-lite` 仍不接受参考图。这些 id 不进入聊天目录、模型路由或 Pi 同步。来源页在聊天模型下面单独列出它们。视频除 `prompt`、`duration`、`aspect_ratio`、`resolution`、`image` 外，还按模型转发 `reference_images`、`reference_audios`（预设 `voice_id`）、`last_frame`、`keyframes` 和 `generate_audio`；这些字段上游文档有记载，但在 `cli-chat-proxy.grok.com` 上的真实探针尚未完成（documented upstream; live probe on cli-chat-proxy.grok.com pending）。视频编辑和延长不支持。视频任务保存在数据目录的 `proxy/media-jobs.json`，只记录任务号和状态，不记录提示词或图片。
@@ -153,7 +153,7 @@ Kimi 与 Qoder、Codex、Grok、AGY、Copilot 使用同一 `public/proxy/source-
 
 Copilot 使用 GitHub 账号独立网页登录，无需安装、运行或读取本机 Copilot CLI。点击“网页登录”，打开 GitHub 官方链接并输入页面显示的用户码；Daylight 按 GitHub 返回的间隔轮询，处理等待、减速、拒绝、过期和取消。授权完成后自动读取模型目录，账号栏显示 GitHub 用户名。GitHub OAuth 凭据存入 Daylight 私有目录，短期 Copilot token 在内存缓存，过期前换取新 token；401 最多刷新重试一次，账号变化时不重放请求。退出账号删除 Daylight 保存的凭据。
 
-模型、容量、视觉和工具能力读取上游目录，不按模型名称猜测；按模型声明选择 Chat Completions、Responses 或 Anthropic Messages 上游端点。客户端仍共用三个现有协议入口、模型路由、流式与工具转换、请求诊断及公共模型/额度组件。额度读取 Copilot 上游请求配额，缺失值保持未知，不以 token 数估算 Premium 请求或费用。Pi 接入复用现有全量同步、备份、恢复与默认值保护。建议使用 Responses 或 Chat Completions；选择 Pi Messages 时，仅原生声明 Messages 的模型可接入，以保留手动 thinking 预算、签名和缓存字段。Pi Messages 的 Base URL 使用服务根地址，避免 SDK 重复追加 `/v1`。外部 Agent 支持 `sourceId: copilot` 的登录/取消/退出、目录和模型设置；`POST /api/v1/proxy/read` 使用 `copilot.quota` 查询额度，写操作需预览并确认。
+模型、容量、视觉和工具能力读取上游目录，不按模型名称猜测；按模型声明选择 Chat Completions、Responses 或 Anthropic Messages 上游端点。客户端仍共用三个现有协议入口、模型路由、流式与工具转换、请求诊断及公共模型/额度组件。额度读取 Copilot 上游请求配额，缺失值保持未知，不以 token 数估算 Premium 请求或费用。Pi 接入复用现有全量同步、备份、恢复与默认值保护。默认 `auto` 按模型原生协议逐个解析：原生声明 Messages 且支持自适应思考的模型走 Pi Messages，以保留手动 thinking 预算、签名和缓存字段，其余按 Responses、Chat Completions 的顺序；固定协议时仍只有原生声明 Messages 的模型可接入 Pi Messages。Pi Messages 的 Base URL 使用服务根地址，避免 SDK 重复追加 `/v1`。外部 Agent 支持 `sourceId: copilot` 的登录/取消/退出、目录和模型设置；`POST /api/v1/proxy/read` 使用 `copilot.quota` 查询额度，写操作需预览并确认。
 
 协议调研参考 [copilot-api](https://github.com/ericc-ch/copilot-api/tree/0ea08febdd7e3e055b03dd298bf57e669500b5c1/src)（MIT）及 [GitHub device flow 文档](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)。Copilot token、目录及推理路径属于上游非公开兼容接口，实际账号的订阅和组织策略仍决定可用性。当前实现支持 github.com 账号；自建 GitHub Enterprise Server 登录域未接入。
 
@@ -207,7 +207,7 @@ Pi 跟随可见来源中启用并参与路由的模型。目录临时失败时�
 
 `GET /api/proxy/sources` 区分目录检查与已观察的生成、流式、工具调用。成功记录只证明已观察结果，不能保证所有模型和协议能力相同。切换本机账号后需刷新登录；来源标识或配置改变后，旧记录不作为当前配置的验证证据。
 
-`GET /api/proxy/requests` 统一查询原生转发和协议转换，按来源、模型与结果筛选，包含阶段耗时、实际 HTTP 状态、上游模型与已返回用量。记录沿用 `qoder/usage.json`，保留最近 1000 条并兼容历史格式；只保存诊断元数据，不保存提示词、响应正文、工具参数或凭据。状态与记录查询不触发上游探测或推理。并行工具历史的 502 根因与回归记录见 [中转架构](proxy-architecture.md#问题记录并行工具历史导致-qoder-502)。
+`GET /api/proxy/requests` 统一查询原生转发和协议转换，按来源、模型与结果筛选，包含阶段耗时、实际 HTTP 状态、上游模型、结束原因 `finishReason` 与已返回用量。`finishReason` 只在上游明确返回结束原因时出现，原样保存上游字段（Chat 的 `finish_reason`、Messages 的 `stop_reason`、Responses 的 `incomplete_details.reason`），收到即记录，之后断流也保留；上游未返回时该字段缺省，不填推断值。`outcome` 口径不变。记录沿用 `qoder/usage.json`，保留最近 1000 条并兼容历史格式；只保存诊断元数据，不保存提示词、响应正文、工具参数或凭据。状态与记录查询不触发上游探测或推理。并行工具历史的 502 根因与回归记录见 [中转架构](proxy-architecture.md#问题记录并行工具历史导致-qoder-502)。
 
 ## 被动生成速度
 

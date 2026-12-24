@@ -1,5 +1,5 @@
 import {updateModelSetting} from '../shared/model-settings.js';
-import {decodeRequest} from '../shared/protocol.js';
+import {decodeRequest,readWithIdle} from '../shared/protocol.js';
 import {CatalogCache} from '../shared/catalog-cache.js';
 import {sourceSnapshot,modelCapabilities} from '../shared/contracts.js';
 import path from 'node:path';
@@ -31,7 +31,7 @@ export class QoderProvider {
   quotaController = new AbortController();
   queueRetry = new QueueRetry();
   async listModels(force=false){return modelCapabilities(await this.catalogModels(typeof force==='object'?force.refresh===true:force),['enabled', 'context', 'effort', 'fast']);}
-  async execute({raw,protocol},context){const request=decodeRequest(raw,protocol);return{kind:'events',events:this.stream(request,context)};}
+  async execute({raw,protocol},context){const request=decodeRequest(raw,protocol);return{kind:'events',headerTimeoutOnly:true,events:this.stream(request,context)};}
   snapshot(){const c=this.accounts.current?.credential;return{...sourceSnapshot({...sourceDescription,identityKey:this.accounts.current?.id,configured:!!c,connected:!!c&&!this.lastError,error:this.lastError,checkedAt:this.cache?.at,catalogIdentityKey:this.cache?.identity}),account:c?{login:[c.organizationName,c.uid].filter(Boolean).join(' · ')}:undefined};}
   constructor(config, http, accounts) { Object.assign(this, { config, http, accounts });this.mutate=serial();this.catalogCache=new CatalogCache(); this.sessions = new SessionStore(); this.auth=new QoderAuth({accounts,http,config,fetchImpl:http.fetchImpl,onChange:()=>this.clear()});this.creditsHistory = new CreditsHistory(path.join(path.dirname(config.accountFile), "credits-history.json"));attachQoderMedia(this); }
   get cache(){return this.catalogCache.value;}
@@ -135,7 +135,7 @@ export class QoderProvider {
       const reader = response.body.getReader();
       try {
         for (;;) {
-          const chunk = await reader.read();
+          const chunk = await readWithIdle(reader, 300_000, '上游响应空闲超时');
           const events = chunk.done ? [...deframer.push(decoder.decode()), ...deframer.flush()] : deframer.push(decoder.decode(chunk.value, { stream: true }));
           for (const event of events) {
             if (!produced && event.type === 'error' && RETRYABLE_UPSTREAM_CODES.has(event.code) && retry.enabled && attempt < retry.maxRetries) { queued = true; break; }

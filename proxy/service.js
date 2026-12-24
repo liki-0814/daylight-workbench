@@ -115,17 +115,23 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
       const definitions = await sources();
       const catalog = await (force ? router.listModels(true) : router.cachedModels());
       const failedSources = definitions.filter(s => s.enabled && router.errors[s.id]).map(s => ({ id:s.id, name:s.name, unconfigured:!router.catalogs.has(s.id) }));
-      return { failedSources, modelSources:router.participatingModelSources(), models: catalog.filter(m => m.enabled).map(m => ({
-      id: m.id, name: m.displayName || m.id, source: m.provider, ...(m.aliases?.length ? {aliases:m.aliases} : {}),
-      sourceName: registry.snapshot(m.provider)?.name || m.provider,
-      cost:m.cost,priceInfo:m.priceInfo,modelMetadata:m.modelMetadata,reasoningEffortsProvided:m.reasoningEffortsProvided,supportsAdaptiveThinking:m.supportsAdaptiveThinking,
-      pi:{...registry.snapshot(m.provider)?.capabilities?.pi,...m.pi},
-      requestOutputBudget:registry.snapshot(m.provider)?.capabilities?.piOutputBudget??registry.snapshot(m.provider)?.capabilities?.requestOutputBudget,
-      ...(providers[m.provider]?.source?.protocol ? {nativeProtocol:providers[m.provider].source.protocol} : {}),
-      ...((m.contextWindow || m.contextWindows?.find(w=>w.isDefault)?.length) ? {contextWindow:m.contextWindow || m.contextWindows.find(w=>w.isDefault).length} : {}), ...(m.maxOutputTokens ? {maxOutputTokens:m.maxOutputTokens} : {}),
-      ...(m.reasoningEfforts?.length || m.reasoningEffortsProvided ? {reasoningEfforts:m.reasoningEfforts||[]} : {}), ...(m.thinkingLevelMap ? {thinkingLevelMap:m.thinkingLevelMap} : {}),
-      ...(typeof m.isReasoning === 'boolean' ? {isReasoning:m.isReasoning} : {}), ...(typeof m.isVL === 'boolean' ? {isVL:m.isVL} : {}),
-      })) };
+      const models = catalog.filter(m => m.enabled).map(m => {
+        const source = registry.snapshot(m.provider);
+        const contextWindow = m.contextWindow || m.contextWindows?.find(w=>w.isDefault)?.length;
+        return {
+          id: m.id, name: m.displayName || m.id, source: m.provider, ...(m.aliases?.length ? {aliases:m.aliases} : {}),
+          sourceName: source?.name || m.provider,
+          nativeProtocols: m.nativeProtocols ?? source?.nativeProtocols,
+          cost:m.cost,priceInfo:m.priceInfo,modelMetadata:m.modelMetadata,reasoningEffortsProvided:m.reasoningEffortsProvided,supportsAdaptiveThinking:m.supportsAdaptiveThinking,
+          pi:{...source?.capabilities?.pi,...m.pi},
+          requestOutputBudget:source?.capabilities?.piOutputBudget ?? source?.capabilities?.requestOutputBudget,
+          ...(source?.kind==='custom' ? {nativeProtocol:source.nativeProtocols[0]} : {}),
+          ...(contextWindow ? {contextWindow} : {}), ...(m.maxOutputTokens ? {maxOutputTokens:m.maxOutputTokens} : {}),
+          ...(m.reasoningEfforts?.length || m.reasoningEffortsProvided ? {reasoningEfforts:m.reasoningEfforts||[]} : {}), ...(m.thinkingLevelMap ? {thinkingLevelMap:m.thinkingLevelMap} : {}),
+          ...(typeof m.isReasoning === 'boolean' ? {isReasoning:m.isReasoning} : {}), ...(typeof m.isVL === 'boolean' ? {isVL:m.isVL} : {}),
+        };
+      });
+      return { failedSources, modelSources:router.participatingModelSources(), models };
     },
   });
   await pi.start();

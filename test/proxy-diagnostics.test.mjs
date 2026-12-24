@@ -88,6 +88,7 @@ test('trace captures content rather than heartbeat, preserves zero and keeps err
   trace.event({ type: 'error', code: 'incomplete_stream', message: 'private-prompt' });
   trace.event({ type: 'finish', reason: 'stop' });
   const row = trace.finish(502, 200);
+  assert.equal(row.finishReason, undefined);
   assert.equal(row.outcome, 'failed'); assert.equal(row.error.category, 'interrupted');
   assert.equal(row.httpStatus, 200); assert.equal(row.usage.cacheReadTokens, 0); assert.equal(row.usage.cacheWriteTokens, undefined);
   assert.equal(row.toolCallObserved, true); assert.ok(row.firstContentMs >= 0);
@@ -180,6 +181,7 @@ test('authenticated public diagnostics preserve wire responses and capture both 
   assert.ok(customRows.every(r => r.reportedModel === 'reported-model' && r.upstreamModel === 'private-model'));
   assert.equal(customRows[0].httpStatus, 200); assert.equal(customRows[0].outcome, 'failed'); assert.equal(customRows[0].error.category, 'interrupted');
   const truncated = data.records.find(r => r.model === 'q');
+  assert.equal(truncated.finishReason, undefined);
   assert.equal(truncated.outcome, 'truncated'); assert.equal(truncated.usage.cacheWriteTokens, undefined);
   let persisted = '';
   for (let i = 0; i < 100 && !persisted.includes('"cancelled"'); i++) {
@@ -187,6 +189,7 @@ test('authenticated public diagnostics preserve wire responses and capture both 
     if (!persisted.includes('"cancelled"')) await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.doesNotMatch(persisted, /private-key|private-prompt|opaque_field/);
+  assert.equal(JSON.parse(persisted).find(r=>r.model==='public'&&!r.streaming).finishReason,'stop');
   assert.equal((await api('/api/proxy/requests?source=' + encodeURIComponent('custom:' + saved.id))).matched, 2);
   assert.equal((await fetch(base + '/api/proxy/requests?limit=0', { headers: { 'x-workbench-token': token } })).status, 400);
   await api('/api/custom-proxy/save', { ...saved, apiKey: '', enabled: false });

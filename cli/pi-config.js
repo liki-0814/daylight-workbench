@@ -17,10 +17,17 @@ const positive = value => Number.isSafeInteger(value) && value > 0;
 const filenames = ['models.json', 'settings.json'];
 const matchesModel = (model, id) => model.id === id || model.aliases?.includes(id);
 const savedOverride = (model, overrides = {}) => overrides[model.id] ?? (model.aliases || []).map(id=>overrides[id]).find(value=>value !== undefined);
-export const piAPIs = ['openai-responses', 'openai-completions', 'anthropic-messages'];
+const nativeAPIs = { responses: 'openai-responses', chat: 'openai-completions', messages: 'anthropic-messages' };
+export const piAPIs = ['auto', ...Object.values(nativeAPIs)];
 function unavailableReason(model, api) {
   return typeof model.pi?.[api] === 'string' ? model.pi[api] : '';
 }
+function preferredAPI(model) {
+  const order = model.supportsAdaptiveThinking ? ['messages', 'responses', 'chat'] : ['responses', 'chat', 'messages'];
+  const protocol = order.find(p => model.nativeProtocols?.includes(p) && !unavailableReason(model, nativeAPIs[p]));
+  return nativeAPIs[protocol] ?? nativeAPIs.responses;
+}
+const messagesRoot = baseUrl => baseUrl.replace(/\/v1\/?$/, '');
 
 async function piInfo() {
   const candidates = [...(process.env.PATH || '').split(path.delimiter).filter(path.isAbsolute).map(p => path.join(p, 'pi')), path.join(os.homedir(), '.npm-global/bin/pi'), '/opt/homebrew/bin/pi', '/usr/local/bin/pi'];
@@ -73,8 +80,11 @@ function keepInactiveOverrides(previous, models, active) {
   return { ...inactive, ...active };
 }
 
-export function modelConfig(model, previous = {}, api = 'openai-responses', override = {}) {
+export function modelConfig(model, previous = {}, mode = 'auto', override = {}, baseUrl) {
+  const api = mode === 'auto' ? preferredAPI(model) : mode;
   const next = { ...previous, id: model.id, name: model.name, api };
+  if (mode === 'auto' && api === 'anthropic-messages' && baseUrl) next.baseUrl = messagesRoot(baseUrl);
+  else delete next.baseUrl;
   const cost=piModelCost(model.cost);if(cost)next.cost=cost;
   if (positive(model.contextWindow)) next.contextWindow = model.contextWindow;
   if (positive(model.maxOutputTokens)) next.maxTokens = model.maxOutputTokens;
@@ -124,7 +134,8 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
   async function snapshot(api = sync.api, force = false) {
     if (!piAPIs.includes(api)) fail('Pi 接口无效');
     const [files, result, rawGateway, latest] = await Promise.all([currentFiles(), getCatalog(force), getGateway(), readJson(latestFile, null)]);
-    const gateway = {...rawGateway,baseUrl:api==='anthropic-messages'?rawGateway.baseUrl.replace(/\/v1\/?$/,''):rawGateway.baseUrl};
+    const gateway = { ...rawGateway, api: api === 'auto' ? nativeAPIs.responses : api,
+      baseUrl: api === 'anthropic-messages' ? messagesRoot(rawGateway.baseUrl) : rawGateway.baseUrl };
     const catalog = Array.isArray(result) ? result : result.models;
     const models = parse(files[0], 0), settings = parse(files[1], 1), provider = models.providers?.daylight || {};
     const failed = (result.failedSources || []).filter(s => !s.unconfigured || sync.sources?.includes(s.id) || (!sync.lastModelHash || !catalog.length) && provider.models?.length);
@@ -133,17 +144,18 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     const owners=id=>result.modelSources ? result.modelSources[id] || [] : sync.modelSources?.[id];
     const retained=(provider.models||[]).filter(m=>!healthy.some(row=>matchesModel(row,m.id))&&failed.length&&(!owners(m.id)||owners(m.id).some(id=>failedIds.has(id))));
     const catalogWarning=failed.length?`来源 ${failed.map(s=>s.name).join('、')} 的目录读取失败；健康来源继续同步，${retained.length} 个已有模型保留配置。`:'';
-    const catalogError=retained.length&&(provider.api!==api||provider.baseUrl!==gateway.baseUrl||provider.apiKey!==gateway.apiKey)?'存在目录不可用的保留模型，请等待来源恢复后再更换 Pi 接口、地址或 Key。':'';
+    const catalogError=retained.length&&(provider.api!==gateway.api||provider.baseUrl!==gateway.baseUrl||provider.apiKey!==gateway.apiKey||api!=='auto'&&retained.some(m=>m.api&&m.api!==api))?'存在目录不可用的保留模型，请等待来源恢复后再更换 Pi 接口、地址或 Key。':'';
     const modelSources=Object.fromEntries([...healthy.map(m=>[m.id,result.modelSources?.[m.id]||[m.source]]),...retained.filter(m=>owners(m.id)).map(m=>[m.id,owners(m.id).filter(id=>failedIds.has(id))])]);
     const version = hash({ files, catalog:healthy, modelSources, retained, catalogError, catalogWarning, api, modelOverrides: sync.modelOverrides, baseUrl: gateway.baseUrl, apiKey: gateway.apiKey });
     const rows = healthy.map(model => {
-      const prior = provider.models?.find(m => matchesModel(model,m.id)), desired = modelConfig(model, {}, api, savedOverride(model,sync.modelOverrides));
+      const prior = provider.models?.find(m => matchesModel(model,m.id)), desired = modelConfig(model, {}, api, savedOverride(model,sync.modelOverrides), gateway.baseUrl);
       const same = prior && hash(prior) === hash(desired) && provider.baseUrl === gateway.baseUrl && provider.apiKey === gateway.apiKey;
-      return { ...model, usageSources:modelSources[model.id] || [model.source], state: !prior ? 'new' : same ? 'connected' : 'update', unavailableReason: unavailableReason(model, api), configuration: desired, overrides: savedOverride(model,sync.modelOverrides) || {} };
+      return { ...model, usageSources:modelSources[model.id] || [model.source], state: !prior ? 'new' : same ? 'connected' : 'update', unavailableReason: unavailableReason(model, desired.api), configuration: desired, overrides: savedOverride(model,sync.modelOverrides) || {} };
     });
     for(const model of retained){
       const source=modelSources[model.id]?.[0]||'unknown';
-      const configuration=Object.fromEntries(['id','name','api','contextWindow','maxTokens','reasoning','input','cost','thinkingLevelMap'].filter(key=>model[key]!==undefined).map(key=>[key,model[key]]));
+      const configuration=Object.fromEntries(['id','name','api','baseUrl','contextWindow','maxTokens','reasoning','input','cost','thinkingLevelMap'].filter(key=>model[key]!==undefined).map(key=>[key,model[key]]));
+      configuration.api ??= provider.api;
       rows.push({id:model.id,name:model.name||model.id,source,sourceName:failed.find(s=>s.id===source)?.name||'来源待恢复',state:'retained',retained:true,configuration,overrides:sync.modelOverrides?.[model.id]||{}});
     }
     let canRestore = false;
@@ -165,7 +177,10 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     if (input.defaultModel !== undefined && !selected.some(m => m.id === input.defaultModel)) fail('默认模型需属于当前中转目录');
     const activeOverrides = input.modelOverrides === undefined ? Object.fromEntries(selected.flatMap(model=>{const value=savedOverride(model,sync.modelOverrides);return value===undefined?[]:[[model.id,value]];})) : validateOverrides(input.modelOverrides, selected);
     const modelOverrides = keepInactiveOverrides(sync.modelOverrides, selected, activeOverrides);
-    const next = structuredClone(s.models), provider = { ...s.models.providers?.daylight, baseUrl: s.gateway.baseUrl, api: s.public.api, apiKey: s.gateway.apiKey, models: selected.map(m => m.retained?s.retained.find(old=>old.id===m.id):modelConfig(m, {}, s.public.api, modelOverrides[m.id])) };
+    const configurations = selected.map(m => m.retained || input.modelOverrides === undefined ? m.configuration
+      : modelConfig(m, {}, s.public.api, modelOverrides[m.id], s.gateway.baseUrl));
+    const next = structuredClone(s.models), provider = { ...s.models.providers?.daylight, baseUrl: s.gateway.baseUrl, api: s.gateway.api, apiKey: s.gateway.apiKey,
+      models: selected.map((m,i) => m.retained ? s.retained.find(old=>old.id===m.id) : configurations[i]) };
     next.providers = { ...next.providers, daylight: provider };
     const settings = { ...s.settings };
     let defaultChanged = false;
@@ -177,7 +192,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       defaultChanged = true;
     }
     const after = [hash(s.models.providers?.daylight) === hash(provider) ? s.files[0] : encode(next), hash(settings) === hash(s.settings) ? s.files[1] : encode(settings)];
-    return { after, modelOverrides, public: { version: s.public.version, api: s.public.api, ids: selected.map(m => m.id), defaultChanged, changes: [...selected.map(m => ({ id: m.id, name: m.name, state: m.state })), ...s.public.obsolete], config: { providers: { daylight: { baseUrl:provider.baseUrl,api:provider.api,apiKey:'<本地代理 Key>',models:selected.map(m=>m.retained?m.configuration:modelConfig(m,{},s.public.api,modelOverrides[m.id])) } } }, ...(defaultChanged ? { settings: { defaultProvider: settings.defaultProvider || null, defaultModel: settings.defaultModel || null } } : {}) } };
+    return { after, modelOverrides, public: { version: s.public.version, api: s.public.api, ids: selected.map(m => m.id), defaultChanged, changes: [...selected.map(m => ({ id: m.id, name: m.name, state: m.state })), ...s.public.obsolete], config: { providers: { daylight: { baseUrl:provider.baseUrl,api:provider.api,apiKey:'<本地代理 Key>',models:configurations } } }, ...(defaultChanged ? { settings: { defaultProvider: settings.defaultProvider || null, defaultModel: settings.defaultModel || null } } : {}) } };
   }
   async function restoreBackup(backup, latest) {
     const files = await currentFiles();

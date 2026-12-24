@@ -1,5 +1,5 @@
 import {once} from 'node:events';
-import {events,observeResponse,usageOf} from './protocol.js';
+import {events,observeResponse,responseFinish,usageOf} from './protocol.js';
 import {StreamingUsage,nativeStreamingUsage} from './llm/streaming-usage.js';
 import {chatUsage,responsesUsage} from './llm/usage.js';
 import {renderChatStream,renderChatResponse} from './protocols/openai-chat.js';
@@ -17,7 +17,7 @@ export async function relayResult(result,raw,protocol,res,signal,observe,options
   if(!native||raw.stream){await response.body?.cancel();throw new Error('上游未按请求返回流式响应');}
   const body=await response.json();observeResponse(body,protocol,observe);
   if(body.error||body.status==='failed'){const error=upstreamError(body,502,response.headers);observe({error});throw error;}
-  else observe({finish:body.status==='incomplete'||body.choices?.[0]?.finish_reason==='length'||body.stop_reason==='max_tokens'?'length':'stop'});
+  else observe({finish:responseFinish(body)});
   if(body.model)body.model=model;json(body);return;
  }
  async function* observedEvents(){for await(const event of events(response,result.protocol,model,observe)){options.onEvent?.(event);yield event;}}
@@ -29,6 +29,7 @@ export async function relayResult(result,raw,protocol,res,signal,observe,options
     const usage=nativeStreamingUsage(e.event,protocol,counter,usageOf(e.event.usage||e.event.response?.usage||e.event.message?.usage,protocol));
     const event=usage?{...e.event,usage:protocol==='chat'?chatUsage(usage):responsesUsage(usage)}:e.event;
     const chunk=(protocol==='chat'?'':`event: ${e.name}\n`)+`data: ${JSON.stringify(event)}\n\n`;if(!res.write(chunk))await once(res,'drain',{signal});}
+    else if(e.type==='error')throw Object.assign(new Error(e.message),{code:e.code,status:502});
     else if(e.type==='finish')finish=e.reason;
    }
    await counter.complete(finish);

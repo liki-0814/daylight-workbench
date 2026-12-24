@@ -150,7 +150,7 @@ export async function* decodeStream(response, model, signal, idleTimeoutMs = 300
         if (!frame.data || frame.data === '[DONE]') continue;
         const e = JSON.parse(frame.data);
         if (e.type === 'error' || e.type === 'response.failed' || e.response?.error) { yield { type: 'error', code: 'upstream_error', message: 'Grok 推理失败，请检查额度与请求参数' }; return; }
-        observe({reportedModel:e.response?.model,actualTier:e.response?.service_tier});
+        observe({reportedModel:e.response?.model,actualTier:e.response?.service_tier,finishReason:e.response?.incomplete_details?.reason});
         if (e.response) e.response.model = model;
         yield { type: 'native_response', event: e };
         if (e.type === 'response.output_text.delta') yield { type: 'text', delta: e.delta };
