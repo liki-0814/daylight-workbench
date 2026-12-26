@@ -5,6 +5,7 @@ import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PiRPC } from '../ai/adapters/process.mjs';
 import { AIStore } from '../ai/store.mjs';
 import { createAIService } from '../ai/service.mjs';
 import { createQuickAnswers } from '../ai/quick.mjs';
@@ -66,11 +67,30 @@ test('invalid prompts do not start a query; failures are delivered once without 
   assert.equal(calls, 0);
   const start = await f.api('', { text: 'question' });
   const result = await finished(f.api, start.id);
-  assert.equal(result.status, 'error'); assert.match(result.error, /问答失败/); assert(!result.error.includes('provider unavailable'));
+  assert.equal(result.status, 'error'); assert.equal(result.error, 'provider unavailable');
   assert.equal((await f.api('/' + start.id)).code, 404);
   assert.deepEqual(await readdir(path.join(f.dir, 'ai')), ['settings.json']);
 });
-test('abandoned palette and absolute deadline cancel queries and remove temporary files', async t => {
+test('a temporary Pi model applies to one request and leaves saved settings unchanged', async t => {
+  const calls = [];
+  const f = await fixture(t, async ({config}) => { calls.push(config); });
+  for (const model of ['invalid', null, 123]) assert.equal((await f.api('', { text: 'q', model })).code, 400);
+  for (const input of [{model: 'test/temporary'}, {}]) {
+    const start = await f.api('', { text:'q', ...input });
+    assert.equal(start.model, input.model || settings.pi.model);
+    await finished(f.api, start.id);
+  }
+  assert.equal(calls[0].model, 'test/temporary'); assert.equal(calls[0].effort, undefined);
+  assert.deepEqual(calls[1], settings.pi);
+  assert.equal(await readFile(path.join(f.dir, 'ai/settings.json'), 'utf8'), f.original);
+});
+test('Pi nonzero exit reports only the last 4 KiB of stderr', async () => {
+  const rpc = new PiRPC(process.execPath, ['-e', "process.stderr.write('old'+'x '.repeat(3000)+'failed');process.exitCode=1"], tmpdir());
+  const error = await new Promise(resolve => { rpc.onExit = resolve; });
+  assert.match(error.message, /failed$/); assert.doesNotMatch(error.message, /old/);
+  assert.ok(Buffer.byteLength(error.message) <= 4096);
+});
+test('polling beyond five minutes keeps the answer alive until the palette is abandoned', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
   const workspaces = [];
   const quick = createQuickAnswers({ store: { settings }, providers: { pi: { run: async ({ cwd, signal }) => {
@@ -80,6 +100,7 @@ test('abandoned palette and absolute deadline cancel queries and remove temporar
   t.mock.timers.tick(35000); assert.throws(() => quick.get(abandoned.id), error => error.status === 404);
   const long = quick.start({ text: 'deadline' });
   for (let i = 0; i < 30; i++) { quick.get(long.id); t.mock.timers.tick(10000); }
-  quick.get(long.id); t.mock.timers.tick(5000); assert.throws(() => quick.get(long.id), error => error.status === 404);
+  quick.get(long.id); t.mock.timers.tick(5000); assert.equal(quick.get(long.id).status, 'running');
+  t.mock.timers.tick(35000); assert.throws(() => quick.get(long.id), error => error.status === 404);
   await quick.close(); assert(workspaces.every(cwd => !existsSync(cwd)));
 });

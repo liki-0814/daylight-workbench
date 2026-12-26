@@ -16,10 +16,10 @@ export async function writeJson(file, value) {
     await chmod(file, 0o600);
   } finally { await unlink(temporary).catch(() => {}); }
 }
-export function writeJsonSync(file, value) {
+export function writeJsonSync(file, value, space = 2) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temporary, JSON.stringify(value, null, 2), { mode: 0o600, flag: 'wx' });
+    writeFileSync(temporary, JSON.stringify(value, null, space), { mode: 0o600, flag: 'wx' });
     renameSync(temporary, file);
     chmodSync(file, 0o600);
   } finally { try { unlinkSync(temporary); } catch {} }

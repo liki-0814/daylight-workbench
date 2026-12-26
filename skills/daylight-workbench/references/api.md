@@ -145,13 +145,15 @@ CLI 自动发现只提供候选项，state.clients.selected 表示用户是否�
 | GET /state | `proxy-state` | 配置 version、service、sources、routes、operations，读取目录可能访问上游 |
 | POST /discover | `proxy-discover --source ID` | `{"sourceId":"qoder-cn"}` 刷新目录，读取 models |
 | POST /test | `proxy-test [--source ID]` | `{}` 检查已开启的本地代理 /v1/models，`{"sourceId":"qoder-cn"}` 检查指定来源目录。返回 ok、message，不推理 |
-| POST /requests | `proxy-requests [--limit 20]` | `{"limit":20}`，整数 1–1000，默认 20。records 最新在前，每条带 `outcome`，上游明确返回结束原因时另带 `finishReason`（原样保存上游字段，缺失即上游未返回），另有 retained、matched、error |
+| POST /requests | `proxy-requests [--limit 20]` | `{"limit":20}`，整数 1–1000，默认 20。records 最新在前，每条带 `outcome`，上游明确返回结束原因时另带 `finishReason`（原样保存上游字段，缺失即上游未返回），失败记录带 `error` 诊断字段，另有 retained、matched、error |
 | POST /loginState | `proxy-login-state --source ID` | `{"sourceId":"workbuddy"}`，要求来源支持 poll，核对 login、connected 和 error |
 | POST /read | `proxy-read --resource NAME [--options-file FILE]` | `{"resource":"pi.state","options":{}}`，options 必须是对象，支持资源见下 |
 | POST /prepare | `proxy-prepare --file ACTION` | `{"action":…}`，返回规范化 action、impact、requiresKey、requiresKeys，Pi 动作另返回 version |
 | POST /apply | `proxy-apply --file ACTION --expected-version VERSION --request-id UUID` | `{action,expectedVersion,requestId}`，响应 ok、action，授权时可能含 login |
 
 两条写命令的文件只放 action。普通操作使用 `proxy-state.version`，Pi 见下节。审阅影响后才提交。代理独立保留最近 100 个成功请求，requestId 格式同任务。结果不明时先读状态，仅用原 ID 与原参数重试，重放返回 `replayed:true`。同 ID 换参数或版本已变化返回 409，不盲目换 ID。代理写入不使用扩展 planId。
+
+失败记录的 `error` 含 `category`、`code`、`status`、`hint`，以及按格式安全保留的 `upstreamMessage`、`reason`、`summary`、`param`、`upstreamRequestId`。`upstreamMessage` 是上游错误正文里能直接给人看的那句话，最多 400 字符，纯文本正文也能读到；像 HTML/JSON、base64 图片、带账号密码的地址、含凭据的内容不记。`reason` 和 `summary` 是已知错因的分类和中文说明。`code` 为 `model_not_found` 时 `reason` 说明路由卡在哪一步（`source_disabled`、`source_unavailable`、`catalog_not_ready`、`model_disabled`、`unknown_model`），`hint` 是修复建议；这类错误不会触发备用来源重试。
 
 ### 读取资源和额度
 
@@ -176,7 +178,7 @@ CLI 自动发现只提供候选项，state.clients.selected 表示用户是否�
 
 ### Pi 动作和版本
 
-`pi-state [--api API] [--refresh]` 读取 `pi.state`，可强制刷新目录。`pi-prepare [--api API] [--file FILE]` 读取 `pi.prepare`，文件只含 options，命令行 api 覆盖文件同名值。API 可选 `auto`（默认）、`openai-responses`、`openai-completions` 或 `anthropic-messages`。省略时按当前同步设置。核对返回的 ids、changes、defaultChanged、脱敏 config 和可选 settings。
+`pi-state [--api API] [--refresh]` 读取 `pi.state`，可强制刷新目录。`pi-prepare [--api API] [--file FILE]` 读取 `pi.prepare`，文件只含 options，命令行 api 覆盖文件同名值。API 可选 `auto`（默认）、`openai-responses`、`openai-completions` 或 `anthropic-messages`。省略时按当前同步设置。核对返回的 ids、changes、defaultChanged、脱敏 config 和可选 settings。只有 `pi-prepare` 的返回带实时速度扩展：`changes` 除模型外还有一条 `extensions/daylight-streaming-usage.js`（新增、需要更新或已接入），`streamingUsage` 给出文件路径、状态和 `useProviderTokens`，`settings` 可能带 `tokenSpeed.providerOverrides.daylight.useProviderTokens`。
 
 `auto` 按模型原生协议直通，逐模型解析接口：`responses` → `openai-responses`、`chat` → `openai-completions`、`messages` → `anthropic-messages`。只在模型声明的原生协议里选，跳过来源 `capabilities.pi` 声明不兼容的协议；声明自适应思考的模型先看 `messages`，其余按 `responses`、`chat`、`messages` 的顺序，都不匹配时用 `openai-responses`。返回的 `api` 是本次请求的模式，每个模型的 `configuration.api` 是实际生效的接口。解析为 `anthropic-messages` 的模型在自己条目上写入去掉 `/v1` 的 `baseUrl`，其余继承 provider 的 `/v1`，provider 级 `api` 固定为 `openai-responses`。固定协议仍可用，固定后所有模型统一走该协议；`cli/pi-sync.json` 里已保存的固定协议不会自动变成 `auto`，需要显式传 `auto` 再同步。目录不可用的保留模型沿用 Pi 文件里已有的 `api` 和 `baseUrl`；固定协议下保留模型已写入的接口与所选协议不一致时，`catalogError` 会阻止写入。
 
@@ -185,11 +187,11 @@ CLI 自动发现只提供候选项，state.clients.selected 表示用户是否�
 | action.type | options | 行为 |
 | --- | --- | --- |
 | pi.configuration | api?、modelOverrides | 保存个性化供后续同步使用，不立即改写 Pi 模型文件 |
-| pi.apply | api?、defaultModel?、modelOverrides? | 全量同步到 providers.daylight，保留其他 providers，文件变更前备份。默认模型必须在当前目录中 |
-| pi.automatic | api?、enabled 布尔值 | 开启时立即全量同步并跟随后续变化，关闭时停止自动同步 |
-| pi.restore | `{}` | 先用不带 --api 的 pi-state 核对 pi.canRestore、pending 和版本。关闭自动同步并恢复上次接入备份，外部修改冲突时拒绝覆盖 |
+| pi.apply | api?、defaultModel?、modelOverrides? | 全量同步到 providers.daylight，保留其他 providers，文件变更前备份。默认模型必须在当前目录中。同时写入实时速度扩展 `extensions/daylight-streaming-usage.js`，并在 `settings.json` 打开 `tokenSpeed.providerOverrides.daylight.useProviderTokens: true`，保留其他 provider 的覆盖和 `daylight` 下已有字段 |
+| pi.automatic | api?、enabled 布尔值 | 开启时立即全量同步并跟随后续变化，关闭时停止自动同步。扩展或模型配置被外部改过时自动同步暂停并报错，需用户手动同步确认 |
+| pi.restore | `{}` | 先用不带 --api 的 pi-state 核对 pi.canRestore、pending 和版本。关闭自动同步并恢复上次接入备份（含扩展文件），外部修改冲突时拒绝覆盖并保留备份 |
 
-modelOverrides 按当前模型 ID 映射配置，可含正整数 contextWindow、maxTokens，布尔 reasoning，包含 text 的 input（可加 image），cost 与 thinkingLevelMap。提供完整的当前模型覆盖集合，`{}` 清除当前模型的覆盖。input 未写时跟随模型 `isVL`（true 为 `["text","image"]`，否则 `["text"]`）；手工写的 input 优先于这个默认，所以手工关掉图片后，即使上游声明支持视觉也不会写入 `image`。目录失败时核对 catalogWarning、retained、obsolete 和 catalogError，不能将保留项当作上游本次发现。文件同步成功不代表独立 Pi 已加载或模型可推理。
+modelOverrides 按当前模型 ID 映射配置，可含正整数 contextWindow、maxTokens，布尔 reasoning，包含 text 的 input（可加 image），cost 与 thinkingLevelMap。提供完整的当前模型覆盖集合，`{}` 清除当前模型的覆盖。input 未写时跟随模型 `isVL`（true 为 `["text","image"]`，否则 `["text"]`）；手工写的 input 优先于这个默认，所以手工关掉图片后，即使上游声明支持视觉也不会写入 `image`。目录失败时核对 catalogWarning、retained、obsolete 和 catalogError，不能将保留项当作上游本次发现。文件同步成功不代表独立 Pi 已加载或模型可推理；扩展写入后要在 Pi 里执行 `/reload` 才会加载。
 
 ## 仅人工操作
 

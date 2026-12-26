@@ -1,8 +1,10 @@
 import {piModelCost} from '../core/model-metadata.js';
+// 静态依赖让原生打包保留扩展，写入 Pi 时直接复制完整源码。
+import './pi/daylight-streaming-usage.js';
 import os from 'node:os';
 import path from 'node:path';
 import { access, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
@@ -14,7 +16,10 @@ const object = value => value && typeof value === 'object' && !Array.isArray(val
 const hash = value => createHash('sha256').update(JSON.stringify(value) ?? 'undefined').digest('hex');
 const encode = value => JSON.stringify(value, null, 2) + '\n';
 const positive = value => Number.isSafeInteger(value) && value > 0;
-const filenames = ['models.json', 'settings.json'];
+const filenames = ['models.json', 'settings.json', 'extensions/daylight-streaming-usage.js'];
+const streamingUsage = readFileSync(new URL('./pi/daylight-streaming-usage.js', import.meta.url), 'utf8');
+const restorable = (backup, latest, files) => backup.before.every((before, i) =>
+  hash(files[i]) === backup.afterHashes[i] || latest.phase === 'pending' && files[i] === before);
 const matchesModel = (model, id) => model.id === id || model.aliases?.includes(id);
 const savedOverride = (model, overrides = {}) => overrides[model.id] ?? (model.aliases || []).map(id=>overrides[id]).find(value=>value !== undefined);
 const nativeAPIs = { responses: 'openai-responses', chat: 'openai-completions', messages: 'anthropic-messages' };
@@ -161,7 +166,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     let canRestore = false;
     if (latest && latest.phase !== 'restored') {
       const backup = await readJson(path.join(folder, latest.id + '.json'), null);
-      canRestore = !!backup && files.every((text, i) => hash(text) === backup.afterHashes[i] || latest.phase === 'pending' && text === backup.before[i]);
+      canRestore = !!backup && restorable(backup, latest, files);
     }
     info ||= getInfo();
     const obsolete = (provider.models || []).filter(m => !rows.some(c => c.id === m.id)).map(m => ({ id: m.id, name: m.name || m.id, state: 'removed' }));
@@ -182,7 +187,10 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
     const next = structuredClone(s.models), provider = { ...s.models.providers?.daylight, baseUrl: s.gateway.baseUrl, api: s.gateway.api, apiKey: s.gateway.apiKey,
       models: selected.map((m,i) => m.retained ? s.retained.find(old=>old.id===m.id) : configurations[i]) };
     next.providers = { ...next.providers, daylight: provider };
-    const settings = { ...s.settings };
+    const speed = s.settings.tokenSpeed, overrides = speed?.providerOverrides;
+    const settings = { ...s.settings, tokenSpeed: { ...speed, providerOverrides: {
+      ...overrides, daylight: { ...overrides?.daylight, useProviderTokens: true },
+    } } };
     let defaultChanged = false;
     if (input.defaultModel !== undefined) { settings.defaultProvider = 'daylight'; settings.defaultModel = input.defaultModel; defaultChanged = true; }
     else if (settings.defaultProvider === 'daylight' && !selected.some(m => m.id === settings.defaultModel)) {
@@ -191,18 +199,30 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       else { delete settings.defaultProvider; delete settings.defaultModel; }
       defaultChanged = true;
     }
-    const after = [hash(s.models.providers?.daylight) === hash(provider) ? s.files[0] : encode(next), hash(settings) === hash(s.settings) ? s.files[1] : encode(settings)];
-    return { after, modelOverrides, public: { version: s.public.version, api: s.public.api, ids: selected.map(m => m.id), defaultChanged, changes: [...selected.map(m => ({ id: m.id, name: m.name, state: m.state })), ...s.public.obsolete], config: { providers: { daylight: { baseUrl:provider.baseUrl,api:provider.api,apiKey:'<本地代理 Key>',models:configurations } } }, ...(defaultChanged ? { settings: { defaultProvider: settings.defaultProvider || null, defaultModel: settings.defaultModel || null } } : {}) } };
+    const after = [hash(s.models.providers?.daylight) === hash(provider) ? s.files[0] : encode(next), hash(settings) === hash(s.settings) ? s.files[1] : encode(settings), streamingUsage];
+    const state = s.files[2] === null ? 'new' : s.files[2] === streamingUsage ? 'connected' : 'update';
+    const extension = { id: filenames[2], name: `Pi 实时速度扩展 · ${filenames[2]}${state === 'update' ? '（替换现有文件）' : ''}`, state };
+    const settingsChanges = {};
+    if (defaultChanged) Object.assign(settingsChanges, { defaultProvider: settings.defaultProvider || null, defaultModel: settings.defaultModel || null });
+    if (overrides?.daylight?.useProviderTokens !== true) settingsChanges.tokenSpeed = { providerOverrides: { daylight: { useProviderTokens: true } } };
+    return { after, modelOverrides, public: {
+      version: s.public.version, api: s.public.api, ids: selected.map(m => m.id), defaultChanged,
+      streamingUsage: { file: filenames[2], state, useProviderTokens: true },
+      changes: [...selected.map(({ id, name, state }) => ({ id, name, state })), ...s.public.obsolete, extension],
+      config: { providers: { daylight: { baseUrl: provider.baseUrl, api: provider.api, apiKey: '<本地代理 Key>', models: configurations } } },
+      ...(Object.keys(settingsChanges).length ? { settings: settingsChanges } : {}),
+    } };
   }
   async function restoreBackup(backup, latest) {
     const files = await currentFiles();
-    if (!files.every((text, i) => hash(text) === backup.afterHashes[i] || latest.phase === 'pending' && text === backup.before[i])) fail('Pi 配置已被外部修改，不能覆盖恢复；备份已保留', 409);
-    for (let i = 0; i < filenames.length; i++) if (files[i] !== backup.before[i]) await writeText(path.join(piDir, filenames[i]), backup.before[i]);
+    if (!restorable(backup, latest, files)) fail('Pi 配置已被外部修改，不能覆盖恢复；备份已保留', 409);
+    if (latest.phase === 'applied') await writeJson(latestFile, { ...latest, phase: 'pending' });
+    for (let i = 0; i < backup.before.length; i++) if (files[i] !== backup.before[i]) await writeText(path.join(piDir, filenames[i]), backup.before[i]);
     await writeJson(latestFile, { ...latest, phase: 'restored' });
   }
   async function saveSync(next) { await writeJson(syncFile, next); sync = next; }
   async function remember(s, files, modelOverrides) {
-    const next = { ...sync, modelOverrides, piDir, api: s.public.api, lastModelHash: hash(files[0]), sources:[...new Set([...s.public.models.filter(m=>m.source!=='unknown').map(m=>m.source),...s.failedSources.map(s=>s.id)])],modelSources:s.modelSources,error:'',warning:s.public.catalogWarning };
+    const next = { ...sync, modelOverrides, piDir, api: s.public.api, lastModelHash: hash(files[0]), lastExtensionHash: hash(files[2]), sources:[...new Set([...s.public.models.filter(m=>m.source!=='unknown').map(m=>m.source),...s.failedSources.map(s=>s.id)])],modelSources:s.modelSources,error:'',warning:s.public.catalogWarning };
     if (hash(next) !== hash(sync)) await saveSync({ ...next, lastSyncedAt: new Date().toISOString() });
   }
   async function applyInput(input, existing) {
@@ -212,7 +232,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       if (latest?.requestId === input.requestId) {
         if (latest.fingerprint !== fingerprint) fail('requestId 已用于其他操作', 409);
         const backup = await readJson(path.join(folder, latest.id + '.json'), null), files = await currentFiles();
-        if (latest.phase === 'applied' && backup && files.every((text, i) => hash(text) === backup.afterHashes[i])) return { ok: true, replayed: true, backupPath: path.join(folder, latest.id + '.json') };
+        if (latest.phase === 'applied' && backup && backup.afterHashes.every((expected, i) => hash(files[i]) === expected)) return { ok: true, replayed: true, backupPath: path.join(folder, latest.id + '.json') };
         fail('该操作已恢复或中断，请刷新后重试', 409);
       }
       const s = existing || await snapshot(input.api);
@@ -277,6 +297,9 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
         if (closed || !sync.enabled) return { skipped: true };
         try {
           const s = await snapshot(sync.api);
+          const extension = s.files[2];
+          const changed = sync.lastExtensionHash ? hash(extension) !== sync.lastExtensionHash : extension !== null && extension !== streamingUsage;
+          if (changed) fail('Pi 速度扩展与预期内容不同，自动同步暂停，请查看变更后手动同步确认', 409);
           if (!sync.lastModelHash || hash(s.files[0]) !== sync.lastModelHash) fail('Pi 模型配置已被外部修改，自动同步暂停；请手动同步确认', 409);
           return await applyInput({ api: sync.api, expectedVersion: s.public.version, requestId: randomUUID() }, s);
         } catch (error) {

@@ -1,6 +1,7 @@
 import { eventExecution } from '../fixtures/proxy/provider.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
@@ -66,6 +67,9 @@ test('records preserve legacy rows, serialize concurrent writes and isolate pers
   await writeJson(file, [legacy]);
   const records = await RequestRecords.load(file);
   await Promise.all(Array.from({ length: 12 }, (_, i) => records.append({ model: String(i), provider: 'custom:test', outcome: 'completed' })));
+  assert.deepEqual(JSON.parse(await readFile(file)), [legacy]);
+  await records.close();
+  assert.equal(await readFile(file,'utf8'), JSON.stringify(records.rows));
   assert.equal((await RequestRecords.load(file)).rows.length, 13);
   assert.deepEqual(records.legacy().today, [legacy]);
   assert.equal(records.query({ source: 'custom:test', limit: 4 }).records.length, 4);
@@ -73,6 +77,7 @@ test('records preserve legacy rows, serialize concurrent writes and isolate pers
   const blocked = path.join(dir, 'blocked'); await mkdir(blocked);
   const failing = new RequestRecords(blocked, []);
   await failing.append({ model: 'still-visible' });
+  await failing.close();
   assert.match(failing.error, /保存失败/);
   assert.equal(failing.query().records[0].model, 'still-visible');
 });
@@ -183,17 +188,29 @@ test('authenticated public diagnostics preserve wire responses and capture both 
   const truncated = data.records.find(r => r.model === 'q');
   assert.equal(truncated.finishReason, undefined);
   assert.equal(truncated.outcome, 'truncated'); assert.equal(truncated.usage.cacheWriteTokens, undefined);
-  let persisted = '';
-  for (let i = 0; i < 100 && !persisted.includes('"cancelled"'); i++) {
-    persisted = await readFile(path.join(dir, 'qoder/usage.json'), 'utf8').catch(() => '');
-    if (!persisted.includes('"cancelled"')) await new Promise(resolve => setTimeout(resolve, 10));
-  }
-  assert.doesNotMatch(persisted, /private-key|private-prompt|opaque_field/);
-  assert.equal(JSON.parse(persisted).find(r=>r.model==='public'&&!r.streaming).finishReason,'stop');
   assert.equal((await api('/api/proxy/requests?source=' + encodeURIComponent('custom:' + saved.id))).matched, 2);
   assert.equal((await fetch(base + '/api/proxy/requests?limit=0', { headers: { 'x-workbench-token': token } })).status, 400);
   await api('/api/custom-proxy/save', { ...saved, apiKey: '', enabled: false });
   assert.equal((await api('/api/proxy/sources')).sources.find(s => s.id === 'custom:' + saved.id).verification.generation, undefined);
   assert.equal((await api('/api/qoder/usage')).retained, 4);
   assert.equal((await fetch(base + '/components/proxy-diagnostics.js')).status, 404);
+  await app.closeProxy();
+  const persisted = await readFile(path.join(dir, 'qoder/usage.json'), 'utf8');
+  assert.doesNotMatch(persisted, /private-key|private-prompt|opaque_field/);
+  assert.match(persisted, /"cancelled"/);
+  assert.equal(JSON.parse(persisted).find(r=>r.model==='public'&&!r.streaming).finishReason,'stop');
+});
+
+test('request snapshots coalesce for three seconds and flush on process exit', async t => {
+  const file = path.join(await directory(t), 'usage.json');
+  t.mock.timers.enable({apis:['setTimeout']});
+  const records = new RequestRecords(file, []);
+  records.append({model:'a'}); t.mock.timers.tick(2000);
+  records.append({model:'b'}); t.mock.timers.tick(2999);
+  await assert.rejects(readFile(file), {code:'ENOENT'});
+  t.mock.timers.tick(1);
+  assert.equal(await readFile(file,'utf8'), JSON.stringify(records.rows));
+  await records.close();
+  execFileSync(process.execPath, ['--input-type=module', '-e', 'import {RequestRecords} from "./proxy/shared/request-records.js"; const r = await RequestRecords.load(process.argv[1]); r.append({model:"exit"}); process.exit(0);', file]);
+  assert.deepEqual(JSON.parse(await readFile(file)), [...records.rows, {model:'exit'}]);
 });

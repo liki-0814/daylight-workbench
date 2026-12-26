@@ -471,19 +471,17 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate {
     }
 
     func installOnQuit() {
-        queue.sync {
-            lock.lock()
-            let eligible = mode == "download-quit" && phase == "ready" && !installing && support["supported"] as? Bool == true
-            let version = staged?["version"] as? String
-            lock.unlock()
-            guard eligible, let version else { return }
-            _ = launchHelper(version: version, relaunch: false)
-        }
+        lock.lock()
+        let eligible = mode == "download-quit" && phase == "ready" && !installing && support["supported"] as? Bool == true
+        let version = staged?["version"] as? String
+        lock.unlock()
+        guard eligible, let version else { return }
+        queue.sync { _ = launchHelper(version: version, relaunch: false) }
     }
 
     private func launchHelper(version: String, relaunch: Bool) -> Bool {
         lock.lock()
-        let ready = !installing && phase == "ready" && staged?["version"] as? String == version
+        let ready = (relaunch || mode == "download-quit") && !installing && phase == "ready" && staged?["version"] as? String == version
         lock.unlock()
         let source = stagedApp(version)
         guard ready, let info = plist(source), info["CFBundleShortVersionString"] as? String == version,

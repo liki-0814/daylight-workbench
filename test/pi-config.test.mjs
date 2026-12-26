@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createPiConfig, piAPIs, modelConfig } from '../cli/pi-config.js';
@@ -8,6 +8,8 @@ import { writeJson } from '../proxy/shared/store.js';
 import { createWorkbench } from '../server.mjs';
 import { closeWorkbench } from '../fixtures/workbench.mjs';
 
+const extension = 'extensions/daylight-streaming-usage.js';
+const speed = { tokenSpeed: { providerOverrides: { daylight: { useProviderTokens: true } } } };
 async function fixture(t, options = {}) {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'daylight-pi-'));
   let pi; t.after(async () => { await pi?.close(); await rm(dataDir, { recursive: true, force: true }); });
@@ -44,7 +46,7 @@ test('readable model IDs migrate the existing default and overrides without chan
   const preview=await f.pi.prepare({});
   assert.equal(preview.settings.defaultModel,'qwen3.8-flash');
   await apply(f.pi,{},'rename');
-  assert.deepEqual(await f.json('settings'),{...f.settings,defaultProvider:'daylight',defaultModel:'qwen3.8-flash'});
+  assert.deepEqual(await f.json('settings'),{...f.settings,...speed,defaultProvider:'daylight',defaultModel:'qwen3.8-flash'});
   assert.deepEqual((await f.json('models')).providers.daylight.models.map(m=>[m.id,m.maxTokens]),[['qwen3.8-flash',1234]]);
   const sync=JSON.parse(await readFile(path.join(f.dataDir,'cli/pi-sync.json')));
   assert.deepEqual(sync.modelOverrides,{'qwen3.8-flash':{maxTokens:1234}});
@@ -62,6 +64,8 @@ test('Pi preview is read-only, shows real metadata and never exposes keys or mod
   assert.equal(state.models[0].state, 'update'); assert.equal(state.models[1].state, 'new');
   assert.equal(state.pi.importedCount, 1); assert.equal(state.pi.configuredCount, 2); assert.equal(state.obsolete[0].id, 'old');
   assert(plan.changes.some(m => m.id === 'old' && m.state === 'removed'));
+  assert.equal(plan.changes.find(change => change.id === extension).state, 'new');
+  assert.deepEqual(plan.settings, speed);
   assert.equal(plan.config.providers.daylight.models[0].contextWindow, 272000);
   assert.equal(plan.config.providers.daylight.models[0].compat.supportsMaxOutputTokens, false);
   assert(!('contextWindow' in plan.config.providers.daylight.models[1]));
@@ -69,7 +73,7 @@ test('Pi preview is read-only, shows real metadata and never exposes keys or mod
   assert.equal(await f.text('models'), before);
 });
 test('Pi fully replaces Daylight with the complete catalog, removes stale definitions and preserves other providers/settings', async t => {
-  const f = await fixture(t), settingsBefore = await f.text('settings');
+  const f = await fixture(t);
   const result = await apply(f.pi, {}), saved = await f.json('models');
   assert.equal(result.count, 2); assert.deepEqual(saved.providers.other, f.models.providers.other);
   assert.deepEqual(saved.providers.daylight.models.map(m => m.id), ['a', 'b']);
@@ -78,7 +82,7 @@ test('Pi fully replaces Daylight with the complete catalog, removes stale defini
   assert.equal(saved.providers.daylight.models[0].headers, undefined);
   assert.equal(saved.providers.daylight.api, 'openai-responses');
   assert.equal(saved.providers.daylight.apiKey, 'proxy-private');
-  assert.equal(await f.text('settings'), settingsBefore);
+  assert.deepEqual(await f.json('settings'), { ...f.settings, ...speed });
   assert.equal((await stat(result.backupPath)).mode & 0o777, 0o600);
   assert.equal((await stat(path.join(f.piDir, 'models.json'))).mode & 0o777, 0o600);
   assert((await f.pi.state()).models.every(m => m.state === 'connected'));
@@ -145,7 +149,7 @@ test('known incompatible Pi protocol combinations are blocked before any write',
 test('default change is explicit; durable restore returns both files byte-for-byte', async t => {
   const f = await fixture(t), before = [await f.text('models'), await f.text('settings')];
   await apply(f.pi, { defaultModel: 'b' });
-  assert.deepEqual(await f.json('settings'), { ...f.settings, defaultProvider: 'daylight', defaultModel: 'b' });
+  assert.deepEqual(await f.json('settings'), { ...f.settings, ...speed, defaultProvider: 'daylight', defaultModel: 'b' });
   const restarted = createPiConfig(f.serviceOptions);
   assert.equal((await restarted.state()).pi.canRestore, true);
   await restarted.restore();
@@ -192,8 +196,47 @@ test('failed second-file writes roll back the first file and preserve the origin
 test('first-time import and restore preserve absent files rather than creating empty settings', async t => {
   const f = await fixture(t); await rm(f.piDir, { recursive: true });
   await apply(f.pi, {});
-  await assert.rejects(f.text('settings'), { code: 'ENOENT' });
-  await f.pi.restore(); await assert.rejects(f.text('models'), { code: 'ENOENT' });
+  assert.deepEqual(await f.json('settings'), speed);
+  const file = path.join(f.piDir, extension);
+  assert.equal(await readFile(file, 'utf8'), await readFile(new URL('../integrations/pi/daylight-streaming-usage.js', import.meta.url), 'utf8'));
+  await f.pi.restore();
+  for (const name of ['models.json', 'settings.json', extension]) await assert.rejects(readFile(path.join(f.piDir, name)), { code: 'ENOENT' });
+});
+test('Pi speed sync preserves other overrides and restores an existing extension byte for byte', async t => {
+  const f = await fixture(t), file = path.join(f.piDir, extension);
+  const settings = { ...f.settings, tokenSpeed: { enabled: true, providerOverrides: { other: { useProviderTokens: false }, daylight: { keep: 2, useProviderTokens: false } } } };
+  await writeJson(path.join(f.piDir, 'settings.json'), settings);
+  await mkdir(path.dirname(file)); await writeFile(file, 'previous');
+  const before = await f.text('settings');
+  await apply(f.pi, {});
+  settings.tokenSpeed.providerOverrides.daylight.useProviderTokens = true;
+  assert.deepEqual(await f.json('settings'), settings);
+  assert.match(await readFile(file,'utf8'), /export default function daylightStreamingUsage/);
+  assert.equal((await apply(f.pi, {}, 'repeat')).unchanged, true);
+  await f.pi.restore();
+  assert.equal(await f.text('settings'), before);
+  assert.equal(await readFile(file,'utf8'), 'previous');
+});
+test('Pi extension write failure rolls back models and settings', async t => {
+  const f = await fixture(t, { writeText: async (file, text) => {
+    if (file.endsWith(extension)) throw new Error('extension write failed');
+    await writeFile(file, text);
+  } });
+  const before = [await f.text('models'), await f.text('settings')];
+  await assert.rejects(apply(f.pi, {}), /extension write failed/);
+  assert.deepEqual([await f.text('models'), await f.text('settings')], before);
+});
+test('restoring a two-file backup leaves later extensions alone', async t => {
+  const f = await fixture(t), file = path.join(f.piDir, extension);
+  const { backupPath } = await apply(f.pi, {}), backup = JSON.parse(await readFile(backupPath));
+  backup.before.pop(); backup.afterHashes.pop();
+  await writeJson(backupPath, backup);
+  await writeFile(file, 'external');
+  assert.equal((await f.pi.state()).pi.canRestore, true);
+  await f.pi.restore();
+  assert.deepEqual(await f.json('models'), f.models);
+  assert.deepEqual(await f.json('settings'), f.settings);
+  assert.equal(await readFile(file, 'utf8'), 'external');
 });
 test('interrupted write and failed rollback remain recoverable after a service restart', async t => {
   let writes = 0;
@@ -235,6 +278,54 @@ test('automatic switch is durable, syncs additions/removals and metadata, and re
   await restarted.restore(); assert.equal((await restarted.state()).automatic.enabled, false);
   assert.deepEqual((await f.json('models')).providers.daylight.models.map(m => m.id), ['a', 'b']);
   f.setCatalog([]); assert.equal((await restarted.autoSync()).skipped, true);
+});
+test('upgrading automatic Pi sync requires manual confirmation for a custom extension only', async t => {
+  const bundled = await readFile(new URL('../integrations/pi/daylight-streaming-usage.js', import.meta.url), 'utf8');
+  for (const existing of ['custom-private', null, bundled]) {
+    const f = await fixture(t), file = path.join(f.piDir, extension);
+    await apply(f.pi, {});
+    const syncFile = path.join(f.dataDir, 'cli/pi-sync.json'), legacy = JSON.parse(await readFile(syncFile));
+    delete legacy.lastExtensionHash;
+    await writeJson(syncFile, { ...legacy, enabled: true });
+    await writeJson(path.join(f.piDir, 'settings.json'), f.settings);
+    if (existing === null) await rm(file);
+    else await writeFile(file, existing);
+    const restarted = createPiConfig(f.serviceOptions);
+    try {
+      await restarted.start();
+      const result = await restarted.autoSync();
+      if (existing === 'custom-private') {
+        assert.equal(result.ok, false);
+        assert.match((await restarted.state()).automatic.error, /速度扩展.*暂停.*手动/);
+        const plan = await restarted.prepare({});
+        const change = plan.changes.find(row => row.id === extension);
+        assert.equal(change.state, 'update');
+        assert.match(change.name, /替换/);
+        assert.doesNotMatch(JSON.stringify(plan), /custom-private/);
+        assert.equal(await readFile(file, 'utf8'), existing);
+        assert.deepEqual(await f.json('settings'), f.settings);
+        await apply(restarted, {}, 'confirm-replace');
+      } else assert.equal(result.ok, true);
+      assert.equal((await restarted.state()).automatic.error, '');
+      assert.equal(await readFile(file, 'utf8'), bundled);
+      assert.deepEqual(await f.json('settings'), { ...f.settings, ...speed });
+      assert.equal((await restarted.prepare({})).changes.find(row => row.id === extension).state, 'connected');
+      assert.ok(JSON.parse(await readFile(syncFile)).lastExtensionHash);
+      if (existing === 'custom-private') {
+        await restarted.restore();
+        assert.equal(await readFile(file, 'utf8'), existing);
+      }
+    } finally { await restarted.close(); }
+  }
+});
+test('external extension edits pause Pi automatic sync and prevent stale restore', async t => {
+  const f = await fixture(t), file = path.join(f.piDir, extension);
+  await f.pi.automatic({ enabled:true, expectedVersion:(await f.pi.state()).version, requestId:'enable' });
+  await writeFile(file, 'manual edit');
+  assert.equal((await f.pi.autoSync()).ok, false);
+  assert.equal((await f.pi.state()).pi.canRestore, false);
+  await assert.rejects(f.pi.restore(), /外部修改/);
+  assert.equal(await readFile(file,'utf8'), 'manual edit');
 });
 test('automatic sync retains failed-source models and still stops on external Pi edits', async t => {
   const f = await fixture(t); await f.pi.start(); t.after(() => f.pi.close());
@@ -399,7 +490,7 @@ test('Kimi thinking-only restriction preserves its declared effort mappings', ()
 test('partial sync preserves legacy unknown models, defaults and private headers without exposing them',async t=>{
  const f=await fixture(t);f.setCatalog([{id:'a',name:'A',source:'qoder'}]);await apply(f.pi,{});
  const saved=await f.json('models');saved.providers.daylight.models.push({id:'legacy',name:'Legacy',headers:{Authorization:'private-retained'},apiKey:'private-retained'});await writeJson(path.join(f.piDir,'models.json'),saved);
- await writeJson(path.join(f.piDir,'settings.json'),{...f.settings,defaultProvider:'daylight',defaultModel:'legacy'});
+ await writeJson(path.join(f.piDir,'settings.json'),{...f.settings,...speed,defaultProvider:'daylight',defaultModel:'legacy'});
  const before=await f.text('settings');f.setCatalog({models:[{id:'a',name:'New A',source:'qoder'},{id:'new',name:'New',source:'grok'}],failedSources:[{id:'agy',name:'AGY'}]});
  const state=await f.pi.state(),plan=await f.pi.prepare({});assert.equal(state.catalogError,'');assert.match(state.catalogWarning,/AGY/);assert.equal(state.models.find(m=>m.id==='legacy').state,'retained');assert(!JSON.stringify([state,plan]).includes('private-retained'));
  await apply(f.pi,{},'partial-legacy');assert.deepEqual((await f.json('models')).providers.daylight.models.find(m=>m.id==='legacy'),saved.providers.daylight.models[1]);assert.equal(await f.text('settings'),before);

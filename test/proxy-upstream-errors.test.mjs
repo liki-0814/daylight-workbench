@@ -27,6 +27,18 @@ test('relay retains safe upstream diagnostics, classifies tool ordering and does
   assert.doesNotMatch(JSON.stringify({error:{...error,message:error.message},record}),/PRIVATE|secret-key|Bearer|data:image/);
 });
 
+test('short JSON and text errors keep only readable upstream messages, capped at 400 characters', async () => {
+  const message = '额度已用完。'.repeat(100);
+  for (const body of [message, JSON.stringify({message}), JSON.stringify({error:{message}})]) {
+    const {error,record} = await relayError(new Response(body, {status:429}));
+    assert.equal(error.upstreamMessage, message.slice(0,400));
+    assert.equal(record.error.upstreamMessage, error.upstreamMessage);
+  }
+  for (const body of ['Authorization: Bearer private', 'invalid sk-proj-sampleKey', 'https://user:pass@example.net', 'token=secret', 'data:image/png;base64,private']) {
+    const {record} = await relayError(new Response(body, {status:400}));
+    assert.equal(record.error.upstreamMessage, undefined);
+  }
+});
 test('bounded diagnostics tolerate non-JSON, oversized, broken and stalled upstream bodies',async()=>{
   let cancelled=0;
   const streams=[
@@ -44,7 +56,7 @@ test('bounded diagnostics tolerate non-JSON, oversized, broken and stalled upstr
 
 test('SSE errors share safe classification without confusing HTTP 200 and upstream failure',async()=>{
   const trace=new RequestTrace('/responses');trace.observe({upstreamStatus:200});
-  const body={type:'response.failed',response:{error:{code:'context_length_exceeded',message:'PRIVATE too long',param:'input'},request_id:'req-sse'}};
+  const body={type:'response.failed',response:{error:{code:'context_length_exceeded',message:'too long, api_key=PRIVATE',param:'input'},request_id:'req-sse'}};
   await assert.rejects(async()=>{
     for await(const e of events(new Response('data: '+JSON.stringify(body)+'\n\n'),'responses','fixture',i=>trace.observe(i)))void e;
   },e=>e.status===502&&e.code==='context_length_exceeded');
@@ -56,9 +68,9 @@ test('SSE errors share safe classification without confusing HTTP 200 and upstre
 
 test('diagnostics classify safe errors, reject unsafe fields and preserve recoverable route failures',async()=>{
   for(const [code,message,reason] of [
-    ['context_length_exceeded','PRIVATE','context_length'],
-    ['invalid_image','PRIVATE','invalid_image'],
-    ['unsupported_parameter','PRIVATE','unsupported_parameter'],
+    ['context_length_exceeded','Bearer PRIVATE','context_length'],
+    ['invalid_image','Bearer PRIVATE','invalid_image'],
+    ['unsupported_parameter','Bearer PRIVATE','unsupported_parameter'],
   ]) {
     const {error,record}=await relayError(Response.json({error:{code,message,param:'PRIVATE Bearer key'},request_id:'PRIVATE\nkey'},{status:500}));
     assert.equal(record.error.reason,reason);assert.equal(record.error.param,undefined);
@@ -75,7 +87,7 @@ test('diagnostics classify safe errors, reject unsafe fields and preserve recove
 
 test('gateway returns the same safe diagnostic and trace ID that it records, without retrying 400',async t=>{
   const rows=[],active=new Set(),finishing=new Set();let executions=0,settings;
-  const registry={providers:{fixture:{}},execute:async()=>{executions++;return{kind:'response',response:failure(),protocol:'chat',model:'fixture'};}};
+  const registry={providers:{fixture:{}},execute:async()=>{executions++;return{kind:'response',response:executions===1 ? failure() : new Response('daily quota exhausted', {status:400}),protocol:'chat',model:'fixture'};}};
   const gateway=createGateway({getSettings:()=>settings,registry,sourceState:{revision:()=> 'test'},records:{append:async r=>rows.push(r)},active,finishing,
     router:{candidates:async()=>[{provider:'fixture'},{provider:'fixture'}],success(){},failed(){assert.fail('400 must not fail over');}}});
   const server=http.createServer(gateway);server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -88,18 +100,22 @@ test('gateway returns the same safe diagnostic and trace ID that it records, wit
   assert.equal(body.error.request_id,rows[0].id);assert.equal(body.error.upstreamRequestId,'req-upstream');
   assert.equal(body.error.retryable,false);assert.match(body.error.message,/工具/);
   assert.doesNotMatch(JSON.stringify({body,rows}),/PRIVATE|secret-key|Bearer|data:image/);
+  const next = await fetch(response.url,{method:'POST',headers:{Authorization:'Bearer '+settings.apiKey,'Content-Type':'application/json'},body:JSON.stringify({model:'fixture',input:'prompt'})});
+  assert.equal((await next.json()).error.upstreamMessage, 'daily quota exhausted');
+  await Promise.all([...finishing]);
+  assert.equal(rows[1].error.upstreamMessage, 'daily quota exhausted');
   assert.equal(active.size,0);
 
   registry.execute=async()=>({kind:'response',protocol:'chat',model:'fixture',streaming:true,response:new Response([
     {choices:[{delta:{content:'started'}}]},
-    {error:{code:'invalid_image',message:'PRIVATE image rejected',param:'messages'}},
+    {error:{code:'invalid_image',message:'image rejected',param:'messages'}},
   ].map(e=>'data: '+JSON.stringify(e)+'\n\n').join(''),{headers:{'Content-Type':'text/event-stream','x-request-id':'req-stream'}})});
   const streaming=await fetch(`http://127.0.0.1:${settings.port}/v1/responses`,{method:'POST',headers:{Authorization:'Bearer '+settings.apiKey,'Content-Type':'application/json'},body:JSON.stringify({model:'fixture',input:'PRIVATE PROMPT',stream:true})});
   const wire=await streaming.text();await Promise.all([...finishing]);
   assert.equal(streaming.status,200);assert.match(wire,/response.output_text.delta/);
   const errorFrame=wire.split('\n\n').find(f=>f.startsWith('event: error'));
   const streamError=JSON.parse(errorFrame.split('\ndata: ')[1]).error;
-  assert.equal(streamError.request_id,rows[1].id);assert.equal(streamError.upstreamRequestId,'req-stream');
-  assert.equal(streamError.reason,'invalid_image');assert.equal(rows[1].httpStatus,200);assert.equal(rows[1].status,502);
-  assert.equal(rows[1].error.code,'invalid_image');assert.doesNotMatch(JSON.stringify({wire,rows}),/PRIVATE/);
+  assert.equal(streamError.request_id,rows[2].id);assert.equal(streamError.upstreamRequestId,'req-stream');
+  assert.equal(streamError.reason,'invalid_image');assert.equal(rows[2].httpStatus,200);assert.equal(rows[2].status,502);
+  assert.equal(rows[2].error.code,'invalid_image');assert.equal(streamError.upstreamMessage,'image rejected');assert.doesNotMatch(JSON.stringify({wire,rows}),/PRIVATE/);
 });

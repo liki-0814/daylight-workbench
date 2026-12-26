@@ -18,6 +18,8 @@ private func launcherHotKeyHandler(_ call: EventHandlerCallRef?, _ event: EventR
 
 final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     private let server: WorkbenchServer
+    private let dataStore = WKWebsiteDataStore.nonPersistent()
+    private var onTheme: ((String, NSAppearance?) -> Void)?
     private var panel: LauncherPanel?
     private var web: WKWebView?
     private var hotKeyRef: EventHotKeyRef?
@@ -25,6 +27,21 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
     private var lastToggle = Date.distantPast
 
     init(server: WorkbenchServer) { self.server = server; super.init() }
+
+    func mainConfiguration(_ window: NSWindow, defaults: UserDefaults?) -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration(); config.websiteDataStore = dataStore
+        config.userContentController.add(self, name: "quick")
+        let themeKey = "daylight-theme"
+        if let theme = defaults?.string(forKey: themeKey), ["light", "dark"].contains(theme) {
+            let script = "if (!localStorage.getItem('\(themeKey)')) localStorage.setItem('\(themeKey)', '\(theme)')"
+            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        onTheme = { [weak window] value, appearance in
+            window?.appearance = appearance
+            defaults?.set(value, forKey: themeKey)
+        }
+        return config
+    }
 
     func install() {
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -103,7 +120,7 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         surface.addSubview(background)
 
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = dataStore
         configuration.userContentController.add(self, name: "quick")
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self; web.uiDelegate = self
@@ -120,7 +137,6 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
         web.load(URLRequest(url: URL(string: server.endpoint + "/quick.html?embed=1")!))
 
         let panel = LauncherPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.appearance = NSAppearance(named: .aqua)
         panel.contentView = surface
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -140,6 +156,19 @@ final class Launcher: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WK
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "quick", let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        if type == "theme", let value = body["value"] as? String {
+            let appearance: NSAppearance?
+            switch value {
+            case "light": appearance = NSAppearance(named: .aqua)
+            case "dark": appearance = NSAppearance(named: .darkAqua)
+            case "system": appearance = nil
+            default: return
+            }
+            panel?.appearance = appearance
+            if message.webView !== web { onTheme?(value, appearance) }
+            return
+        }
+        guard message.webView === web else { return }
         if type == "close" { dismiss(); return }
         if type == "resize", let height = body["height"] as? Double { resize(height: height, width: body["width"] as? Double ?? 600); return }
         guard type == "open", let text = body["url"] as? String, let url = URL(string: text) else { return }

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { executableCandidates } from '../../core/local-executables.mjs';
+import { readableMessage } from '../../proxy/shared/upstream-error.js';
 import { piBackend } from '../../core/ai-backends.js';
 
 export function executable(custom = '') {
@@ -24,7 +25,9 @@ export class PiRPC {
   constructor(bin, args, cwd) {
     this.requests = new Map();
     this.nextId = 0;
-    this.child = spawn(bin, args, { cwd, env: childEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+    this.child = spawn(bin, args, { cwd, env: childEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = Buffer.alloc(0);
+    this.child.stderr.on('data', chunk => { stderr = Buffer.concat([stderr, chunk.subarray(-4096)]).subarray(-4096); });
     let buffer = '';
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', chunk => {
@@ -48,7 +51,7 @@ export class PiRPC {
       }
     });
     this.child.on('error', error => this.fail(error));
-    this.child.on('exit', () => this.fail(new Error('CLI 进程已退出')));
+    this.child.on('close', code => this.fail(new Error(code && readableMessage(stderr.toString(), 4096) || 'CLI 进程已退出')));
     this.child.stdin.on('error', () => {});
   }
 

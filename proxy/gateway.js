@@ -3,7 +3,7 @@ import {once} from 'node:events';
 import {relayResult} from './shared/relay.js';
 import {retryableRouteError} from './shared/router.js';
 import {RequestTrace} from './shared/request-records.js';
-import {protocolFor,diagnosticError} from './shared/contracts.js';
+import {protocolFor,diagnosticError,modelNotFound} from './shared/contracts.js';
 import {normalizeEffort} from './shared/llm/index.js';
 import {renderChatStream,renderChatResponse} from './shared/protocols/openai-chat.js';
 import {hasEncryptedHistory,renderResponsesStream,renderResponsesResponse} from './shared/protocols/openai-responses.js';
@@ -102,7 +102,7 @@ export function createGateway({getSettings,router,registry,sourceState,records,a
         sourceId=routed.provider;routedProvider=providers[sourceId];
         if(!routedProvider){
           if(index<candidates.length-1)continue;
-          fail('模型来源已停用',404);
+          throw modelNotFound('source_disabled');
         }
         trace.startGeneration({provider:sourceId,sourceRevision:sourceState.revision(sourceId,routedProvider),sourceModel:routed.id,upstreamModel:routed.upstreamId || routed.id,
           effort:effort ?? routed.effort ?? routed.defaultEffort ?? 'auto',requestedTier:body.service_tier ?? routed.serviceTier ?? (routed.fast?'fast':'auto')});
@@ -144,7 +144,7 @@ export function createGateway({getSettings,router,registry,sourceState,records,a
       const events = observed(), first = await events.next();
       const renderStream = output.renderers?.[protocolFor(route)]?.[0] || adapter[0];
       const renderResponse = output.renderers?.[protocolFor(route)]?.[1] || adapter[1];
-      if (first.value?.type === 'error') { await events.return(); return send(res, code, { error: { message: first.value.message, code: first.value.code, param: first.value.param, type: first.value.code === 'invalid_request' ? 'invalid_request_error' : 'upstream_error' } }); }
+      if (first.value?.type === 'error') { await events.return(); return send(res, code, { error: { message: first.value.message, code: first.value.code, param: first.value.param, upstreamMessage: trace.entry.error?.upstreamMessage, type: first.value.code === 'invalid_request' ? 'invalid_request_error' : 'upstream_error' } }); }
       async function* replay() { try { if (!first.done) yield first.value; yield* events; } finally { await events.return(); } }
       const options = streamOptions();
       if (body.stream) {

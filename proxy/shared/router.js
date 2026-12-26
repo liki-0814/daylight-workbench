@@ -1,6 +1,7 @@
 import {proxySourceNames} from '../../core/proxy-sources.js';
 import {mergeModelPrices} from '../../core/model-metadata.js';
 import {mergeModelCapabilities} from '../../core/model-capabilities.js';
+import { modelNotFound } from './contracts.js';
 import { parseModelRef } from './llm/models.js';
 import { readJson, writeJson, serial } from './store.js';
 import { createHash } from 'node:crypto';
@@ -181,7 +182,14 @@ export class ModelRouter {
     if (!cached || hadCatalog && Date.now()-this.discoveredAt >= this.cacheRoutesMs) await this.listModels();
     const id = this.groupId(request.model);
     const pref = this.preferences[id], models = this.groups.get(id);
-    if (!pref || !models) throw Object.assign(new Error('模型不存在、已停用或来源不可用'),{code:'model_not_found',status:400});
+    if (!models) {
+      const sources = this.preferences[request.model]?.order ?? Object.keys(this.providers);
+      const active = sources.filter(p => this.providers[p]);
+      if (!active.length) throw modelNotFound('source_disabled');
+      if (active.every(p => this.errors[p])) throw modelNotFound('source_unavailable');
+      if (!active.some(p => this.catalogs.get(p)?.length)) throw modelNotFound('catalog_not_ready');
+      throw modelNotFound('unknown_model');
+    }
     let candidates = pref.order.map(p=>models.find(m=>m.provider===p)).filter(m=>m?.enabled && this.providers[m.provider] && this.available.has(m.provider) && !pref.excluded.includes(m.provider) && this.matches(m,request.model));
     const key = this.sessionKey(id,conversationId), pin = key && this.sessions.get(key);
     if (pin && Date.now()-pin.at >= 86400000) this.sessions.delete(key);
@@ -195,7 +203,12 @@ export class ModelRouter {
       if (ready.length) candidates = ready;
       if (encrypted) candidates = candidates.slice(0, 1);
     }
-    if (!candidates.length) throw Object.assign(new Error('模型不存在、已停用或来源不可用'),{code:'model_not_found',status:400});
+    if (!candidates.length) {
+      const routes = pinned && (stateful || encrypted) ? [pinned] : pref.order.filter(p => !pref.excluded.includes(p));
+      if (routes.length && routes.every(p => !this.providers[p])) throw modelNotFound('source_disabled');
+      if (routes.some(p => this.errors[p])) throw modelNotFound('source_unavailable');
+      throw modelNotFound('model_disabled');
+    }
     return candidates;
   }
   success(model,conversationId) {

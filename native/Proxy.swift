@@ -7,6 +7,30 @@ final class ProxyRuntime {
     let helper: String
     let workbenchURL: String?
     private let queue = DispatchQueue(label: "daylight.proxy")
+    private static let logQueue = DispatchQueue(label: "daylight.sidecar.log")
+    private func errorPipe() -> Pipe {
+        let pipe = Pipe(), folder = directory.appendingPathComponent("logs")
+        let log = folder.appendingPathComponent("sidecar.log"), limit = 256 * 1024
+        pipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil; return }
+            let text = String(decoding: chunk, as: UTF8.self)
+            if text.range(of: #"(?i)authorization|bearer\s|(?:api[-_]?key|token|password|secret|cookie)["']?\s*[:=]|sk-[\w-]+"#, options: .regularExpression) != nil { return }
+            ProxyRuntime.logQueue.sync {
+                let fileManager = FileManager.default
+                try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                if !fileManager.fileExists(atPath: log.path) {
+                    fileManager.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
+                }
+                guard let file = try? FileHandle(forWritingTo: log) else { return }
+                defer { try? file.close() }
+                guard let size = try? file.seekToEnd() else { return }
+                if size + UInt64(chunk.count) > UInt64(limit) { try? file.truncate(atOffset: 0) }
+                try? file.write(contentsOf: chunk.suffix(limit))
+            }
+        }
+        return pipe
+    }
     private var process: Process?
     private var input: Pipe?
     private var controlPort: Int?
@@ -99,7 +123,7 @@ final class ProxyRuntime {
                 env["DAYLIGHT_WORKBENCH_PORT"] = String(port)
             }
             env.removeValue(forKey: "NODE_OPTIONS"); env.removeValue(forKey: "NODE_PATH")
-            task.environment = env; task.standardInput = pipe; task.standardOutput = output; task.standardError = FileHandle.nullDevice
+            task.environment = env; task.standardInput = pipe; task.standardOutput = output; task.standardError = errorPipe()
             let ready = DispatchSemaphore(value: 0), lock = NSLock()
             var received = Data(), readyPort: Int?
             output.fileHandleForReading.readabilityHandler = { handle in

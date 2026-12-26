@@ -83,6 +83,8 @@ daylight_cli proxy-login-state --source qoder-cn
 
 `proxy-requests` 的记录在上游明确返回结束原因时带 `finishReason`，原样保存上游字段，收到即记下，之后断流也保留；上游没返回就没有这个字段，不填推断值。Chat 记 `finish_reason`，Messages 记 `stop_reason`，Responses 记 `incomplete_details.reason`。`outcome` 口径不变。排查「模型说一句话就停」先看这一项：缺字段说明上游没给结束原因，值指向工具调用（`tool_calls`、`tool_use`）说明模型要调工具。
 
+失败记录带 `error`：`upstreamMessage` 是上游错误正文里能直接给人看的那句话（最多 400 字符，纯文本正文也能读到；像 HTML/JSON、base64 图片、带账号密码的地址、含凭据的内容不记），`reason` 和 `summary` 是已知错因的分类和中文说明，另有 `param`、`upstreamRequestId`。`code` 是 `model_not_found` 时，`reason` 说明路由卡在哪一步（`source_disabled`、`source_unavailable`、`catalog_not_ready`、`model_disabled`、`unknown_model`），`hint` 是修复建议。
+
 来源保存、启停或删除，模型设置、路由、代理服务和账号操作均先预览。核对目标地址、影响、`requiresKey` 和 `requiresKeys`，需要凭据时交由用户在 Daylight 安全输入。普通代理写入用 `proxy-state.version` 和已审阅的同一 action，完成后重读。登录用 `{"type":"auth.login","sourceId":"qoder-cn"}` 发起，用户完成网页登录后查授权状态，单独核对连接与目录。
 
 自定义来源的模型支持 `isVL` 视觉能力：`model.setting` 可把 `field` 设为 `isVL`、`value` 设为布尔值，也可以在 `source.save` 的 `models` 里直接写 `isVL`。目录发现会从上游的 `capabilities.vision` 和 `supports_image_in` 读出该值，并记在 `upstreamCapabilities` 里，方便区分手动设置和上游声明。`isVL` 只说明模型能收图片，不代表某个 Key、上游或本机代理真的能跑通图片请求。
@@ -106,6 +108,8 @@ daylight_cli pi-state --api auto
 
 同步时模型的 `input` 默认跟随 `isVL`：为 true 写 `["text","image"]`，否则写 `["text"]`。`modelOverrides` 里手工写的 `input` 优先于这个默认，所以手工关掉图片后，即使上游声明支持视觉也不会再写入 `image`；清掉这条覆盖才会回到跟随上游。
 
+同步还会写入 Pi 实时速度扩展 `extensions/daylight-streaming-usage.js`，并在 `settings.json` 的 `tokenSpeed.providerOverrides.daylight` 打开 `useProviderTokens: true`；其他 provider 的覆盖和 `daylight` 下已有的字段原样保留。`pi-prepare` 的 `changes` 里能看到这条扩展（新增、需要更新或已接入），`streamingUsage` 给出文件路径、状态和 `useProviderTokens`，`settings` 可能带 `tokenSpeed`。自动同步发现扩展被外部改过会暂停并报错，需要用户手动同步确认；`pi.restore` 会把扩展还原成接入前的内容，扩展被外部改过时拒绝恢复。写入后要在 Pi 里执行 `/reload` 才生效。
+
 ## 人工与 Web 边界
 
-自定义 Key 输入与更换、旧凭据修复或迁移、系统授权和网页登录由用户完成。AI 设置、临时问答、应用更新、代理统计、模型元数据和来源显示设置没有对应外部 Agent 命令。不要将工作台全部功能描述为已对 Skill 开放。
+自定义 Key 输入与更换、旧凭据修复或迁移、系统授权和网页登录由用户完成。AI 设置、临时问答、外观主题、应用更新、代理统计、模型元数据和来源显示设置没有对应外部 Agent 命令。不要将工作台全部功能描述为已对 Skill 开放。

@@ -13,9 +13,13 @@ export {renderModelSpeed,updateModelSpeeds} from '../components/model-speed.js';
 
 function modelSummary(m){
  const context=m.contextWindow||m.contextWindows?.find(w=>w.isDefault)?.length;
- const quantity=value=>Number.isFinite(value)&&value>0?Number(value).toLocaleString():'未提供（Pi 默认）';
- const reasoning=reasoningCapabilityLabel(m);
- return `<div data-model-summary><p class="proxy-hint">上下文 ${quantity(context)} · 最大输出 ${quantity(m.maxOutputTokens)}</p><p class="proxy-hint">默认推理强度：${esc(m.effort||m.defaultEffort||'未提供')}${m.thinkingType==='only'?' · 不支持关闭思考':''}</p><p class="proxy-hint">支持的推理强度：${esc(reasoning)}</p><p class="proxy-hint">${esc(modelPriceLabel(m))}</p>${renderModelSpeed(m)}${m.modelMetadata?.matchedId?`<p class="proxy-hint">${m.priceInfo?.basis==='official-reference'?'官方价表（本地补充）':'参考目录'}：${esc(m.modelMetadata.matchedId)} · ${esc(m.modelMetadata.updatedAt)} · 仅补全上游未提供的字段</p>`:''}</div>`;
+ const known=value=>Number.isFinite(value)&&value>0;
+ const spec=[];
+ if(known(context))spec.push(['上下文',Number(context).toLocaleString()]);
+ if(known(m.maxOutputTokens))spec.push(['最大输出',Number(m.maxOutputTokens).toLocaleString()]);
+ spec.push(['默认强度',m.effort||m.defaultEffort||'未提供']);
+ spec.push(['思考档位',reasoningCapabilityLabel(m)+(m.thinkingType==='only'?' · 不支持关闭思考':'')]);
+ return `<div data-model-summary><p class="proxy-model-spec">${spec.map(([key,value])=>`<span><span class="proxy-model-spec-key">${key}</span><span class="proxy-model-spec-value">${esc(value)}</span></span>`).join('')}</p><p class="proxy-hint">${esc(modelPriceLabel(m))}</p>${renderModelSpeed(m)}${m.modelMetadata?.matchedId?`<p class="proxy-hint">${m.priceInfo?.basis==='official-reference'?'官方价表（本地补充）':'参考目录'}：${esc(m.modelMetadata.matchedId)} · ${esc(m.modelMetadata.updatedAt)} · 仅补全上游未提供的字段</p>`:''}</div>`;
 }
 export function updateModelSummary(row,model){
  row.querySelector('[data-model-summary]').outerHTML=modelSummary(model);

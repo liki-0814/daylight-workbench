@@ -151,6 +151,14 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-proxy-') as tmp:
         assert request('/api/qoder/runtime', {'nodePath': '/missing/node'})[0] == 400
         assert request('/api/state')[0] == 200
         assert request('/api/qoder/status')[1]['runtimeError']
+        wrapper = directory / 'node'
+        wrapper.write_text('#!/bin/sh\nif [ "$1" != "--version" ]; then echo "sidecar diagnostic" >&2; fi\nexec node "$@"\n')
+        wrapper.chmod(0o700)
+        log = directory / 'logs/sidecar.log'
+        log.parent.mkdir(exist_ok=True)
+        log.write_bytes(b'x' * (256 * 1024))
+        assert request('/api/qoder/runtime', {'nodePath': str(wrapper)})[0] == 200
+        assert b'sidecar diagnostic' in log.read_bytes() and log.stat().st_size <= 256 * 1024
         assert request('/api/qoder/runtime', {'nodePath': ''})[0] == 200
         assert request('/api/qoder/status')[1]['state'] == 'stopped'
         print('Native proxy PASS: Node discovery, lifecycle, auth, streaming, passive TPS with Chinese usage and restart persistence, auto-start, parent cleanup, missing-Node recovery, task isolation')

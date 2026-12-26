@@ -42,6 +42,8 @@
   "/model.js": "model.js",
   "/design-system.css": "design-system.css",
   "/theme/colors.css": "theme/colors.css",
+  "/theme/theme-init.js": "theme/theme-init.js",
+  "/theme/theme.js": "theme/theme.js",
   "/style.css": "style.css",
   "/favicon.svg": "favicon.svg",
   "/components/settings-page.js": "components/settings-page.js",

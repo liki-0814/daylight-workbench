@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 
 root = pathlib.Path(__file__).resolve().parent.parent
-binary = root / 'dist/native/Daylight.app/Contents/MacOS/Daylight'
+binary = pathlib.Path(os.getenv('DAYLIGHT_TEST_APP', root / 'dist/native/Daylight.app')) / 'Contents/MacOS/Daylight'
 
 class Upstream(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_): pass
@@ -89,7 +89,11 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-cli-') as tmp:
             assert models['manual-model']['maxTokens'] == 65432
             assert models['manual-model']['thinkingLevelMap']['max'] == 'high'
             assert saved['providers']['other']['models'][0]['id'] == 'keep'
-            assert json.loads((pi / 'settings.json').read_text())['defaultModel'] == 'cli-model'
+            settings = json.loads((pi / 'settings.json').read_text())
+            assert settings['defaultModel'] == 'cli-model'
+            assert settings['tokenSpeed']['providerOverrides']['daylight']['useProviderTokens'] is True
+            extension = pi / 'extensions/daylight-streaming-usage.js'
+            assert extension.read_bytes() == (root / 'integrations/pi/daylight-streaming-usage.js').read_bytes()
             assert request('/api/cli/pi/apply', body)[1]['replayed']
             assert (pi / 'models.json').stat().st_mode & 0o777 == 0o600
             if index == 0:
@@ -100,6 +104,7 @@ with tempfile.TemporaryDirectory(prefix='daylight-native-cli-') as tmp:
             assert not request('/api/cli/pi/state')[1]['automatic']['enabled']
             assert (pi / 'models.json').read_bytes() == before_models
             assert (pi / 'settings.json').read_bytes() == before_settings
+            assert not extension.exists()
         print('Native CLI PASS: authentication, packaged assets, full catalog sync, all APIs, explicit default, idempotency, automatic switch/restart, exact restore')
     finally:
         stop(); upstream.shutdown()

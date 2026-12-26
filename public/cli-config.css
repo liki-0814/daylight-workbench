@@ -172,6 +172,14 @@
   align-items: center;
   gap: var(--space-1);
 }
+.cli-model-text .cli-cap {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--soft);
+  color: var(--workbench-text);
+  font-size: var(--font-meta-size);
+  line-height: var(--font-meta-line);
+}
 .cli-model-state { height: auto; min-height: var(--font-body-line); gap: var(--space-1); }
 .cli-model-state.connected { color: var(--success); }
 .cli-model-state.update, .cli-model-text small.cli-incompatible { color: var(--warning); }
@@ -185,21 +193,25 @@
   padding: var(--space-8) var(--space-4);
   text-align: center;
 }
+.cli-apply { display: grid; gap: var(--space-2); }
 .cli-apply-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-5);
   padding: var(--space-4) var(--panel-inline-inset);
   background: var(--paper);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-panel);
 }
-.cli-apply-left { display: grid; gap: var(--space-2); min-width: 0; }
-.cli-selection, .cli-default-setting { flex-wrap: wrap; row-gap: var(--space-1); }
-.cli-default-setting label { color: var(--workbench-text); cursor: pointer; }
-.cli-default-setting [data-default-picker] { width: min(100%, 18rem); }
+.cli-apply-left { display: grid; gap: var(--space-2); min-width: 0; flex: 1 1 auto; }
+.cli-selection { flex-wrap: wrap; row-gap: var(--space-1); }
+.cli-selection-note { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.cli-selection-note span { color: var(--workbench-text); font-variant-numeric: tabular-nums; }
+.cli-selection-note span.is-zero { color: var(--muted); }
+.cli-default-setting label { flex: none; color: var(--workbench-text); cursor: pointer; }
+.cli-default-setting [data-default-picker] { flex: 0 1 18rem; min-width: 0; }
 .cli-apply-actions { margin-left: auto; flex-wrap: wrap; }
 .cli-feedback { margin: 0; }
 .cli-feedback.is-error { color: var(--danger); }
@@ -270,5 +282,6 @@
   .cli-connection .text-button { justify-self: end; padding-inline: 0; }
   .cli-model-list { padding-inline: var(--space-3); }
   .cli-model-row, .cli-table-head { grid-template-columns: minmax(0,1fr) 5em var(--icon-button-size); gap: var(--space-2); }
+  .cli-default-setting { flex-wrap: wrap; row-gap: var(--space-1); }
   .cli-apply-actions { width: 100%; justify-content: flex-end; gap: var(--space-2); }
 }

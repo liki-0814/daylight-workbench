@@ -375,7 +375,17 @@ export function createExtensionsPage({ getToken, onChanged }) {
     if (host.innerHTML !== next) host.innerHTML = next;
     if (visible) void loadDetail();
   });
-  $('.extension-search input').addEventListener('input', event => changeRoute({ query: event.target.value }, true));
+  const searchInput = $('.extension-search input');
+  let searchComposing = false;
+  function applyQuery(value) {
+    if (value === (route.query || '')) return;
+    route = { ...route, query: value };
+    history.replaceState(null, '', '/' + extensionsRoute(route));
+    renderList();
+  }
+  searchInput.addEventListener('compositionstart', () => { searchComposing = true; });
+  searchInput.addEventListener('compositionend', event => { searchComposing = false; applyQuery(event.target.value); });
+  searchInput.addEventListener('input', event => { if (!searchComposing && !event.isComposing) applyQuery(event.target.value); });
   $('[data-problems]').addEventListener('change', event => changeRoute({ problems: event.target.checked }));
   element.addEventListener('change', event => {
     if (event.target.matches('#extensions-client-filter')) changeRoute({ client: event.target.value || null });

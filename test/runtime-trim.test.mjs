@@ -14,7 +14,7 @@ test('packaging removes unreachable files while retaining both windows, native A
   const resources = await mkdtemp(path.join(os.tmpdir(), 'daylight-trim-'));
   t.after(() => rm(resources, { recursive: true, force: true }));
   for (const folder of ['public', 'proxy', 'ai', 'cli', 'licenses', 'core', 'extensions']) {
-    await cp(path.join(root, folder), path.join(resources, folder), { recursive: true });
+    await cp(path.join(root, folder), path.join(resources, folder), { recursive: true, dereference: folder === 'cli' });
   }
   await cp(path.join(root, 'agent-api.mjs'), path.join(resources, 'agent-api.mjs'));
   await cp(path.join(root, 'native/tray-model.mjs'), path.join(resources, 'tray-model.mjs'));
@@ -29,7 +29,7 @@ test('packaging removes unreachable files while retaining both windows, native A
   assert.ok(report.removed.includes('ai/unused.mjs'));
   for (const file of ['ai/mcp-server.mjs', 'ai/conversations.mjs', 'public/ai.js', 'ai/adapters/codex.mjs', 'ai/adapters/qoder.mjs', 'ai/adapters/qoder-events.mjs', 'public/components/ai-backend.js']) await assert.rejects(access(path.join(resources, file)), {code: 'ENOENT'});
   assert.ok(report.removed.includes('proxy/test-cache/unused.json'));
-  for (const file of ['native-core.js', 'public/index.html', 'public/quick.html', 'public/components/button.css', 'public/components/section.js', 'public/components/purify.js', 'public/extensions/page.js', 'public/extensions/extensions.css', 'extensions/service.mjs', 'extensions/skill-files.mjs', 'extensions/mcp-probes.mjs', 'proxy/sidecar.mjs', 'ai/sidecar.mjs', 'ai/adapters/pi.mjs', 'ai/adapters/process.mjs', 'agent-api.mjs', 'tray-model.mjs', bundle.entry]) {
+  for (const file of ['native-core.js', 'cli/pi/daylight-streaming-usage.js', 'public/index.html', 'public/quick.html', 'public/components/button.css', 'public/components/section.js', 'public/components/purify.js', 'public/extensions/page.js', 'public/extensions/extensions.css', 'extensions/service.mjs', 'extensions/skill-files.mjs', 'extensions/mcp-probes.mjs', 'proxy/sidecar.mjs', 'ai/sidecar.mjs', 'ai/adapters/pi.mjs', 'ai/adapters/process.mjs', 'agent-api.mjs', 'tray-model.mjs', bundle.entry]) {
     assert.ok(report.files.includes(file), 'Missing runtime entry/dependency: ' + file);
     await access(path.join(resources, file));
   }

@@ -18,11 +18,20 @@ const costText=row=>row?.pricedRequests?estimated(row)?`≈ ${formatUsd(row.refe
 const costValue=row=>row?.pricedRequests?(row.referenceCostMinUsd+row.referenceCostMaxUsd)/2:null;
 const estimateNote=row=>estimated(row)?`其中 ${row.estimatedRequests} 次请求无法还原长上下文分档，已按可能分档给出范围（估算，非精确值）。`:'';
 const percent=value=>value===null?'—':(value*100).toLocaleString('zh-CN',{maximumFractionDigits:1})+'%';
+const outcomeLabels={completed:'完成',truncated:'截断',cancelled:'已取消',timeout:'超时',failed:'失败',unknown:'未知'};
+const outcomeTones={completed:'ok',truncated:'warn',cancelled:'warn',unknown:'warn',timeout:'error',failed:'error'};
+const executionLabels={native:'直通',converted:'转换',adapted:'适配'};
+const protocolLabels={chat:'Chat',responses:'Responses',messages:'Messages'};
+const abnormal=row=>!!row.error||row.outcome!=='completed'||!(row.status>=200&&row.status<300);
+const pad=value=>String(value).padStart(2,'0');
+const stamp=time=>{const at=new Date(time);return `${pad(at.getMonth()+1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;};
+const duration=value=>!Number.isFinite(value)?'—':value>=1000?(value/1000).toLocaleString('zh-CN',{maximumFractionDigits:1})+'s':Math.round(value)+'ms';
 export function createStatisticsPage({api,store}){
  const root=document.createElement('section');root.id='proxy-panel-statistics';root.className='proxy-provider-page';root.hidden=true;root.setAttribute('role','tabpanel');root.setAttribute('aria-labelledby','proxy-tab-statistics');
- root.innerHTML=`<div class="workspace proxy-workspace"><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'使用统计',actions:refreshButton({ariaLabel:'刷新使用统计',attrs:{'data-refresh-statistics':true}})})}<div class="proxy-statistics-toolbar ui-filter-fields" data-statistics-filters><div data-statistics-range></div></div><p class="proxy-statistics-feedback proxy-error" role="alert" data-statistics-error></p>${actionButton({variant:'text',label:'清除来源和模型筛选',attrs:{'data-statistics-reset':true,hidden:true}})}</section><div class="proxy-statistics-metrics" data-statistics-metrics></div><div class="proxy-statistics-price"><div data-statistics-price></div>${disclosureSection({id:'statistics-price-notes',title:'价格依据与折算口径',appearance:'panel',content:'<p class="proxy-statistics-note" data-statistics-coverage></p><div data-statistics-prices></div>'})}</div><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'每日趋势',actions:segmentedControl({id:'proxy-statistics-metric',label:'统计指标',value:'requests',options:[{value:'requests',label:'请求次数'},{value:'tokens',label:'Token 数'},{value:'cost',label:'API 折算'}]})})}<div data-statistics-chart></div></section><div class="proxy-statistics-distributions"><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'模型分布'})}<div data-model-distribution></div></section><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'来源分布',description:'按最终处理请求的实际来源归属'})}<div data-source-distribution></div></section></div><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'Token 构成'})}<div data-token-breakdown></div></section></div>`;
+ root.innerHTML=`<div class="workspace proxy-workspace"><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'使用统计',actions:refreshButton({ariaLabel:'刷新使用统计',attrs:{'data-refresh-statistics':true}})})}<div class="proxy-statistics-toolbar ui-filter-fields" data-statistics-filters><div data-statistics-range></div></div><p class="proxy-statistics-feedback proxy-error" role="alert" data-statistics-error></p>${actionButton({variant:'text',label:'清除来源和模型筛选',attrs:{'data-statistics-reset':true,hidden:true}})}</section><div class="proxy-statistics-metrics" data-statistics-metrics></div><div class="proxy-statistics-price"><div data-statistics-price></div>${disclosureSection({id:'statistics-price-notes',title:'价格依据与折算口径',appearance:'panel',content:'<p class="proxy-statistics-note" data-statistics-coverage></p><div data-statistics-prices></div>'})}</div><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'每日趋势',actions:segmentedControl({id:'proxy-statistics-metric',label:'统计指标',value:'requests',options:[{value:'requests',label:'请求次数'},{value:'tokens',label:'Token 数'},{value:'cost',label:'API 折算'}]})})}<div data-statistics-chart></div></section><div class="proxy-statistics-distributions"><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'模型分布'})}<div data-model-distribution></div></section><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'来源分布',description:'按最终处理请求的实际来源归属'})}<div data-source-distribution></div></section></div><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'Token 构成'})}<div data-token-breakdown></div></section><section class="proxy-panel proxy-statistics-panel">${sectionHeading({title:'最近请求',actions:`<div class="proxy-requests-actions"><label class="proxy-requests-filter"><input type="checkbox" data-requests-abnormal>仅看异常</label>${refreshButton({ariaLabel:'刷新最近请求',attrs:{'data-refresh-requests':true}})}</div>`})}<div class="proxy-requests" data-requests></div><p class="proxy-statistics-feedback proxy-error" role="alert" data-requests-error></p></section></div>`;
  const $=selector=>root.querySelector(selector),filters=$('[data-statistics-filters]'),refresh=$('[data-refresh-statistics]'),error=$('[data-statistics-error]');
  const localDay=new Date().toLocaleDateString('en-CA');let range={preset:'today',from:localDay,to:localDay,today:localDay},source='',model='',metric='requests',report,initialized=false,visible=false,disposed=false,timer,controller,ticket=0,pending=false,readError=false;
+ const requestsRefresh=$('[data-refresh-requests]'),requestsError=$('[data-requests-error]');let requests,requestsMarkup,onlyAbnormal=false,requestsPending=false,requestsController,requestsTicket=0;
  const sourceName=id=>store.source(id)?.name||proxySourceNames[id]||id;
  const dates=createDateRange({id:'proxy-statistics-range',value:range,onChange(next){range=next;initialized=true;void load(true);}});$('[data-statistics-range]').append(dates.element);
  const chart=createBarChart({label:'每日代理用量',valueLabel:'用量',onSelect(day){range={...range,preset:'custom',from:day,to:day};dates.update(range);void load(true);}});$('[data-statistics-chart]').append(chart.element);
@@ -86,10 +95,34 @@ export function createStatisticsPage({api,store}){
    }
   }
  }
+ function requestRow(row){
+  const reason=row.finishReason||row.error?.code,message=row.error?.upstreamMessage||row.error?.summary;
+  const upstream=protocolLabels[row.upstreamProtocol]||row.upstreamProtocol;
+  return `<div class="proxy-request-row" data-tone="${outcomeTones[row.outcome]||'warn'}"><span class="proxy-request-time">${stamp(row.time)}</span><span>${esc(row.model||'—')}</span><span>${esc(sourceName(row.provider))}</span><span>${executionLabels[row.execution]||'—'}${upstream?` · 上游 ${esc(upstream)}`:''}</span><span class="proxy-request-duration">${duration(row.durationMs)}</span><span class="proxy-request-result"><strong>${outcomeLabels[row.outcome]||'未知'}</strong>${row.status?`<span>${esc(row.status)}</span>`:''}${reason?`<code>${esc(reason)}</code>`:''}</span>${message?`<p class="proxy-request-error">${esc(message)}</p>`:''}</div>`;
+ }
+ function paintRequests(){
+  if(!requests)return;
+  const rows=requests.filter(row=>!onlyAbnormal||abnormal(row));
+  const markup=rows.length?`<div class="proxy-requests-head"><span>时间</span><span>模型</span><span>来源</span><span>通路</span><span>耗时</span><span>结果</span></div>${rows.map(requestRow).join('')}`:`<p class="proxy-statistics-note">${requests.length?'没有异常请求。':'还没有代理请求。通过 Daylight 代理发起一次调用后，这里会显示最近的通路、耗时和结果。'}</p>`;
+  if(markup===requestsMarkup)return;
+  requestsMarkup=markup;$('[data-requests]').innerHTML=markup;
+ }
+ async function loadRequests(force=false){
+  if(disposed||!visible||document.hidden||!force&&requestsPending)return;
+  requestsController?.abort();requestsController=new AbortController();const current=++requestsTicket;
+  requestsPending=true;setRefreshState(requestsRefresh,{loading:true});
+  try{
+   const next=await api.request('requests?limit=40',undefined,{signal:requestsController.signal});if(disposed||current!==requestsTicket)return;
+   requests=next.records;requestsError.textContent=next.error||'';paintRequests();
+  }catch(cause){if(!disposed&&current===requestsTicket&&cause.name!=='AbortError')requestsError.textContent=(requests?'刷新失败，保留上次记录。':'最近请求读取失败。')+' '+cause.message;}
+  finally{if(!disposed&&current===requestsTicket){requestsPending=false;setRefreshState(requestsRefresh);}}
+ }
+ requestsRefresh.onclick=()=>void loadRequests(true);
+ $('[data-requests-abnormal]').onchange=event=>{onlyAbnormal=event.target.checked;paintRequests();};
  refresh.onclick=()=>void load(true);
  $('[data-statistics-reset]').onclick=()=>{source='';model='';void load(true);};
  const onChange=event=>{const select=event.target.closest('workbench-select');if(select?.id==='statistics-source'){source=select.value;model='';void load(true);}if(select?.id==='statistics-model'){model=select.value;void load(true);}};root.addEventListener('change',onChange);
- const visibility=()=>{clearInterval(timer);if(visible&&!document.hidden){void load();timer=setInterval(()=>void load(),30000);}else{ticket++;controller?.abort();pending=false;setRefreshState(refresh);root.removeAttribute('aria-busy');}};document.addEventListener('visibilitychange',visibility);
+ const visibility=()=>{clearInterval(timer);if(visible&&!document.hidden){void load();void loadRequests();timer=setInterval(()=>{void load();void loadRequests();},30000);}else{ticket++;controller?.abort();pending=false;setRefreshState(refresh);root.removeAttribute('aria-busy');requestsTicket++;requestsController?.abort();requestsPending=false;setRefreshState(requestsRefresh);}};document.addEventListener('visibilitychange',visibility);
  mountDisclosures(root);paint();
  return{element:root,setVisible(value){if(visible===value)return;visible=value;root.hidden=!value;visibility();},dispose(){disposed=true;visible=false;visibility();dates.dispose();chart.dispose();for(const list of Object.values(distributions))list.dispose();unmountSegments();document.removeEventListener('visibilitychange',visibility);root.removeEventListener('change',onChange);root.remove();}};
 }

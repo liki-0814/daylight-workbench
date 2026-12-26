@@ -32,6 +32,7 @@ test('call frequency includes short and failed requests, excludes diagnostics an
   const file=path.join(dir,'usage.json'),records=new RequestRecords(file,rows);
   assert.deepEqual(records.frequencies('source','current'),[{model:'model',requests:1000}]);
   for(const extra of [{outcome:'failed'}, {origin:'test'}, {provider:'other'}, {sourceRevision:'old'}, {sourceModel:'other-model'}, {sourceModel:undefined,upstreamModel:'legacy'}])await records.append({...base,...extra});
+  await records.close();
   const reloaded=await RequestRecords.load(file);
   assert.deepEqual(reloaded.frequencies('source','current'),[{model:'model',requests:995},{model:'other-model',requests:1},{model:'legacy',requests:1}]);
   assert.deepEqual(reloaded.frequencies('missing','current'),[]);
@@ -86,6 +87,7 @@ test('fallback resets partial usage, timing and calibration; summaries isolate s
   const file=path.join(dir,'usage.json'),records=new RequestRecords(file,[]),base=traceFixture();chunks(base);const row=base.finish();
   for(let n=1;n<=25;n++)await records.append({...row,completedAt:new Date(n*1000).toISOString(),generationSpeed:{...row.generationSpeed,tokensPerSecond:n}});
   for(const extra of [{provider:'other'},{sourceRevision:'old'},{upstreamModel:'other-model'},{effort:'high'},{actualTier:'priority'},{origin:'test'},{outcome:'failed'},{generationSpeed:{...row.generationSpeed,estimated:true}},{generationSpeed:{...row.generationSpeed,timing:'upstream'}}])await records.append({...row,...extra});
+  await records.close();
   const reloaded=await RequestRecords.load(file),groups=reloaded.speeds('source','revision'),normal=groups.find(g=>g.model==='actual'&&g.effort==='low'&&g.tier==='auto'&&!g.estimated&&g.timing==='stream');
   assert.equal(normal.samples,20);assert.equal(normal.tokensPerSecond,15.5);assert.equal(normal.lastTokensPerSecond,25);assert.equal(groups.length,6);
   assert.deepEqual(reloaded.speeds('missing','revision'),[]);
@@ -112,6 +114,7 @@ for(const mode of ['adapted','native','converted','messages'])test(`real gateway
     const response=await fetch(`http://127.0.0.1:${settings.port}/v1/${mode==='messages'?'messages':'responses'}`,{method:'POST',headers:{Authorization:'Bearer key','Content-Type':'application/json'},body:JSON.stringify(input)});
     assert.equal(response.status,200);await response.text();await Promise.all([...finishing]);
   }
+  await records.close();
   assert.equal(calls,6);assert.equal(records.rows.length,3);
   assert(records.rows.every(row=>row.provider==='source'&&row.upstreamModel==='actual'&&row.generationSpeed?.tokensPerSecond>0));
   assert.equal(records.rows[0].generationSpeed.estimated,false);

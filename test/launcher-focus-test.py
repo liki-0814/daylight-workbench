@@ -38,19 +38,36 @@ app.setActivationPolicy(.regular)
 let mainWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled, .closable], backing: .buffered, defer: false)
 mainWindow.title = "Daylight focus regression"
 let launcher = Launcher(server: WorkbenchServer())
+let suite = "daylight-test-" + UUID().uuidString
+let defaults = UserDefaults(suiteName: suite)!
+defaults.set("dark", forKey: "daylight-theme")
+let settings = WKWebView(frame: .zero, configuration: launcher.mainConfiguration(mainWindow, defaults: defaults))
+settings.loadHTMLString("<script type='module'>import {applyTheme,setTheme} from '/theme/theme.js'; window.setTheme=setTheme; applyTheme()</script>", baseURL: URL(string: CommandLine.arguments[1])!)
 var timer: Timer!
 var phase = 0
 var deadline = Date().addingTimeInterval(20)
 var frontmost: pid_t = 0
 var panel: NSWindow!
 var web: WKWebView!
+func verifyThemes(_ themes: [(String, NSAppearance.Name?)], then done: @escaping () -> Void) {
+    guard let (value, expected) = themes.first else { done(); return }
+    settings.evaluateJavaScript("window.setTheme('\(value)')")
+    _ = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { tick in
+        guard defaults.string(forKey: "daylight-theme") == value, mainWindow.appearance?.name == expected, panel.appearance?.name == expected else { return }
+        tick.invalidate()
+        web.evaluateJavaScript("document.documentElement.dataset.theme") { result, _ in
+            expect(result as? String == value, "quick theme follows main window: \(value)")
+            verifyThemes(Array(themes.dropFirst()), then: done)
+        }
+    }
+}
 
 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
     frontmost = NSWorkspace.shared.frontmostApplication!.processIdentifier
     expect(frontmost != ProcessInfo.processInfo.processIdentifier && !app.isActive, "test starts in background")
     launcher.toggle()
     timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-        expect(Date() < deadline, "launcher focus test timed out")
+        expect(Date() < deadline, "launcher focus test timed out at phase \(phase)")
         if phase == 0 {
             guard let found = NSApp.windows.first(where: { $0 is LauncherPanel }), let content = found.contentView, let view = webView(in: content), !view.isLoading else { return }
             panel = found; web = view; phase = 1
@@ -82,12 +99,16 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             phase = 6
             web.evaluateJavaScript("document.querySelector('#quick-input').value") { value, error in
                 expect(error == nil && value as? String == "ab", "reopening preserves query")
-                app.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
-                phase = 7
+                expect(panel.appearance?.name == .darkAqua && mainWindow.appearance?.name == .darkAqua, "restored dark theme")
+                verifyThemes([("light", .aqua), ("dark", .darkAqua), ("system", nil)]) {
+                    app.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+                    phase = 7
+                }
             }
         } else if phase == 7 && !panel.isVisible {
             expect(NSWorkspace.shared.frontmostApplication?.processIdentifier == frontmost && !mainWindow.isVisible, "Escape preserves background workbench")
-            print("PASS: palette preserves frontmost app; native typing, mode switch, toggle dismissal, reopening with preserved query and Escape work")
+            print("PASS: palette preserves frontmost app; themes, native typing, mode switch, toggle dismissal, reopening with preserved query and Escape work")
+            defaults.removePersistentDomain(forName: suite)
             timer.invalidate(); launcher.stop(); app.terminate(nil)
         }
     }

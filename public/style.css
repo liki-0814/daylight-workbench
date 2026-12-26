@@ -167,7 +167,7 @@ main {
   border: 1px solid var(--rail-border);
   border-radius: var(--radius-control);
   background: var(--paper);
-  box-shadow: 0 1px 2px rgba(41, 40, 36, .05);
+  box-shadow: var(--shadow-panel);
   color: var(--rail-text);
   font-size: var(--font-button-size);
   font-weight: 500;
@@ -248,7 +248,7 @@ main {
   padding: 1px 6px;
   border-radius: 99px;
   color: var(--rail-text);
-  background: rgba(41, 40, 36, .065);
+  background: var(--rail-surface);
 }
 
 .nav-item small:empty {
@@ -278,7 +278,7 @@ main {
 
 .nav-item.active small {
   color: var(--rail-active-ink);
-  background: rgba(41, 40, 36, .065);
+  background: var(--rail-surface);
 }
 
 .nav-item.active [data-app-update] {
@@ -422,6 +422,19 @@ main {
 
 .search input::placeholder {
   color: var(--muted);
+}
+
+.search .search-clear {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 3px;
+}
+
+.search .search-clear[hidden],
+.search kbd[hidden] {
+  display: none;
 }
 
 .search kbd {
@@ -679,7 +692,7 @@ h1 {
 }
 
 .task-quick-add:focus-within {
-  background: #fffefc;
+  background: var(--paper);
   border-bottom-color: var(--accent);
   box-shadow: inset 0 -1px 0 var(--accent);
 }
@@ -909,33 +922,20 @@ h1 {
   color: var(--done-ink);
 }
 
-.task-drawer {
-  position: fixed;
-  inset: 0 0 0 auto;
-  margin: 0;
-  width: min(480px, 100vw);
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  padding: 0;
-  border: 0;
+.proxy-drawer.task-done-drawer {
+  --drawer-width: 480px;
   border-left: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--paper);
-  color: var(--workbench-text);
-  box-shadow: var(--shadow-overlay);
-  overflow: hidden;
 }
 
-.task-drawer-shell {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+.task-done-drawer .proxy-drawer-header h2 {
+  margin: 0;
 }
 
-.task-drawer-header {
-  flex: none;
+.task-done-drawer .proxy-drawer-header p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--font-caption-size);
+  line-height: var(--font-caption-line);
 }
 
 .task-drawer-feedback {
@@ -1014,11 +1014,10 @@ h1 {
   color: var(--muted);
 }
 
-.task-drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.task-done-drawer .task-drawer-body {
+  display: block;
+  padding: 0;
+  gap: 0;
 }
 
 .task-drawer-list .task-row {
@@ -1031,16 +1030,6 @@ h1 {
   color: var(--muted);
   font-size: var(--font-caption-size);
   line-height: var(--font-caption-line);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .task-drawer[open] {
-    animation: task-drawer-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  @keyframes task-drawer-enter {
-    from { transform: translateX(100%); opacity: 0.92; }
-    to { transform: translateX(0); opacity: 1; }
-  }
 }
 
 .empty {
@@ -1577,6 +1566,9 @@ dialog::backdrop {
     justify-self: end;
     width: 160px;
   }
+  .settings-appearance-control {
+    justify-self: end;
+  }
   .shortcut-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: var(--space-7);
@@ -1698,7 +1690,7 @@ dialog::backdrop {
   font-weight: 600;
   white-space: nowrap;
   padding: 0 0 0 var(--space-3);
-  border-left: 1px solid rgba(250, 249, 245, .22);
+  border-left: 1px solid var(--toast-divider);
 }
 
 #toast button:hover {
@@ -1854,6 +1846,23 @@ dialog::backdrop {
   .page-heading {
     gap: 2px var(--space-3);
     align-items: center;
+  }
+
+  .task-workspace .page-heading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .task-workspace .page-heading > .page-heading-actions {
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
+    margin-top: var(--space-2);
+    justify-content: flex-start;
+  }
+
+  .task-workspace .page-heading-actions .ui-button-primary {
+    margin-left: auto;
   }
 
   .page-heading > .primary,

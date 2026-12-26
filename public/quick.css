@@ -1,5 +1,4 @@
 :root {
-  color-scheme: light;
   font-family: var(--font-ui);
   font-synthesis: none;
   --ink: var(--workbench-text);
@@ -17,15 +16,15 @@ html:not(.embedded) body { padding: 20px; background: var(--workbench-background
   height: 100%;
   overflow: hidden;
   border-radius: var(--radius-overlay);
-  background: rgba(250, 249, 245, .56);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .72);
+  background: var(--quick-shell-bg);
+  box-shadow: inset 0 0 0 1px var(--quick-shell-border-inset);
   -webkit-user-select: none;
   user-select: none;
 }
 html:not(.embedded) .quick-shell {
   max-width: var(--quick-panel-width);
   height: var(--quick-height, 110px);
-  background: rgba(250, 249, 245, .94);
+  background: var(--quick-shell-standalone-bg);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-overlay);
   -webkit-backdrop-filter: blur(24px);
@@ -33,11 +32,11 @@ html:not(.embedded) .quick-shell {
 }
 .quick-form {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  flex: 0 0 64px;
+  flex: 0 0 auto;
   min-height: 64px;
-  padding: 0 20px;
+  padding: 18px 20px;
   margin: 0;
 }
 .quick-glyph {
@@ -54,10 +53,15 @@ html:not(.embedded) .quick-shell {
 .quick-input {
   flex: 1;
   min-width: 0;
-  padding: 0;
+  min-height: 26px;
+  max-height: 132px;
+  padding: 1px 0 0;
+  margin: 0;
   border: 0;
   outline: none;
   border-radius: 0;
+  resize: none;
+  overflow-y: auto;
   background: transparent;
   color: var(--ink);
   caret-color: var(--accent);
@@ -77,6 +81,7 @@ html:not(.embedded) .quick-shell {
   min-width: 36px;
   height: 26px;
   min-height: 26px;
+  margin-top: 1px;
   padding: 0 8px;
   border: 1px solid var(--control-border);
   border-radius: 6px;
@@ -95,7 +100,7 @@ html:not(.embedded) .quick-shell {
   align-items: center;
   justify-content: space-between;
   flex: 0 0 46px;
-  gap: 14px;
+  gap: 12px;
   padding: 0 20px;
   border-top: 1px solid var(--line);
   font-size: var(--font-meta-size);
@@ -103,6 +108,27 @@ html:not(.embedded) .quick-shell {
   color: var(--secondary);
 }
 .quick-action { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.quick-footer-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.quick-model-hint {
+  max-width: 160px;
+  min-height: 26px;
+  padding: 2px 8px;
+  color: var(--secondary);
+  font-size: var(--font-meta-size);
+  line-height: var(--font-meta-line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quick-model-hint:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--soft);
+}
 .keycap {
   display: inline-flex;
   align-items: center;
@@ -117,9 +143,10 @@ html:not(.embedded) .quick-shell {
 .keycap svg { width: 12px; height: 12px; }
 @media (max-width: 420px) {
   html:not(.embedded) body { padding: 12px; }
-  .quick-form { padding: 0 14px; gap: 10px; }
+  .quick-form { padding: 14px; gap: 10px; }
   .quick-input { font-size: var(--font-capture-size); }
   .quick-footer { padding: 0 14px; gap: 8px; }
+  .quick-model-hint { max-width: 96px; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .quick-shell, html:not(.embedded) .quick-shell {
@@ -145,14 +172,45 @@ html:not(.embedded) .quick-shell:has(.quick-result:not([hidden])) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-height: 30px;
   color: var(--secondary);
   font-size: var(--font-meta-size);
 }
-#quick-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#quick-buttons { flex-shrink: 0; }
+#quick-model {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+#quick-model .select-field { margin: 0; }
+#quick-model .select-trigger {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: var(--font-meta-size);
+  line-height: var(--font-meta-line);
+  box-shadow: none;
+}
+#quick-model .select-trigger:hover:not(:disabled) {
+  border-color: var(--control-border);
+  background: var(--paper);
+}
+#quick-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+#quick-buttons .text-button {
+  min-height: 26px;
+  padding: 2px 7px;
+  font-size: var(--font-meta-size);
+  line-height: var(--font-meta-line);
+}
 .quick-status { color: var(--secondary); font-size: var(--font-caption-size); }
+.quick-status.is-error { color: var(--danger); }
 .quick-answer {
   flex: 1;
   min-height: 0;

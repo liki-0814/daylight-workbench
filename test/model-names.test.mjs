@@ -43,7 +43,7 @@ test('renamed routes preserve native exclusions, share readable names, and const
   const router=new ModelRouter(providers,{routesFile:file,cacheRoutesMs:300000});
   assert.deepEqual((await router.listModels()).map(m=>m.id),['qwen3.8-flash']);
   assert.deepEqual((await router.candidates({model:'qwen3.8-flash'})).map(m=>m.provider),['qwenwork']);
-  await assert.rejects(router.candidates({model:'qmodel'}),/模型不存在/);
+  await assert.rejects(router.candidates({model:'qmodel'}),{ reason: 'model_disabled' });
   assert.equal((await router.resolve({model:'mode-a'})).provider,'qwenwork');
   const saved=JSON.parse(await readFile(file));assert.deepEqual(saved['qwen3.8-flash'].excluded,['qoder']);
   await router.saveRoute({id:'qwen3.8-flash',order:['qoder','qwenwork'],excluded:[]});

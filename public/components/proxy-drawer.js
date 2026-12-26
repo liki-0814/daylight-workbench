@@ -13,7 +13,7 @@ export function createProxyDrawer(root) {
  function finishClose(){completeAction(false);clearTimeout(closeTimer);dialog.classList.remove('is-closing');closing=false;confirmation.close();dialog.close();document.body.style.overflow=previousOverflow;dirty=false;const target=typeof opener==='function'?opener():opener;target?.focus({preventScroll:true});root.querySelectorAll('[data-editing]').forEach(row=>row.removeAttribute('data-editing'));}
  function close(){if(!dialog.open||closing)return;beforeClose?.();beforeClose=null;confirmation.close();if(matchMedia('(prefers-reduced-motion: reduce)').matches){finishClose();return;}closing=true;dialog.classList.add('is-closing');closeTimer=setTimeout(finishClose,180);}
  dialog.addEventListener('animationend',event=>{if(event.target===dialog&&closing)finishClose();});
- function requestClose(){if((!closeWhileBusy&&busy)||closing)return;if(dirty)confirmation.showModal();else close();}
+ function requestClose(){if((!closeWhileBusy&&busy)||closing)return;const openDialogs=[...document.querySelectorAll('dialog[open]')];if(openDialogs.length>1&&openDialogs.at(-1)!==dialog)return;if(dirty)confirmation.showModal();else close();}
  dialog.addEventListener('cancel',event=>{event.preventDefault();requestClose();});
  dialog.addEventListener('click',event=>{const r=dialog.getBoundingClientRect();if(event.target===dialog&&(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom))requestClose();});
  dialog.addEventListener('input',()=>{if(trackChanges)dirty=true;});dialog.addEventListener('change',()=>{if(trackChanges)dirty=true;});

@@ -50,11 +50,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         for (title, selector, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] { em.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key) }
         NSApp.mainMenu = menu
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .aqua); window.backgroundColor = NSColor(calibratedRed: 0.980, green: 0.976, blue: 0.961, alpha: 1); window.title = "Daylight · 任务管理"; window.minSize = NSSize(width: 760, height: 560); window.isReleasedWhenClosed = false; window.center()
-        let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
+        window.backgroundColor = .windowBackgroundColor; window.title = "Daylight · 任务管理"; window.minSize = NSSize(width: 760, height: 560); window.isReleasedWhenClosed = false; window.center()
+        launcher = Launcher(server: server)
+        let config = launcher.mainConfiguration(window, defaults: isolatedGUI ? nil : .standard)
         web = WKWebView(frame: .zero, configuration: config); web.navigationDelegate = self; web.uiDelegate = self; window.contentView = web
         web.load(URLRequest(url: URL(string: server.endpoint + "/")!))
-        launcher = Launcher(server: server); launcher.install()
+        launcher.install()
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let mark = Bundle.main.image(forResource: "trayTemplate") ?? NSImage(systemSymbolName: "sunrise.fill", accessibilityDescription: "Daylight")
         mark?.isTemplate = true

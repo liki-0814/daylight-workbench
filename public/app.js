@@ -12,17 +12,22 @@ import { createTaskClient } from './task-client.js';
 import { taskRow as renderTaskRow } from './components/task-row.js';
 import { esc } from './components/html.js';
 import { pageViews, isPage, sectionFor, empty } from './app-helpers.js';
+import { createProxyDrawer } from './components/proxy-drawer.js';
+import { applyTheme, watchTheme } from './theme/theme.js';
+
+applyTheme();
+watchTheme();
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 let heldTaskFocus = null;
 let state, version, token, busy = false;
-let view = 'all', query = '', quickDraft = '', doneExpanded = false, doneDrawer = null, doneDrawerQuery = '', doneDrawerComposing = false, doneDrawerNotice = null, doneDrawerSource = null, suppressDrawerCancel = false, modal = null, toastTimer;
+let view = 'all', query = '', searchComposing = false, quickDraft = '', doneExpanded = false, doneDrawer = null, doneDrawerQuery = '', doneDrawerComposing = false, doneDrawerNotice = null, doneDrawerSource = null, modal = null, toastTimer;
 let refreshing = false, taskReturn = null;
-const hasBlockingDialog = () => [...document.querySelectorAll('dialog[open]')].some(element => element !== doneDrawer);
+const hasBlockingDialog = () => [...document.querySelectorAll('dialog[open]')].some(element => element !== doneDrawer?.element);
 const formDrafts = new Map();
-const taskClient = createTaskClient({ getSnapshot: () => ({state, version}), getToken: () => token, onBusy(value) { if (value) heldTaskFocus = taskFocusTarget(); busy = value; render(); if (!value) heldTaskFocus = null; dialog.querySelectorAll('button[type=submit]').forEach(button => button.disabled = value || Boolean(modal?.needsRefresh)); }, onCommitted(result) { state = result.state; version = result.version; if (result.token) token = result.token; if (doneDrawerNotice?.undoRef && doneDrawerNotice.undoRef !== taskClient.getUndo()) doneDrawerNotice = null; render(); if (!taskClient.getUndo()) toast.querySelector('[data-action=undo]')?.remove(); }, onConflict() { if (modal && modal.type !== 'choose') modal.needsRefresh = true; } });
+const taskClient = createTaskClient({ getSnapshot: () => ({state, version}), getToken: () => token, onBusy(value) { if (value) heldTaskFocus = taskFocusTarget(); busy = value; doneDrawer?.setBusy(value); render(); if (!value) heldTaskFocus = null; dialog.querySelectorAll('button[type=submit]').forEach(button => button.disabled = value || Boolean(modal?.needsRefresh)); }, onCommitted(result) { state = result.state; version = result.version; if (result.token) token = result.token; if (doneDrawerNotice?.undoRef && doneDrawerNotice.undoRef !== taskClient.getUndo()) doneDrawerNotice = null; render(); if (!taskClient.getUndo()) toast.querySelector('[data-action=undo]')?.remove(); }, onConflict() { if (modal && modal.type !== 'choose') modal.needsRefresh = true; } });
 let cliPage, extensionsPage;
 let sidebarCollapsed = true;
 try { sidebarCollapsed = localStorage.getItem('daylight-sidebar-expanded') !== 'true'; } catch {}
@@ -129,7 +134,7 @@ async function save(next, message, allowUndo = true) {
       const warning = document.createElement('p'); warning.className = 'dialog-error'; warning.setAttribute('role', 'alert');
       warning.textContent = error.message + (modal?.needsRefresh ? '。当前输入已保留，请核对最新数据后再保存。' : '');
       (dialog.querySelector('.form-body') || dialog).append(warning);
-    } else if (doneDrawer?.open) {
+    } else if (doneDrawer?.element.open) {
       doneDrawerNotice = { tone: 'error', message: error.message || '操作失败，请稍后重试', undoRef: null };
       render();
     }
@@ -142,7 +147,7 @@ async function mutate(action, message) {
   try { return await save(change(state, action, localDate()), message); }
   catch (error) {
     notify(error.message);
-    if (!dialog.open && doneDrawer?.open) {
+    if (!dialog.open && doneDrawer?.element.open) {
       doneDrawerNotice = { tone: 'error', message: error.message || '操作失败，请稍后重试', undoRef: null };
       render();
     }
@@ -174,9 +179,8 @@ function render() {
     button.classList.toggle('parent-active', button.dataset.view === 'all' && state.projects.some(p => p.id === viewProjectId(view)));
     if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
-  if (isPage(view) && doneDrawer?.open) {
+  if (isPage(view) && doneDrawer?.element.open) {
     doneDrawer.close();
-    document.body.style.overflow = '';
   }
   taskRoot.hidden = isPage(view);
   cliPage?.setVisible(view === 'cli');
@@ -218,7 +222,7 @@ function render() {
       settingsRoot = document.createElement('main'); settingsRoot.id = 'settings-page'; settingsRoot.className = 'settings-page';
       settingsRoot.innerHTML = settingsPage; app.append(settingsRoot);
       mountAISettings(settingsRoot, () => token);
-      settingsRoot.querySelector('.settings-shortcuts-panel').before(proxyPage.settingsElement);
+      settingsRoot.querySelector('.settings-appearance-panel').before(proxyPage.settingsElement);
       mountSettingsNavigation(settingsRoot);
     }
     settingsRoot.hidden = false;
@@ -269,6 +273,9 @@ function render() {
     ${state.projects.length ? `<div class="task-rail-group task-rail-projects">${state.projects.map(p => railItem('project:' + p.id, p.name, projectOpenCounts.get(p.id) || 0, p.color || 'neutral')).join('')}</div>` : ''}
     <div class="task-rail-footer">${actionButton({ variant: 'text', symbol: 'plus', label: '新建项目', className: 'task-rail-add', attrs: { 'data-action': 'new-project' } })}</div>
   </aside>`;
+  const projectActions = currentProject
+    ? `${actionButton({ variant: 'text', label: '编辑', attrs: { 'data-action': 'edit-project', 'data-id': currentProject.id, 'aria-label': `编辑项目 ${currentProject.name}` } })}${currentProject.path ? actionButton({ variant: 'text', label: '复制路径', attrs: { 'data-action': 'copy', 'data-id': currentProject.id, 'aria-label': '复制项目路径' } }) : ''}`
+    : '';
   const doneTrigger = (doneCount > 0 || doneExpanded)
     ? actionButton({ variant: 'text', label: `已完成 ${doneCount}`, className: 'task-done-trigger', attrs: { 'data-action': 'open-done', 'data-done-source': 'heading', 'aria-haspopup': 'dialog', 'aria-expanded': String(doneExpanded) } })
     : '';
@@ -281,10 +288,20 @@ function render() {
   const quickDestination = currentProject?.name || '未归类';
   const quickFocused = document.activeElement?.id === 'quick-task-input';
   const quickSelection = quickFocused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
-  taskRoot.innerHTML = `
-    <header class="topbar"><span>工作空间<span class="slash">/</span>任务${currentProject ? '<span class="slash">/</span>' + esc(currentProject.name) : view === 'inbox' ? '<span class="slash">/</span>未归类' : ''}</span><label class="search">${icon('search')}<input id="search" placeholder="搜索${esc(rangeLabel)}…" aria-label="搜索${esc(rangeLabel)}中的任务" value="${esc(query)}" autocomplete="off"><kbd>/</kbd></label></header>
-    <div class="workspace task-workspace">
-      <section class="page-heading"><div><h1>${esc(heading)}</h1><p>${summaryParts}</p></div><div class="page-heading-actions">${doneTrigger}${actionButton({variant:'primary',symbol:'plus',label:'新建任务',attrs:{'data-action':'new'}})}</div></section>
+  if (!taskRoot.querySelector('[data-task-workspace]')) {
+    taskRoot.innerHTML = `
+      <header class="topbar"><span data-task-breadcrumb></span><label class="search">${icon('search')}<input id="search" autocomplete="off"><button type="button" class="icon-button search-clear" data-action="clear-search" aria-label="清空搜索" hidden>${icon('close')}</button><kbd>/</kbd></label></header>
+      <div class="workspace task-workspace" data-task-workspace></div>`;
+  }
+  taskRoot.querySelector('[data-task-breadcrumb]').innerHTML = `工作空间<span class="slash">/</span>任务${currentProject ? '<span class="slash">/</span>' + esc(currentProject.name) : view === 'inbox' ? '<span class="slash">/</span>未归类' : ''}`;
+  const searchInput = taskRoot.querySelector('#search');
+  searchInput.placeholder = `搜索${rangeLabel}…`;
+  searchInput.setAttribute('aria-label', `搜索${rangeLabel}中的任务`);
+  if (document.activeElement !== searchInput && searchInput.value !== query) searchInput.value = query;
+  taskRoot.querySelector('.search-clear').hidden = !query;
+  taskRoot.querySelector('.search kbd').hidden = Boolean(query);
+  taskRoot.querySelector('[data-task-workspace]').innerHTML = `
+      <section class="page-heading"><div><h1>${esc(heading)}</h1><p>${summaryParts}</p></div><div class="page-heading-actions">${projectActions}${doneTrigger}${actionButton({variant:'primary',symbol:'plus',label:'新建任务',attrs:{'data-action':'new'}})}</div></section>
       <div class="task-view-controls">
         ${selectField({ id: 'task-project-filter', name: 'task-filter', label: '项目筛选', hideLabel:true, value: view === 'all' ? '' : view === 'inbox' ? 'unassigned' : view, options: [{value:'',label:'全部项目'},{value:'unassigned',label:'未归类'},...state.projects.map(p=>({value:'project:'+p.id,label:p.name}))], compact:true })}
         <div class="task-filter-actions">${actionButton({variant:'text',symbol:'plus',label:'新建项目',attrs:{'data-action':'new-project'}})}</div>
@@ -299,8 +316,7 @@ function render() {
           </div>
           ${doneSearchHint}
         </div>
-      </div>
-    </div>`;
+      </div>`;
   if (quickSelection) {
     const quickInput = taskRoot.querySelector('#quick-task-input');
     quickInput?.focus({ preventScroll: true });
@@ -313,21 +329,15 @@ function render() {
 
 function ensureDoneDrawer() {
   if (doneDrawer) return doneDrawer;
-  doneDrawer = document.createElement('dialog');
-  doneDrawer.id = 'done-drawer';
-  doneDrawer.className = 'task-drawer';
-  doneDrawer.setAttribute('aria-labelledby', 'done-drawer-title');
-  doneDrawer.innerHTML = `<div class="task-drawer-shell">
-    <div class="dialog-header task-drawer-header">
-      <div><h2 id="done-drawer-title">已完成</h2><p id="done-drawer-subtitle"></p></div>
-      ${actionButton({ label: '关闭已完成', symbol: 'close', variant: 'icon', iconOnly: true, className: 'icon-button', attrs: { 'data-action': 'close-done' } })}
-    </div>
-    <div id="done-drawer-feedback" class="task-drawer-feedback" hidden></div>
-    <div id="done-drawer-toolbar" class="task-drawer-toolbar" hidden><label class="task-drawer-search">${icon('search')}<input id="done-drawer-search" type="text" placeholder="筛选已完成任务…" aria-label="筛选已完成任务" autocomplete="off"></label></div>
-    <div class="task-drawer-body"></div>
-  </div>`;
-  document.body.append(doneDrawer);
-  const searchInput = doneDrawer.querySelector('#done-drawer-search');
+  doneDrawer = createProxyDrawer(document.body);
+  doneDrawer.element.id = 'done-drawer';
+  doneDrawer.element.classList.add('task-done-drawer');
+  return doneDrawer;
+}
+
+function bindDoneDrawerSearch(drawer) {
+  const searchInput = drawer.element.querySelector('#done-drawer-search');
+  if (!searchInput) return;
   const refreshListOnly = () => {
     if (!state || !doneExpanded) return;
     const currentProject = state.projects.find(p => p.id === viewProjectId(view));
@@ -345,57 +355,57 @@ function ensureDoneDrawer() {
     doneDrawerQuery = searchInput.value;
     if (!doneDrawerComposing) refreshListOnly();
   });
-  doneDrawer.addEventListener('cancel', event => {
-    event.preventDefault();
-    if (!busy && !dialog.open && !suppressDrawerCancel) closeDoneDrawer();
-  });
-  doneDrawer.addEventListener('click', event => {
-    if (event.target !== doneDrawer || busy) return;
-    const rect = doneDrawer.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeDoneDrawer();
-  });
-  return doneDrawer;
-}
-
-function closeDoneDrawer({ restoreFocus = true } = {}) {
-  if (!doneExpanded && !doneDrawer?.open) return;
-  doneExpanded = false;
-  doneDrawerQuery = '';
-  doneDrawerComposing = false;
-  doneDrawerNotice = null;
-  if (doneDrawer?.open) {
-    doneDrawer.close();
-    document.body.style.overflow = '';
-  }
-  const source = doneDrawerSource;
-  doneDrawerSource = null;
-  writeTaskURL(true);
-  render();
-  if (restoreFocus) {
-    const preferred = source
-      ? taskRoot?.querySelector(`[data-action="open-done"][data-done-source="${CSS.escape(source)}"]`)
-      : null;
-    const fallback = taskRoot?.querySelector('[data-action="open-done"][data-done-source="heading"]')
-      || taskRoot?.querySelector('.page-heading [data-action="new"]');
-    (preferred || fallback)?.focus({ preventScroll: true });
-  }
 }
 
 function syncDoneDrawer({ doneTasks, doneCount, rangeLabel }) {
   if (!doneExpanded) {
-    if (doneDrawer?.open) {
-      doneDrawer.close();
-      document.body.style.overflow = '';
-    }
+    if (doneDrawer?.element.open) doneDrawer.close();
     return;
   }
   const drawer = ensureDoneDrawer();
-  const body = drawer.querySelector('.task-drawer-body');
+  const wasOpen = drawer.element.open;
+  if (!wasOpen) {
+    const source = doneDrawerSource;
+    drawer.open(`<div class="proxy-drawer-form">
+      <div class="dialog-header proxy-drawer-header">
+        <div><h2 id="done-drawer-title">已完成</h2><p id="done-drawer-subtitle"></p></div>
+        <button type="button" data-close aria-label="关闭已完成"></button>
+      </div>
+      <div id="done-drawer-feedback" class="task-drawer-feedback" hidden></div>
+      <div id="done-drawer-toolbar" class="task-drawer-toolbar" hidden><label class="task-drawer-search">${icon('search')}<input id="done-drawer-search" type="text" placeholder="筛选已完成任务…" aria-label="筛选已完成任务" autocomplete="off"></label></div>
+      <div class="proxy-drawer-body task-drawer-body"></div>
+    </div>`, {
+      titleId: 'done-drawer-title',
+      trackDirty: false,
+      returnFocus: () => {
+        const preferred = source
+          ? taskRoot?.querySelector(`[data-action="open-done"][data-done-source="${CSS.escape(source)}"]`)
+          : null;
+        return preferred
+          || taskRoot?.querySelector('[data-action="open-done"][data-done-source="heading"]')
+          || taskRoot?.querySelector('.page-heading [data-action="new"]');
+      },
+      onBeforeClose() {
+        doneExpanded = false;
+        doneDrawerQuery = '';
+        doneDrawerComposing = false;
+        doneDrawerNotice = null;
+        doneDrawerSource = null;
+        writeTaskURL(true);
+        queueMicrotask(() => { if (!isPage(view)) render(); });
+      },
+    });
+    bindDoneDrawerSearch(drawer);
+  }
+  const host = drawer.element;
+  drawer.setBusy(busy);
+  const body = host.querySelector('.task-drawer-body');
   const prevScroll = body.scrollTop;
   const subtitle = `${rangeLabel}${query ? ` · 搜索「${query}」` : ''} · ${doneCount} 项`;
-  drawer.querySelector('#done-drawer-subtitle').textContent = subtitle;
-  drawer.querySelector('[data-action="close-done"]').disabled = busy;
-  const feedbackEl = drawer.querySelector('#done-drawer-feedback');
+  host.querySelector('#done-drawer-subtitle').textContent = subtitle;
+  const closeButton = host.querySelector('[data-close]');
+  if (closeButton) closeButton.disabled = busy;
+  const feedbackEl = host.querySelector('#done-drawer-feedback');
   if (doneDrawerNotice?.message) {
     const isError = doneDrawerNotice.tone === 'error';
     const canUndo = Boolean(!isError && doneDrawerNotice.undoRef && taskClient.getUndo() === doneDrawerNotice.undoRef);
@@ -409,9 +419,9 @@ function syncDoneDrawer({ doneTasks, doneCount, rangeLabel }) {
     feedbackEl.removeAttribute('role');
     feedbackEl.innerHTML = '';
   }
-  const toolbar = drawer.querySelector('#done-drawer-toolbar');
+  const toolbar = host.querySelector('#done-drawer-toolbar');
   toolbar.hidden = !(doneCount > 0 || doneDrawerQuery);
-  const searchInput = drawer.querySelector('#done-drawer-search');
+  const searchInput = host.querySelector('#done-drawer-search');
   if (document.activeElement !== searchInput && searchInput.value !== doneDrawerQuery) {
     searchInput.value = doneDrawerQuery;
   }
@@ -422,14 +432,9 @@ function syncDoneDrawer({ doneTasks, doneCount, rangeLabel }) {
   body.innerHTML = visibleDone.length
     ? `<div class="task-drawer-list">${visibleDone.map(task => renderTaskRow(task, { busy })).join('')}</div>`
     : `<div class="task-drawer-empty"><p>${keyword ? '没有匹配的已完成任务' : '当前范围下暂无已完成任务'}</p></div>`;
-  const wasOpen = drawer.open;
-  if (!wasOpen) {
-    drawer.showModal();
-    document.body.style.overflow = 'hidden';
-  }
   if (prevScroll) body.scrollTop = prevScroll;
   if (!wasOpen && !dialog.open) {
-    drawer.querySelector('[data-action="close-done"]')?.focus({ preventScroll: true });
+    closeButton?.focus({ preventScroll: true });
   }
 }
 
@@ -459,7 +464,7 @@ function renderDialog() {
     dialog.innerHTML = `<form id="delete-form"><div class="dialog-header"><h2 id="dialog-title">确认删除${isTask ? '这项任务' : '这个项目'}？</h2>${button('close', '关闭', 'close')}</div><div class="form-body"><p class="delete-name">${esc(isTask ? item?.title : item?.name)}</p><p class="field-note">${isTask ? '可在删除后的提示中撤销。' : `将同时删除项目下全部 ${count} 项任务（包括已完成任务）。不会删除本地目录或文件。可在删除后的提示中撤销。`}</p></div><div class="dialog-footer">${actionButton({label:'取消',attrs:{'data-action':'close',autofocus:true}})}${actionButton({variant:'danger',label:isTask?'确认删除任务':count?`删除项目及 ${count} 项任务`:'确认删除项目',attrs:{type:'submit'}})}</div></form>`;
   } else if (modal.type === 'project') {
     const p = state.projects.find(p => p.id === modal.id);
-    dialog.innerHTML = `<form id="project-form"><div class="dialog-header"><div><h2 id="dialog-title">${p ? '编辑项目' : '新建项目'}</h2></div>${button('close', '关闭', 'close')}</div><div class="form-body"><label>项目名称<input name="name" required maxlength="200" placeholder="输入项目名称" value="${esc(p?.name || '')}" autofocus></label><label>本地项目目录 <span>选填</span><input name="path" maxlength="1000" placeholder="/Users/…" value="${esc(p?.path || '')}"></label><p class="field-note">目录仅作为关联信息，不会自动读取其中的文件。</p></div><div class="dialog-footer">${actionButton({label:'取消',attrs:{'data-action':'close'}})}${actionButton({variant:'primary',label:p?'保存修改':'创建项目',attrs:{type:'submit'}})}</div></form>`;
+    dialog.innerHTML = `<form id="project-form"><div class="dialog-header"><div><h2 id="dialog-title">${p ? '编辑项目' : '新建项目'}</h2></div>${button('close', '关闭', 'close')}</div><div class="form-body"><label>项目名称<input name="name" required maxlength="200" placeholder="输入项目名称" value="${esc(p?.name || '')}" autofocus></label><label>本地项目目录 <span>选填</span><input name="path" maxlength="1000" placeholder="/Users/…" value="${esc(p?.path || '')}"></label><p class="field-note">目录仅作为关联信息，不会自动读取其中的文件。</p></div><div class="dialog-footer">${p ? actionButton({variant:'text',className:'danger-link',label:'删除项目',attrs:{'data-action':'delete-project','data-id':p.id}}) : ''}<div class="footer-actions">${actionButton({label:'取消',attrs:{'data-action':'close'}})}${actionButton({variant:'primary',label:p?'保存修改':'创建项目',attrs:{type:'submit'}})}</div></div></form>`;
   } else {
     const savedTask = state.tasks.find(t => t.id === modal.id);
     const draft = formDrafts.get(modal.id);
@@ -492,7 +497,7 @@ document.addEventListener('click', async event => {
   if (target.dataset.view) { navigate(target.dataset.view); return; }
   if (target.dataset.projectNav && taskRoot?.contains(target)) { navigate(target.dataset.projectNav); return; }
   const { action, id } = target.dataset;
-  if (action && ![taskRoot, sidebarRoot, dialog, toast, doneDrawer].some(root => root?.contains(target))) return;
+  if (action && ![taskRoot, sidebarRoot, dialog, toast, doneDrawer?.element].some(root => root?.contains(target))) return;
   if (action === 'toggle-sidebar') {
     sidebarCollapsed = !sidebarCollapsed;
     try { localStorage.setItem('daylight-sidebar-expanded', String(!sidebarCollapsed)); } catch {}
@@ -504,7 +509,6 @@ document.addEventListener('click', async event => {
     target.focus({preventScroll:true}); return;
   }
   if (action === 'open-done') { doneDrawerSource = target.dataset.doneSource || 'heading'; doneExpanded = true; doneDrawerQuery = ''; doneDrawerComposing = false; doneDrawerNotice = null; writeTaskURL(true); render(); return; }
-  if (action === 'close-done') { closeDoneDrawer(); return; }
   if (action === 'discard-draft') { formDrafts.delete(modal.id); modal.needsRefresh=false; renderDialog(); return; }
   if (action === 'search-all') { view='all'; lastTaskView=view; writeTaskURL(); render(); return; }
   if (action === 'new') openModal({ type: 'task' });
@@ -516,9 +520,9 @@ document.addEventListener('click', async event => {
   if (action === 'edit-project') openModal({ type: 'project', id });
   if (action === 'new-project') openModal({ type: 'project' });
   if (action === 'close') { captureTaskDraft(); dialog.close(); }
-  if (action === 'clear-search') { query = ''; writeTaskURL(true); render(); }
+  if (action === 'clear-search') { query = ''; writeTaskURL(true); render(); taskRoot?.querySelector('#search')?.focus({ preventScroll: true }); }
   if (action === 'toggle') {
-    const fromDrawer = Boolean(doneDrawer?.contains(target));
+    const fromDrawer = Boolean(doneDrawer?.element.contains(target));
     const wasDone = state.tasks.find(t => t.id === id)?.status === 'done';
     const ok = await mutate({ type: 'toggle', id }, wasDone ? '任务已恢复为待办' : '任务已完成');
     if (ok && fromDrawer && doneExpanded) {
@@ -527,7 +531,7 @@ document.addEventListener('click', async event => {
     }
   }
   if (action === 'undo') {
-    const fromDrawer = Boolean(doneDrawer?.contains(target));
+    const fromDrawer = Boolean(doneDrawer?.element.contains(target));
     try {
       await taskClient.undo();
       if (fromDrawer && doneExpanded) { doneDrawerNotice = { tone: 'status', message: '已撤销上一次修改', undoRef: null }; render(); }
@@ -574,6 +578,16 @@ document.addEventListener('submit', async event => {
   if (success) { modal.saved = true; if (modal.id) formDrafts.delete(modal.id); dialog.close(); }
 });
 
+document.addEventListener('compositionstart', event => {
+  if (event.target.id === 'search') searchComposing = true;
+});
+document.addEventListener('compositionend', event => {
+  if (event.target.id !== 'search') return;
+  searchComposing = false;
+  query = event.target.value;
+  writeTaskURL(true);
+  render();
+});
 document.addEventListener('input', event => {
   event.target.setCustomValidity?.('');
   if (event.target.id === 'quick-task-input') {
@@ -582,20 +596,14 @@ document.addEventListener('input', event => {
     if (submit) submit.disabled = busy || !quickDraft.trim();
     return;
   }
-  if (event.target.id !== 'search') return;
-  const position = event.target.selectionStart;
+  if (event.target.id !== 'search' || searchComposing) return;
   query = event.target.value;
   writeTaskURL(true);
   render();
-  const input = document.querySelector('#search'); input?.focus({ preventScroll: true }); input?.setSelectionRange(position, position);
 });
 document.addEventListener('change', event => {
   const control = event.target.matches('workbench-select') ? event.target.querySelector('input') : event.target;
   if (control.name === 'task-filter') { const value=control.value; navigate(value.startsWith('project:') ? value : value === 'unassigned' ? 'inbox' : 'all'); }
-});
-dialog.addEventListener('cancel', () => {
-  suppressDrawerCancel = true;
-  setTimeout(() => { suppressDrawerCancel = false; }, 0);
 });
 dialog.addEventListener('close', () => { if (dialog.open) return; if (modal?.type === 'task' && modal.id && !modal.saved) { const form=dialog.querySelector('#task-form'); if (form) formDrafts.set(modal.id,{fields:[...new FormData(form)],version:formDrafts.get(modal.id)?.version ?? version}); } modal = null; });
 dialog.addEventListener('click', event => {

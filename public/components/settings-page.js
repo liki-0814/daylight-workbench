@@ -1,4 +1,6 @@
 import { sectionHeading } from './section.js';
+import { segmentedControl, mountSegmentedControl, setSegmentedValue } from './segmented-control.js';
+import { readTheme, setTheme, watchTheme, themeOptions } from '../theme/theme.js';
 
 export const settingsPage = `
     <header class="topbar"><span>工作空间<span class="slash">/</span>设置</span></header>
@@ -9,10 +11,18 @@ export const settingsPage = `
           <nav class="settings-nav" aria-label="设置分区">
             <button type="button" class="settings-nav-item is-active" data-settings-target="settings-section-ai" aria-current="true">快捷问答</button>
             <button type="button" class="settings-nav-item" data-settings-target="settings-section-proxy">反向代理</button>
+            <button type="button" class="settings-nav-item" data-settings-target="settings-section-appearance">外观</button>
             <button type="button" class="settings-nav-item" data-settings-target="settings-section-shortcuts">快捷键</button>
           </nav>
         </div>
         <div class="settings-content settings-grid">
+          <section id="settings-section-appearance" class="settings-panel settings-appearance-panel" aria-label="外观">
+            ${sectionHeading({title:'外观',className:'settings-heading'})}
+            <div class="setting-row">
+              <div class="setting-row-copy"><span class="setting-row-label">主题</span></div>
+              <div class="setting-row-control settings-appearance-control" data-theme-control></div>
+            </div>
+          </section>
           <section id="settings-section-shortcuts" class="settings-panel settings-shortcuts-panel" aria-label="快捷键">
             ${sectionHeading({title:'快捷键',className:'settings-heading'})}
             <ul class="shortcut-list">
@@ -28,6 +38,13 @@ export const settingsPage = `
     </div>`;
 
 export function mountSettingsNavigation(root) {
+  const themeHost = root.querySelector('[data-theme-control]');
+  if (themeHost) {
+    themeHost.innerHTML = segmentedControl({ id: 'settings-theme', label: '主题', value: readTheme(), options: themeOptions });
+    const control = themeHost.querySelector('#settings-theme');
+    mountSegmentedControl(control, { onChange(value) { setTheme(value); } });
+    watchTheme(mode => { setSegmentedValue(control, mode); });
+  }
   const nav = root.querySelector('.settings-nav');
   if (!nav) return;
   const items = () => [...nav.querySelectorAll('[data-settings-target]')];

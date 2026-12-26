@@ -76,11 +76,20 @@ test('retry only before first stream event; parameter errors and partial streams
   assert.equal(backupCalls,1);
  }
 });
+test('missing model diagnostics distinguish disabled, failed, empty and unknown routes', async () => {
+ for (const [reason, providers] of [
+  ['source_disabled', {}],
+  ['source_unavailable', {a:{listModels:async()=>{throw Error('offline');}}}],
+  ['catalog_not_ready', {a:{listModels:async()=>[]}}],
+  ['model_disabled', {a:{listModels:async()=>[{id:'requested',enabled:false}]}}],
+  ['unknown_model', {a:source()}],
+ ]) await assert.rejects(new ModelRouter(providers).candidates({model:'requested'}),{code:'model_not_found',reason,status:400});
+});
 test('explicit conversations pin a successful backup; new requests return to primary after cooldown, stateful requests never migrate',async()=>{
  const router=new ModelRouter({a:source(),b:source()},{cacheRoutesMs:300000});const [a,b]=await router.candidates({model:'shared'});router.failed(a);router.success(b,'private-session');router.cooldowns.clear();assert.equal((await router.candidates({model:'shared'},{conversationId:'private-session'}))[0].provider,'b');assert.equal((await router.candidates({model:'shared'}))[0].provider,'a');
  assert.deepEqual((await router.candidates({model:'shared'},{conversationId:'private-session',stateful:true})).map(m=>m.provider),['b']);await assert.rejects(router.candidates({model:'shared'},{stateful:true}),/会话状态/);assert.ok(!JSON.stringify([...router.sessions]).includes('private-session'));
  delete router.providers.b;router.invalidateSource('b');
- await assert.rejects(router.candidates({model:'shared'},{conversationId:'private-session',stateful:true}),/模型不存在/);
+ await assert.rejects(router.candidates({model:'shared'},{conversationId:'private-session',stateful:true}),{ reason: 'source_disabled' });
  await assert.rejects(router.candidates({model:'shared'},{stateful:true}),/会话状态/);
  assert.equal((await router.resolve({model:'shared'})).provider,'a');
 });

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { httpError } from './http.mjs';
 import { piBackend, isPiModel } from '../core/ai-backends.js';
+import { readableMessage } from '../proxy/shared/upstream-error.js';
 import { validateImages } from './images.mjs';
 
 export const quickInstructions = '这是一次临时单轮问答。直接回答当前问题，不要求用户继续回复；信息不足时说明假设。只提供答案，不调用工具、不读写文件、不执行命令。';
@@ -17,23 +18,25 @@ export function createQuickAnswers({ store, providers }) {
     jobs.delete(id); job.controller.abort(); job.text = ''; job.error = '';
   }
   const reap = setInterval(() => {
-    for (const [id, job] of jobs) if (Date.now() - job.seen > 30_000 || Date.now() - job.started > 300_000) cancel(id);
+    for (const [id, job] of jobs) if (Date.now() - job.seen > 30_000) cancel(id);
   }, 5000);
   reap.unref();
   function start(input) {
-    if (input.backend !== undefined || input.model !== undefined) throw httpError('请在设置中统一选择 Pi 默认模型');
-    if (Object.keys(input).some(key => !['text', 'images'].includes(key))) throw httpError('临时问答只接受问题和图片');
+    if (input.backend !== undefined) throw httpError('快捷问答仅支持 Pi');
+    if (input.model !== undefined && !isPiModel(input.model)) throw httpError('Pi 模型应使用 provider/model 格式');
+    if (Object.keys(input).some(key => !['text', 'images', 'model'].includes(key))) throw httpError('临时问答只接受问题、图片和模型');
     const images = validateImages(input.images);
     if (typeof input.text !== 'string' || !input.text.trim() && !images.length || input.text.length > 30000) throw httpError('请输入 1–30000 字的问题，或粘贴图片');
     const text = input.text.trim() || '请描述并分析这些图片。';
     if (jobs.size) throw httpError('请先关闭当前临时问答', 409);
     const backend = store.settings.backend;
     if (backend !== piBackend.id || !providers.pi?.run) throw httpError('快捷问答仅支持 Pi');
-    const config = structuredClone(store.settings.pi);
+    const config = structuredClone(store.settings.pi ?? {});
+    if (input.model && input.model !== config.model) { config.model = input.model; delete config.effort; }
     if (!isPiModel(config?.model)) throw httpError('请先在设置中选择并保存 Pi 默认模型');
     const cwd = mkdtempSync(path.join(tmpdir(), 'daylight-quick-'));
     const id = randomUUID(), controller = new AbortController();
-    const job = { controller, text: '', error: '', status: 'running', started: Date.now(), seen: Date.now() };
+    const job = { controller, text: '', error: '', status: 'running', seen: Date.now() };
     jobs.set(id, job);
     job.done = (async () => {
       try {
@@ -48,7 +51,7 @@ export function createQuickAnswers({ store, providers }) {
             }
           },
         });
-      } catch { if (!controller.signal.aborted) job.error = '临时问答失败，请检查 Pi 登录和模型设置后重试'; }
+      } catch (error) { if (!controller.signal.aborted) job.error = readableMessage(error?.message, 4096) || '临时问答失败，请检查 Pi 登录和模型设置后重试'; }
       finally {
         try { await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
         catch { job.error ||= '临时工作目录清理失败'; }

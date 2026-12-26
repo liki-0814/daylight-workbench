@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --workbench-background: #FAF9F5;
   --paper: #FFFFFF;
   --workbench-text: #292824;
@@ -48,11 +49,193 @@
   --rail-active-ink: var(--ink);
   --rail-focus: #C36948;
   --rail-amber: #E7D2A4;
+
+  --quick-shell-bg: rgba(250, 249, 245, .56);
+  --quick-shell-border-inset: rgba(255, 255, 255, .72);
+  --quick-shell-standalone-bg: rgba(250, 249, 245, .94);
+  --toast-background: #292824;
+  --toast-text: #FAF9F5;
+  --toast-border: transparent;
+  --toast-divider: rgba(250, 249, 245, .22);
+  --toast-action-hover: #FFFFFF;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --workbench-background: #191815;
+  --paper: #22211D;
+  --workbench-text: #EDEBE3;
+  --ink: var(--workbench-text);
+  --muted: #A09C91;
+  --secondary: var(--muted);
+  --line: #32302A;
+  --control-border: #444139;
+  --control-border-hover: #5D594E;
+  --control-background: #1D1C18;
+  --control-text: #EDEBE3;
+  --selection-background: #34312B;
+  --soft: #2B2924;
+  --accent: #B85C3B;
+  --accent-bright: #D98162;
+  --accent-hover: #C96A48;
+  --accent-ink: #E69678;
+  --accent-border: rgba(217, 129, 98, .34);
+  --accent-soft: rgba(184, 92, 59, .16);
+  --sun: #DEC082;
+  --sun-soft: rgba(222, 192, 130, .15);
+  --sun-ink: #1F190F;
+  --hover-tint: rgba(230, 150, 120, .10);
+  --focus-ring: #D97C5B;
+  --focus-halo: rgba(217, 124, 91, .24);
+  --scrim: rgba(0, 0, 0, .54);
+  --composer-background: #262420;
+  --done-ink: #7F7B71;
+  --done-fill: #C96A48;
+  --success: #8DA6C4;
+  --success-background: rgba(141, 166, 196, .14);
+  --success-border: rgba(141, 166, 196, .28);
+  --warning: #D9B66C;
+  --warning-background: rgba(217, 182, 108, .13);
+  --warning-border: rgba(217, 182, 108, .28);
+  --danger: #F08A80;
+  --danger-hover: #F5A097;
+  --danger-background: rgba(200, 77, 68, .16);
+  --danger-border: rgba(240, 138, 128, .34);
+
+  --rail-background: #141311;
+  --rail-surface: rgba(237, 235, 227, .07);
+  --rail-border: #2A2823;
+  --rail-text: #EDEBE3;
+  --rail-muted: #9A968B;
+  --rail-active-bg: #292722;
+  --rail-active-ink: var(--ink);
+  --rail-focus: #D97C5B;
+  --rail-amber: #DEC082;
+
+  --shadow-panel: 0 1px 3px rgba(0, 0, 0, .32), 0 0 0 1px rgba(255, 255, 255, .04);
+  --shadow-overlay: 0 22px 48px -12px rgba(0, 0, 0, .58), 0 0 0 1px rgba(255, 255, 255, .08);
+
+  --quick-shell-bg: rgba(29, 28, 24, .68);
+  --quick-shell-border-inset: rgba(255, 255, 255, .09);
+  --quick-shell-standalone-bg: rgba(29, 28, 24, .95);
+  --toast-background: #2E2C27;
+  --toast-text: #EDEBE3;
+  --toast-border: var(--control-border);
+  --toast-divider: rgba(237, 235, 227, .18);
+  --toast-action-hover: #FFFFFF;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --workbench-background: #191815;
+    --paper: #22211D;
+    --workbench-text: #EDEBE3;
+    --ink: var(--workbench-text);
+    --muted: #A09C91;
+    --secondary: var(--muted);
+    --line: #32302A;
+    --control-border: #444139;
+    --control-border-hover: #5D594E;
+    --control-background: #1D1C18;
+    --control-text: #EDEBE3;
+    --selection-background: #34312B;
+    --soft: #2B2924;
+    --accent: #B85C3B;
+    --accent-bright: #D98162;
+    --accent-hover: #C96A48;
+    --accent-ink: #E69678;
+    --accent-border: rgba(217, 129, 98, .34);
+    --accent-soft: rgba(184, 92, 59, .16);
+    --sun: #DEC082;
+    --sun-soft: rgba(222, 192, 130, .15);
+    --sun-ink: #1F190F;
+    --hover-tint: rgba(230, 150, 120, .10);
+    --focus-ring: #D97C5B;
+    --focus-halo: rgba(217, 124, 91, .24);
+    --scrim: rgba(0, 0, 0, .54);
+    --composer-background: #262420;
+    --done-ink: #7F7B71;
+    --done-fill: #C96A48;
+    --success: #8DA6C4;
+    --success-background: rgba(141, 166, 196, .14);
+    --success-border: rgba(141, 166, 196, .28);
+    --warning: #D9B66C;
+    --warning-background: rgba(217, 182, 108, .13);
+    --warning-border: rgba(217, 182, 108, .28);
+    --danger: #F08A80;
+    --danger-hover: #F5A097;
+    --danger-background: rgba(200, 77, 68, .16);
+    --danger-border: rgba(240, 138, 128, .34);
+
+    --rail-background: #141311;
+    --rail-surface: rgba(237, 235, 227, .07);
+    --rail-border: #2A2823;
+    --rail-text: #EDEBE3;
+    --rail-muted: #9A968B;
+    --rail-active-bg: #292722;
+    --rail-active-ink: var(--ink);
+    --rail-focus: #D97C5B;
+    --rail-amber: #DEC082;
+
+    --shadow-panel: 0 1px 3px rgba(0, 0, 0, .32), 0 0 0 1px rgba(255, 255, 255, .04);
+    --shadow-overlay: 0 22px 48px -12px rgba(0, 0, 0, .58), 0 0 0 1px rgba(255, 255, 255, .08);
+
+    --quick-shell-bg: rgba(29, 28, 24, .68);
+    --quick-shell-border-inset: rgba(255, 255, 255, .09);
+    --quick-shell-standalone-bg: rgba(29, 28, 24, .95);
+    --toast-background: #2E2C27;
+    --toast-text: #EDEBE3;
+    --toast-border: var(--control-border);
+    --toast-divider: rgba(237, 235, 227, .18);
+    --toast-action-hover: #FFFFFF;
+  }
+}
+
+:root[data-theme="dark"] :is(.ui-button-primary, .primary, .ui-button-danger, .danger-button) {
+  color: #FAF9F5;
+}
+:root[data-theme="dark"] :is(.ui-button-primary, .primary):hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+:root[data-theme="dark"] :is(.ui-button-danger, .danger-button) {
+  background: #B33E36;
+  border-color: #B33E36;
+}
+:root[data-theme="dark"] :is(.ui-button-danger, .danger-button):hover:not(:disabled) {
+  background: #9E322B;
+  border-color: #9E322B;
+}
+:root[data-theme="dark"] .ui-switch-thumb {
+  background: #FAF9F5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.ui-button-primary, .primary, .ui-button-danger, .danger-button) {
+    color: #FAF9F5;
+  }
+  :root:not([data-theme="light"]) :is(.ui-button-primary, .primary):hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+  :root:not([data-theme="light"]) :is(.ui-button-danger, .danger-button) {
+    background: #B33E36;
+    border-color: #B33E36;
+  }
+  :root:not([data-theme="light"]) :is(.ui-button-danger, .danger-button):hover:not(:disabled) {
+    background: #9E322B;
+    border-color: #9E322B;
+  }
+  :root:not([data-theme="light"]) .ui-switch-thumb {
+    background: #FAF9F5;
+  }
 }
 
 #toast {
-  background: #292824;
-  color: #FAF9F5;
+  background: var(--toast-background);
+  color: var(--toast-text);
+  border: 1px solid var(--toast-border);
 }
 
 #toast .icon {
@@ -61,11 +244,11 @@
 
 #toast button {
   color: var(--sun);
-  border-left-color: rgba(250, 249, 245, .22);
+  border-left-color: var(--toast-divider);
 }
 
 #toast button:hover {
-  color: #FFFFFF;
+  color: var(--toast-action-hover);
 }
 
 @media (prefers-reduced-transparency: reduce) {

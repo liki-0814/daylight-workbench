@@ -29,7 +29,7 @@ export async function run({ config, cwd, text, images = [], emit, signal }) {
   const rpc = new PiRPC(executable(config.path), [...isolated, '--system-prompt', quickInstructions], cwd);
   const done = Promise.withResolvers(); done.promise.catch(() => {});
   let failure;
-  rpc.onExit = error => done.reject(error);
+  rpc.onExit = error => done.reject(failure || error);
   const abort = () => { rpc.send({ type: 'abort' }); void rpc.close(); done.reject(new Error('已取消')); };
   signal.addEventListener('abort', abort, { once: true });
   rpc.onMessage = event => {

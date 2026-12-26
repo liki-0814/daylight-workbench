@@ -2,7 +2,7 @@ import path from 'node:path';
 import {UsageHistory} from './usage-history.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { readJson, writeJson, serial } from './store.js';
+import { readJson, writeJsonSync } from './store.js';
 import { mergeUsage } from './llm/usage.js';
 import { diagnosticError, protocolFor } from './contracts.js';
 import {GenerationSpeed,summarizeSpeeds} from './generation-speed.js';
@@ -57,7 +57,7 @@ export class RequestTrace {
     if (event.retries !== undefined) this.entry.retries = Math.max(this.entry.retries || 0, event.retries);
     if (['text', 'reasoning', 'tool_call'].includes(event.type)) this.observe({ content: !!(event.delta || event.name || event.argumentsDelta), toolCall: event.type === 'tool_call' });
     if (event.type === 'finish') this.observe({ finish: event.reason, finishReason: event.finishReason });
-    if (event.type === 'error') { this.observe({upstreamErrorStatus:event.upstreamErrorStatus,upstreamErrorCode:event.upstreamErrorCode});this.fail({ code: event.code }); this.entry.upstreamCode = this.entry.error.code; }
+    if (event.type === 'error') { this.observe({upstreamErrorStatus:event.upstreamErrorStatus,upstreamErrorCode:event.upstreamErrorCode});this.fail(event); this.entry.upstreamCode = this.entry.error.code; }
   }
   fail(error, outcome = 'failed') {
     this.entry.outcome = outcome;
@@ -78,8 +78,11 @@ export class RequestTrace {
   }
 }
 
+const pending = new Set();
+process.on('exit', () => { for (const records of pending) records.flushSync(); });
+
 export class RequestRecords {
-  constructor(file, rows) { this.file = file; this.rows = rows.slice(-1000); this.write = serial(); this.error = ''; }
+  constructor(file, rows) { this.file = file; this.rows = rows.slice(-1000); this.error = ''; }
   static async load(file) {
     const rows = await readJson(file, []);
     if (!Array.isArray(rows)) throw new Error('用量记录无效，原文件已保留');
@@ -87,13 +90,24 @@ export class RequestRecords {
     records.history=await UsageHistory.load(path.join(path.dirname(file),'usage-history.json'),rows);
     return records;
   }
-  async append(row) {
+  append(row) {
     this.rows = [...this.rows, row].slice(-1000);
-    const snapshot=this.rows;
-    await this.write(async () => {
-      try { await this.history?.append(row); await writeJson(this.file, snapshot); this.history?.checkpoint(snapshot); this.error = this.history?.error || ''; }
-      catch { this.error = '请求记录保存失败，请检查数据目录权限'; }
-    });
+    pending.add(this);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flushSync(), 3000).unref();
+    this.history?.append(row);
+    this.error ||= this.history?.error || '';
+  }
+  flushSync() {
+    if (!pending.has(this)) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      writeJsonSync(this.file, this.rows, 0);
+      this.history?.checkpoint(this.rows);
+      pending.delete(this);
+      this.error = this.history?.error || '';
+    } catch { this.error = '请求记录保存失败，请检查数据目录权限'; }
   }
   query({ source, model, outcome, limit = 100 } = {}) {
     const filtered = this.rows.filter(r => (!source || r.provider === source) && (!model || r.model === model) && (!outcome || r.outcome === outcome));
@@ -102,7 +116,7 @@ export class RequestRecords {
   setModelCatalog(source,models) {
     this.history?.setModelCatalog(source,models);
   }
-  async close() { await this.write(() => {}); await this.history?.close(); }
+  async close() { this.flushSync(); pending.delete(this); await this.history?.close(); }
   statistics(query={}) { if(!this.history)throw Object.assign(Error('历史统计未启用'),{status:503});return this.history.report(query,this.rows); }
   speeds(source, revision) { return summarizeSpeeds(this.rows, source, revision); }
   frequencies(source, revision) {

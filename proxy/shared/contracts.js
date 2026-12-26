@@ -24,9 +24,23 @@ const errorHints = {
   upstream: '请检查来源状态，或稍后重试',
 };
 
+const routeHints = {
+  source_disabled: '模型来源已停用或移除，请启用对应来源',
+  source_unavailable: '模型来源异常，请检查登录状态与网络',
+  catalog_not_ready: '模型目录尚未就绪，请刷新目录后重试',
+  model_disabled: '模型已停用或未参与路由，请检查模型和路由设置',
+  unknown_model: '模型不存在，请检查模型名称',
+};
+export function modelNotFound(reason) {
+  return Object.assign(new Error(routeHints[reason]), { code: 'model_not_found', status: 400, reason });
+}
+
 export function diagnosticError(error) {
   const upstreamCode = error.code ?? error.cause?.code;
   const details = safeErrorDetails(error);
+  if (upstreamCode === 'model_not_found' && Object.hasOwn(routeHints, error.reason)) {
+    return { category: 'model', code: upstreamCode, status: error.status, reason: error.reason, hint: routeHints[error.reason] };
+  }
   const category = details.reason || upstreamCode === 'invalid_tool_sequence' ? 'parameters' : classifyError({ code: upstreamCode, status: error.status, name: error.name });
   const code = typeof upstreamCode === 'string' && /^[a-zA-Z0-9_.-]{1,80}$/.test(upstreamCode) ? upstreamCode : undefined;
   return { category, code, status: error.status, hint: details.summary || (upstreamCode === 'invalid_tool_sequence' ? '请修复工具调用历史；直接重试相同历史无法恢复' : errorHints[category]), ...details };

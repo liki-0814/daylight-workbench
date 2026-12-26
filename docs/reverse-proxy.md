@@ -195,7 +195,7 @@ Copilot Messages 和直接连接 `https://api.anthropic.com` 的自定义 Messag
 
 模型路由的“全部模型”和“多个来源”仅显示已启用模型。启用状态与连接可用性分别记录；连接失败的已启用模型保留在列表中，显示失败标记与“重试”，重试仅检测该模型的失败来源，保留可用备用来源。
 
-模型控件统一显示上下文、最大输出、上游默认和支持的推理强度。上下文提供不超过模型最高容量的 256k、353k、500k、1000k，默认选最高值；实际最高值不在预设内时也保留。最大输出使用独立输出档位，按真实输出上限筛选。未知上限显示“上游未提供”。支持 Fast 才显示同一个 Fast 开关，Codex 对应 priority，Qoder 对应原生 Fast；Grok 的独立 Fast 模型保持独立。
+模型控件统一显示上下文、最大输出、上游默认和支持的推理强度。模型信息一行只列上下文、最大输出、默认强度和思考档位，上游没给的上下文和最大输出直接省略，不再写“未提供（Pi 默认）”。上下文提供不超过模型最高容量的 256k、353k、500k、1000k，默认选最高值；实际最高值不在预设内时也保留。最大输出使用独立输出档位，按真实输出上限筛选。未知上限的下拉显示“上游未提供”且不可选。支持 Fast 才显示同一个 Fast 开关，Codex 对应 priority，Qoder 对应原生 Fast；Grok 的独立 Fast 模型保持独立。
 
 上下文和最大输出选择保存的是有效客户端模型容量，Pi 一键配置从同一份目录读取。原始能力上限另行保留，降低选择后仍可恢复最高值。页面没有独立的请求输出预算输入框，客户端显式请求参数继续沿用已有协议规则。Custom 控件保存在编辑草稿中，保存整个来源后才生效，逐 Key 模型权限不互相复制。
 
@@ -207,7 +207,21 @@ Pi 跟随可见来源中启用并参与路由的模型。目录临时失败时�
 
 `GET /api/proxy/sources` 区分目录检查与已观察的生成、流式、工具调用。成功记录只证明已观察结果，不能保证所有模型和协议能力相同。切换本机账号后需刷新登录；来源标识或配置改变后，旧记录不作为当前配置的验证证据。
 
-`GET /api/proxy/requests` 统一查询原生转发和协议转换，按来源、模型与结果筛选，包含阶段耗时、实际 HTTP 状态、上游模型、结束原因 `finishReason` 与已返回用量。`finishReason` 只在上游明确返回结束原因时出现，原样保存上游字段（Chat 的 `finish_reason`、Messages 的 `stop_reason`、Responses 的 `incomplete_details.reason`），收到即记录，之后断流也保留；上游未返回时该字段缺省，不填推断值。`outcome` 口径不变。记录沿用 `qoder/usage.json`，保留最近 1000 条并兼容历史格式；只保存诊断元数据，不保存提示词、响应正文、工具参数或凭据。状态与记录查询不触发上游探测或推理。并行工具历史的 502 根因与回归记录见 [中转架构](proxy-architecture.md#问题记录并行工具历史导致-qoder-502)。
+`GET /api/proxy/requests` 统一查询原生转发和协议转换，按来源、模型与结果筛选，包含阶段耗时、实际 HTTP 状态、上游模型、结束原因 `finishReason` 与已返回用量。`finishReason` 只在上游明确返回结束原因时出现，原样保存上游字段（Chat 的 `finish_reason`、Messages 的 `stop_reason`、Responses 的 `incomplete_details.reason`），收到即记录，之后断流也保留；上游未返回时该字段缺省，不填推断值。`outcome` 口径不变。
+
+失败记录带 `error`。`upstreamMessage` 是上游错误正文里能直接给人看的那句话，最多 400 字符，上游返回纯文本正文时也能读到；看起来像 HTML 或 JSON、base64 图片、带账号密码的地址、含凭据的内容一律不记。`reason` 和 `summary` 是已知错因（工具结果顺序、上下文超长、图片无效、参数不支持）的分类和中文说明，`param`、`upstreamRequestId` 只在格式安全时保留。网关返回给客户端的错误体和流式 `event: error` 帧带同一份 `upstreamMessage`。
+
+记录沿用 `qoder/usage.json`，保留最近 1000 条并兼容历史格式。新记录先留在内存，约 3 秒合并写一次（紧凑 JSON，原子替换）；正常停止代理、关闭服务或进程退出时立即落盘，强杀进程最多丢最近几秒。只保存诊断元数据，不保存提示词、响应正文、工具参数或凭据。状态与记录查询不触发上游探测或推理。并行工具历史的 502 根因与回归记录见 [中转架构](proxy-architecture.md#问题记录并行工具历史导致-qoder-502)。
+
+路由找不到可用模型时返回 400、`code: model_not_found`，并在 `reason` 里说明卡在哪一步，`hint` 就是给用户看的修复建议。这类错误不会触发备用来源重试。
+
+| reason | 卡在哪 | hint |
+| --- | --- | --- |
+| `source_disabled` | 路由上的来源都停用或已移除 | 模型来源已停用或移除，请启用对应来源 |
+| `source_unavailable` | 来源都在，但读取目录全部失败 | 模型来源异常，请检查登录状态与网络 |
+| `catalog_not_ready` | 来源正常，但目录还是空的 | 模型目录尚未就绪，请刷新目录后重试 |
+| `model_disabled` | 模型在目录里，但被停用或没参与路由 | 模型已停用或未参与路由，请检查模型和路由设置 |
+| `unknown_model` | 目录里有模型，但没有这个名字 | 模型不存在，请检查模型名称 |
 
 ## 被动生成速度
 
@@ -232,7 +246,11 @@ Chat Completions 和 Responses 的正文、可见推理及工具参数增量附�
 
 不足 40 token 的样本、比例超出 0.25–4 倍的异常样本、失败/取消/截断、缺失最终计数及仅有上游估算的请求不参与学习。上游声明隐藏推理用量而流中未见推理文本或仅提供思考摘要时也跳过，避免把隐藏思考预算误当作正文分词差异。原生 Messages 也可提供学习样本，但不改变其输出协议或添加估算 usage。不同语言、工具密度和思考内容仍会造成误差，学习目标是降低同类请求的系统偏差，不能保证每条请求都更准。Pi 的代理 usage 已应用校准，`tps-cjk` 直接读取该值，避免再乘本地系数。
 
-`useProviderTokens` 是 `pi-token-speed` 的设置，不是通用 API 参数。Pi 1.4 的 Responses 适配器只在终止事件读取 usage，需要加载仓库内的 `integrations/pi/daylight-streaming-usage.js` 扩展，将中间 usage 写入 Pi 的实时消息。该扩展仅作用于 `daylight` provider 的 `openai-responses`，不替换 Pi 适配器或更改模型协议；Pi 自带逻辑处理最终真实计数。可复制到 `~/.pi/agent/extensions/daylight-streaming-usage.js`，在 `tokenSpeed.providerOverrides.daylight` 中设置 `useProviderTokens: true`，然后在 Pi 中执行 `/reload`。Chat Completions 适配器可直接读取每个增量上的 usage。
+`useProviderTokens` 是 `pi-token-speed` 的设置，不是通用 API 参数。Pi 1.4 的 Responses 适配器只在终止事件读取 usage，需要加载仓库内的 `integrations/pi/daylight-streaming-usage.js` 扩展，把中间 usage 写进 Pi 的实时消息。该扩展仅作用于 `daylight` provider 的 `openai-responses`，不替换 Pi 适配器或更改模型协议；Pi 自带逻辑处理最终真实计数。Chat Completions 适配器可直接读取每个增量上的 usage，不需要这个扩展。
+
+「一键同步 Pi」和自动同步会顺手把这件事做完，不用手动复制：扩展写到 `~/.pi/agent/extensions/daylight-streaming-usage.js`（设置了 `PI_CODING_AGENT_DIR` 就写到它下面），同时在 `settings.json` 的 `tokenSpeed.providerOverrides.daylight` 里打开 `useProviderTokens: true`，其他 provider 的覆盖和 `daylight` 下已有的其他字段原样保留。写完需要在 Pi 里执行 `/reload` 才会生效。
+
+同步预览的 `changes` 会多出一条 `extensions/daylight-streaming-usage.js`，状态是新增、需要更新（现有文件内容不同，会被替换）或已接入，`streamingUsage` 字段给出文件路径、状态和 `useProviderTokens`。自动同步发现扩展被外部改过就暂停，提示查看变更后手动同步确认；从旧版本升级上来、扩展已存在但内容不是内置那份时同样暂停，不会静默覆盖。恢复上次备份会把扩展还原成接入前的内容，扩展被外部改过时拒绝恢复并保留备份。
 
 验证本机 Pi 适配器和 agent 事件链路（合成流，不发真实请求、不修改个人配置）：
 
@@ -259,6 +277,8 @@ AGY 独立 OAuth 的端点、scope、回调和项目发现参考 [CLIProxyAPI �
 ## 使用统计
 
 「反向代理 → 使用统计」提供请求次数、真实 Token、按输入 Token 加权的缓存命中率和请求成功率，支持日期、来源、模型筛选，以及每日趋势与分布联动。手动测试不计入；取消、超时、失败及未知状态分别计数，成功率排除取消和未知状态。Token 缺失或估算不补为零，页面显示真实用量覆盖率；缓存属于输入、思考属于输出，细分项不重复累加。
+
+页面底部有「最近请求」明细：按时间倒序列出最近 40 条请求的时间、模型、来源、通路、耗时和结果。通路写明是直通、转换还是适配，以及上游用的是 Chat、Responses 还是 Messages。结果列显示完成、截断、已取消、超时、失败或未知，异常行同时给出 HTTP 状态码、`finishReason` 或错误代码，下一行显示上游可读消息或已知错因说明。勾选「仅看异常」只留有错误、结果不是完成或状态码不在 2xx 的请求。列表随统计页每 30 秒刷新，也可以单独点刷新；读取失败时保留上一份记录并提示。数据来自 `GET /api/proxy/requests?limit=40`，只读本机记录，不发探测或推理。
 
 按日、实际来源和来源模型聚合的数字保存在数据目录的 `qoder/usage-history.json`，永久保留，不保存提示词、输出正文或新增的逐条请求明细。现有短期诊断记录继续供 TPS 和调用频次排序使用。首次启用只回填当前仍保留的记录，并显示持续统计起点；早期缺失数据无法恢复。每次可查询最多 366 天，永久保存不受查询范围限制。统计时区在首次创建时固定，后续按相同时区归属日期。统计写入合并为约 3 秒一次的原子写；正常停止代理、退出进程（含 SIGTERM）会立即落盘，强杀进程最多丢失最近几秒，重启时由保留的最近 1,000 条记录补回，不会重复计数。
 

@@ -70,7 +70,7 @@ test('backend detection only reports Pi and rejects a directory as an executable
   assert.equal(resolveRoute('/core/ai-backends.js', 'GET').file, '../core/ai-backends.js');
 });
 
-test('quick answers reject per-request overrides and never dispatch an injected non-Pi backend', async () => {
+test('quick answers reject invalid model overrides and never dispatch an injected non-Pi backend', async () => {
   let received;
   const store = { settings: { backend: 'codex', pi } };
   const run = async args => { received = args; args.emit({ type: 'activity', text: 'Pi 将重试' }); };
@@ -79,8 +79,8 @@ test('quick answers reject per-request overrides and never dispatch an injected 
     assert.throws(() => quick.start({ text: 'blocked' }), /仅支持 Pi/);
     assert.equal(received, undefined);
     store.settings.backend = 'pi';
-    assert.throws(() => quick.start({ backend: 'pi', text: 'hello' }), /设置中统一选择/);
-    assert.throws(() => quick.start({ model: 'local/other', text: 'hello' }), /设置中统一选择/);
+    assert.throws(() => quick.start({ backend: 'pi', text: 'hello' }), /仅支持 Pi/);
+    assert.throws(() => quick.start({ model: 'invalid', text: 'hello' }), /Pi 模型/);
     const result = quick.start({ text: 'hello' });
     assert.equal(result.backend, 'pi');
     assert.equal(quick.get(result.id).activity, 'Pi 将重试');
