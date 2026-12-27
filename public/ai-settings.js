@@ -51,7 +51,8 @@ export function mountAISettings(root, getToken) {
 
   function mountForm(saved) {
     const form = document.createElement('form');
-    let models = [], detection, saving = false, revision = 0, catalogState = 'loading';
+    let models = [], detection, saving = false, revision = 0, catalogState = 'loading', savedTimer;
+    const clearSaved = () => { clearTimeout(savedTimer); savedTimer = undefined; };
     let selectedModel = saved.model || '', selectedEffort = saved.effort || '';
     const hasValidModel = () => catalogState === 'ready' && Boolean(selectedModel) && models.some(m => m.id === selectedModel);
     const hasInvalidModel = () => models.length > 0 && Boolean(selectedModel) && !hasValidModel();
@@ -118,6 +119,7 @@ export function mountAISettings(root, getToken) {
 
     async function discover(force) {
       cancelDetection();
+      clearSaved();
       const controller = new AbortController();
       detection = controller;
       catalogState = 'loading';
@@ -153,6 +155,7 @@ export function mountAISettings(root, getToken) {
     refresh.addEventListener('click', () => void discover(true));
     path.addEventListener('input', () => {
       cancelDetection();
+      clearSaved();
       models = [];
       catalogState = 'stale-path';
       path.placeholder = '自动检测本机 Pi';
@@ -171,6 +174,7 @@ export function mountAISettings(root, getToken) {
       } else if (input.name === 'effort') {
         selectedEffort = input.value;
       }
+      clearSaved();
       revision++;
       status.textContent = hasInvalidModel() ? '' : '有未保存的修改';
     });
@@ -180,13 +184,15 @@ export function mountAISettings(root, getToken) {
       const effort = currentEfforts().includes(selectedEffort) ? selectedEffort : '';
       const pi = { path: path.value, model: selectedModel, effort };
       const submitted = revision;
+      clearSaved();
       saving = save.disabled = refresh.disabled = true;
       try {
         await api('settings', { backend: piBackend.id, pi });
         if (revision === submitted) {
           revision = 0;
           selectedEffort = effort;
-          status.textContent = '已保存，下次快捷问答生效';
+          status.textContent = '已保存';
+          savedTimer = setTimeout(() => { if (revision === 0 && !saving && status.textContent === '已保存') status.textContent = ''; }, 2500);
         }
       } catch (error) {
         if (revision === submitted) status.textContent = error.message;

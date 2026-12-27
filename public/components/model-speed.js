@@ -1,6 +1,6 @@
 import { esc } from './html.js';
 
-export function renderModelSpeed(model){return `<p class="proxy-hint ui-model-speed" data-model-speed="${esc(model.id)}" data-speed-upstream="${esc(model.upstreamId||model.id)}">生成速度：等待实际请求</p>`;}
+export function renderModelSpeed(model){return `<p class="proxy-hint ui-model-speed" data-model-speed="${esc(model.id)}" data-speed-upstream="${esc(model.upstreamId||model.id)}"></p>`;}
 export function sortModelsByFrequency(models,getUsage){
  const count=model=>[...new Set(model.usageSources||[model.source])].reduce((total,source)=>{
   const rows=getUsage(source);
@@ -11,7 +11,7 @@ export function sortModelsByFrequency(models,getUsage){
 export function updateModelSpeeds(root,stats=[],{stale=false,loading=false}={}){
  for(const element of root.querySelectorAll('[data-model-speed]')){
   const groups=stats.filter(row=>(row.model===element.dataset.modelSpeed||row.upstreamModel===element.dataset.speedUpstream||row.model===element.dataset.speedUpstream)&&Number.isFinite(row.tokensPerSecond)&&row.samples>0),latest=groups[0];
-  if(!latest){element.textContent=stale?'生成速度：统计暂时不可用':loading?'生成速度：正在读取统计…':'生成速度：等待实际请求';element.removeAttribute('title');continue;}
+  if(!latest){element.textContent=stale?'生成速度：统计暂时不可用':loading?'生成速度：正在读取统计…':'';element.removeAttribute('title');continue;}
   const number=(value,digits=1)=>value.toLocaleString(undefined,{maximumFractionDigits:digits});
   const label=row=>`${number(row.tokensPerSecond)} tok/s${Number.isFinite(row.firstContentMs)&&row.firstContentMs>=0?' · 首次输出 '+number(row.firstContentMs/1000,2)+'s':''} · 最近 ${row.samples} 次${row.effort&&row.effort!=='auto'?' · '+row.effort:''}${row.tier&&row.tier!=='auto'?' · '+row.tier:''}${row.estimated?' · 估算':''}${row.timing==='upstream'?' · 含首包等待':''}`;
   element.textContent='生成速度：'+label(latest)+(stale?' · 暂未更新':'');

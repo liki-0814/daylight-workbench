@@ -57,9 +57,11 @@ test('hide, rapid reopen and tab visibility cancel stale work and resume without
 test('shared display keeps unknown latency missing, exposes estimates and never confuses models',()=>{
  const row={dataset:{modelSpeed:'public',speedUpstream:'actual'},removeAttribute(name){delete this[name];}},root={querySelectorAll:()=>[row]};
  const actual={model:'public',upstreamModel:'actual',tokensPerSecond:42.6,lastTokensPerSecond:43,samples:20,firstContentMs:1250,effort:'high',tier:'priority',timing:'stream',updatedAt:'2026-10-27T08:30:00Z'};
- updateModelSpeeds(root,[{...actual,model:'other',upstreamModel:'other'}]);assert.match(row.textContent,/等待实际请求/);
+ assert.match(renderModelSpeed({id:'public',upstreamId:'actual'}),/data-speed-upstream="actual"><\/p>$/);
+ updateModelSpeeds(root,[{...actual,model:'other',upstreamModel:'other'}]);assert.equal(row.textContent,'');
  updateModelSpeeds(root,[actual]);assert.match(row.textContent,/42.6 tok\/s/);assert.match(row.textContent,/首次输出 1.25s/);assert.match(row.textContent,/20 次.*high.*priority/);assert.match(row.title,/最近一次 43 tok\/s/);
  updateModelSpeeds(root,[{...actual,firstContentMs:undefined,estimated:true,timing:'upstream'}],{stale:true});assert.doesNotMatch(row.textContent,/首次输出/);assert.match(row.textContent,/估算.*含首包等待.*暂未更新/);
+ updateModelSpeeds(root,[]);assert.equal(row.textContent,'');assert.equal(row.title,undefined);
  updateModelSpeeds(root,[],{loading:true});assert.match(row.textContent,/正在读取/);assert.equal(row.title,undefined);
  updateModelSpeeds(root,[],{stale:true});assert.match(row.textContent,/暂时不可用/);
  assert.match(renderModelSpeed({id:'<"',upstreamId:'actual'}),/&lt;&quot;/);

@@ -75,6 +75,7 @@ test('Pi preview is read-only, shows real metadata and never exposes keys or mod
 test('Pi fully replaces Daylight with the complete catalog, removes stale definitions and preserves other providers/settings', async t => {
   const f = await fixture(t);
   const result = await apply(f.pi, {}), saved = await f.json('models');
+  assert.equal(result.removed, 1); assert.equal(result.message, '已同步 2 个模型，移除 1 个旧模型');
   assert.equal(result.count, 2); assert.deepEqual(saved.providers.other, f.models.providers.other);
   assert.deepEqual(saved.providers.daylight.models.map(m => m.id), ['a', 'b']);
   assert.equal(saved.providers.daylight.models[0].api, 'openai-responses');
@@ -195,7 +196,8 @@ test('failed second-file writes roll back the first file and preserve the origin
 });
 test('first-time import and restore preserve absent files rather than creating empty settings', async t => {
   const f = await fixture(t); await rm(f.piDir, { recursive: true });
-  await apply(f.pi, {});
+  const result = await apply(f.pi, {});
+  assert.equal(result.removed, 0); assert.equal(result.message, '已同步 2 个模型');
   assert.deepEqual(await f.json('settings'), speed);
   const file = path.join(f.piDir, extension);
   assert.equal(await readFile(file, 'utf8'), await readFile(new URL('../integrations/pi/daylight-streaming-usage.js', import.meta.url), 'utf8'));
@@ -212,7 +214,8 @@ test('Pi speed sync preserves other overrides and restores an existing extension
   settings.tokenSpeed.providerOverrides.daylight.useProviderTokens = true;
   assert.deepEqual(await f.json('settings'), settings);
   assert.match(await readFile(file,'utf8'), /export default function daylightStreamingUsage/);
-  assert.equal((await apply(f.pi, {}, 'repeat')).unchanged, true);
+  const repeat = await apply(f.pi, {}, 'repeat');
+  assert.equal(repeat.unchanged, true); assert.equal(repeat.message, '已是最新');
   await f.pi.restore();
   assert.equal(await f.text('settings'), before);
   assert.equal(await readFile(file,'utf8'), 'previous');
@@ -353,7 +356,9 @@ test('a failed source keeps its models while healthy additions, metadata and pri
  const result=await f.pi.autoSync();assert.equal(result.ok,true);assert.equal(result.partial,true);assert.equal(result.retained,1);assert.equal(result.count,4);
  const saved=(await f.json('models')).providers.daylight.models;assert.deepEqual(saved.map(m=>m.id),['a','new','incomplete','b']);assert.equal(saved[0].contextWindow,512000);assert.deepEqual(saved[0].cost,changed.cost);assert.deepEqual(saved[3],before.providers.daylight.models.find(m=>m.id==='b'));assert.equal(await f.text('settings'),settings);
  const afterSync=JSON.parse(await readFile(syncPath,'utf8'));assert.deepEqual(afterSync.modelOverrides,sync.modelOverrides);assert.match(afterSync.warning,/目录读取失败/);assert.equal(afterSync.error,'');
- assert.equal((await apply(f.pi,{},'partial-manual')).unchanged,true);
+ assert.ok(result.message.includes(afterSync.warning));
+ const partial=await apply(f.pi,{},'partial-manual');
+ assert.equal(partial.unchanged,true);assert.equal(partial.message,afterSync.warning);
  assert.equal((await f.pi.autoSync()).unchanged,true);
  await f.pi.restore();assert.deepEqual(await f.json('models'),before);assert.equal(await f.text('settings'),settings);
 });

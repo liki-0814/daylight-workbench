@@ -9,9 +9,9 @@ export const repositoryURL = 'https://github.com/liki-0814/daylight-workbench';
 const releasePrefix = `${repositoryURL}/releases/`;
 const safeHref = value => typeof value === 'string' && value.startsWith(releasePrefix) ? value : '';
 export const updateModes = [
-  { value: 'notify', label: '仅提醒', note: '发现新版本时只在更新页和侧栏提醒，由你决定何时下载和安装。' },
-  { value: 'download-quit', label: '退出时安装', note: '自动下载并校验；下次退出 Daylight 时静默安装，下次启动即是新版本。' },
-  { value: 'download-prompt', label: '下载并提示重启', note: '自动下载并校验；准备好后询问是否立即重启（有代理请求或临时问答在进行时不会打扰）。' },
+  { value: 'notify', label: '仅提醒' },
+  { value: 'download-quit', label: '退出时安装' },
+  { value: 'download-prompt', label: '下载并提示重启' },
 ];
 const releaseStatusText = {
   available: report => `发现新版本 ${report.latest?.version || ''}`.trim(),
@@ -92,7 +92,6 @@ export function updateMarkup({ release = null, updater = null, checking = false,
 
   const live = `<div class="update-live" role="status" aria-live="polite" data-update-live>${working ? `<span data-update-progress-text>${esc(progressText(updater))}</span><div data-update-progress></div>` : phase === 'ready' ? `<span>${esc(staged?.version || '')} 已下载并通过校验，重启后完成更新</span>` : ''}</div>`;
   const mode = updater?.mode || 'notify';
-  const note = updateModes.find(item => item.value === mode)?.note || '';
   const supported = updater?.supported === true;
   const sourceLink = `<a href="${repositoryURL}" target="_blank" rel="noreferrer">liki-0814/daylight-workbench</a>`;
   const signing = ({ 'self-signed': '自签名发布证书', 'ad-hoc': '临时签名', developer: '开发者签名', unsigned: '未签名' })[updater?.current?.signing];
@@ -121,11 +120,11 @@ export function updateMarkup({ release = null, updater = null, checking = false,
         <section class="settings-panel" aria-label="自动更新">
           ${sectionHeading({title:'自动更新',className:'settings-heading'})}
           <div class="update-mode">${segmentedControl({ id: 'update-mode', label: '自动更新方式', value: mode, options: updateModes.map(item => ({ value: item.value, label: item.label, disabled: !supported && item.value !== 'notify' })) })}</div>
-          <p class="update-mode-note" data-update-mode-note>${esc(supported ? note : (updater?.message || '网页版只能检查新版本。'))}</p>
+          <p class="update-mode-note" data-update-mode-note>${esc(supported ? '' : (updater?.message || '网页版只能检查新版本。'))}</p>
         </section>
         <section class="settings-panel" aria-label="更新说明">
           ${sectionHeading({title:'更新说明',className:'settings-heading'})}
-          ${latest?.body ? `<div class="update-notes" data-update-notes>${notesHtml || `<p>${esc(latest.notes)}</p>`}</div>` : `<p class="update-empty" data-update-notes-empty>${latest ? '该发布没有填写说明。' : '有新的正式发布后，完整说明会显示在这里。'}</p>`}
+          ${latest?.body ? `<div class="update-notes" data-update-notes>${notesHtml || `<p>${esc(latest.notes)}</p>`}</div>` : '<p class="update-empty" data-update-notes-empty>暂无更新说明</p>'}
         </section>
       </div>
     </div>`;

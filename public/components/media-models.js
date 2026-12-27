@@ -17,7 +17,8 @@ export function createMediaModels({ source, load, save, appearance = 'line' }) {
   const button = root.querySelector('[data-refresh-media]'), list = root.querySelector('[data-media-list]'), message = root.querySelector('[data-media-message]');
   const pins = new Map();
   const stopTabReturn = onTabReturn(() => { if (visible && !saving) regroupPins(pins, paint); });
-  let models = [], snapshot, loaded = false, available = false, loading = false, saving = false, visible = false, version = 0;
+  let models = [], snapshot, loaded = false, available = false, loading = false, saving = false, visible = false, version = 0, savedTimer;
+  const clearSaved = () => { clearTimeout(savedTimer); savedTimer = undefined; };
   function setBusy(value) { list.querySelectorAll('[data-media-model]').forEach(input => { input.disabled = value; }); list.setAttribute('aria-busy', String(value)); }
   function paint(open = list.querySelector('.proxy-disabled-models')?.open || false) { list.innerHTML = mediaRowsHtml(models, { open, pins }); }
   async function refresh(force = false) {
@@ -25,6 +26,7 @@ export function createMediaModels({ source, load, save, appearance = 'line' }) {
     const current = version;
     loading = true;
     setBusy(true);
+    clearSaved();
     message.textContent = loaded ? '正在刷新图像与视频…' : '正在获取图像与视频…';
     setRefreshState(button, { loading: true });
     let retry = false;
@@ -53,7 +55,7 @@ export function createMediaModels({ source, load, save, appearance = 'line' }) {
     const input = event.target.closest('[data-media-model]');
     if (!input || saving) return;
     const original = models.find(model => model.id === input.dataset.mediaModel), current = version, value = input.checked;
-    saving = true; setBusy(true); setRefreshState(button, { disabled: true }); message.textContent = '正在保存…';
+    saving = true; setBusy(true); setRefreshState(button, { disabled: true }); clearSaved(); message.textContent = '正在保存…';
     try {
       const result = await save({ id: original.id, field: 'enabled', value });
       if (current !== version) return;
@@ -61,6 +63,7 @@ export function createMediaModels({ source, load, save, appearance = 'line' }) {
       models = result.models; snapshot = result; pinToggle(pins, original.id, !value);
       repaintKeepingControl(list, `[data-media-model="${CSS.escape(original.id)}"]`, () => paint(), { focus: restoreFocus });
       message.textContent = '已保存';
+      savedTimer = setTimeout(() => { if (current === version && !loading && !saving && message.textContent === '已保存') message.textContent = ''; }, 2500);
     } catch (error) {
       if (current === version) { input.checked = original.enabled !== false; message.textContent = error.message || '保存失败，请重试'; }
     } finally {
@@ -69,7 +72,7 @@ export function createMediaModels({ source, load, save, appearance = 'line' }) {
   });
   button.addEventListener('click', () => { void refresh(true); });
   return { element: root, setVisible(value) { visible = value; if (value) { regroupPins(pins, paint); void refresh(); } }, refresh,
-    reset() { pins.clear(); version++; loading = false; saving = false; loaded = false; available = false; snapshot = undefined; models = []; root.hidden = true; list.replaceChildren(); list.setAttribute('aria-busy', 'false'); message.textContent = ''; setRefreshState(button); },
-    dispose() { version++; visible = false; stopTabReturn(); }
+    reset() { clearSaved(); pins.clear(); version++; loading = false; saving = false; loaded = false; available = false; snapshot = undefined; models = []; root.hidden = true; list.replaceChildren(); list.setAttribute('aria-busy', 'false'); message.textContent = ''; setRefreshState(button); },
+    dispose() { clearSaved(); version++; visible = false; stopTabReturn(); }
   };
 }

@@ -282,7 +282,7 @@ function render() {
   const doneSearchHint = query && doneCount > 0
     ? `<div class="task-done-search-hint"><span>另有 ${doneCount} 项已完成任务匹配当前搜索</span>${actionButton({ variant: 'text', label: '查看已完成', attrs: { 'data-action': 'open-done', 'data-done-source': 'search-hint' } })}</div>`
     : '';
-  const summaryParts = query ? `找到 ${openCount} 项待办` : `${openCount} 项待办${!singleScope && groups.length > 1 ? `，分布在 ${groups.length} 个分组` : ''}`;
+  const summaryParts = query ? `找到 ${openCount} 项待办` : `${openCount} 项待办`;
   const focusTarget = taskFocusTarget() || heldTaskFocus;
   const savedScrollY = window.scrollY;
   const quickDestination = currentProject?.name || '未归类';
@@ -461,10 +461,10 @@ function renderDialog() {
     const isTask = modal.kind === 'task';
     const item = (isTask ? state.tasks : state.projects).find(item => item.id === modal.id);
     const count = isTask ? 0 : state.tasks.filter(t => t.projectId === modal.id).length;
-    dialog.innerHTML = `<form id="delete-form"><div class="dialog-header"><h2 id="dialog-title">确认删除${isTask ? '这项任务' : '这个项目'}？</h2>${button('close', '关闭', 'close')}</div><div class="form-body"><p class="delete-name">${esc(isTask ? item?.title : item?.name)}</p><p class="field-note">${isTask ? '可在删除后的提示中撤销。' : `将同时删除项目下全部 ${count} 项任务（包括已完成任务）。不会删除本地目录或文件。可在删除后的提示中撤销。`}</p></div><div class="dialog-footer">${actionButton({label:'取消',attrs:{'data-action':'close',autofocus:true}})}${actionButton({variant:'danger',label:isTask?'确认删除任务':count?`删除项目及 ${count} 项任务`:'确认删除项目',attrs:{type:'submit'}})}</div></form>`;
+    dialog.innerHTML = `<form id="delete-form"><div class="dialog-header"><h2 id="dialog-title">确认删除${isTask ? '这项任务' : '这个项目'}？</h2>${button('close', '关闭', 'close')}</div><div class="form-body"><p class="delete-name">${esc(isTask ? item?.title : item?.name)}</p>${!isTask && count ? `<p class="field-note">同时删除下属 ${count} 项任务，不影响本地目录。</p>` : ''}</div><div class="dialog-footer">${actionButton({label:'取消',attrs:{'data-action':'close',autofocus:true}})}${actionButton({variant:'danger',label:isTask?'确认删除任务':count?`删除项目及 ${count} 项任务`:'确认删除项目',attrs:{type:'submit'}})}</div></form>`;
   } else if (modal.type === 'project') {
     const p = state.projects.find(p => p.id === modal.id);
-    dialog.innerHTML = `<form id="project-form"><div class="dialog-header"><div><h2 id="dialog-title">${p ? '编辑项目' : '新建项目'}</h2></div>${button('close', '关闭', 'close')}</div><div class="form-body"><label>项目名称<input name="name" required maxlength="200" placeholder="输入项目名称" value="${esc(p?.name || '')}" autofocus></label><label>本地项目目录 <span>选填</span><input name="path" maxlength="1000" placeholder="/Users/…" value="${esc(p?.path || '')}"></label><p class="field-note">目录仅作为关联信息，不会自动读取其中的文件。</p></div><div class="dialog-footer">${p ? actionButton({variant:'text',className:'danger-link',label:'删除项目',attrs:{'data-action':'delete-project','data-id':p.id}}) : ''}<div class="footer-actions">${actionButton({label:'取消',attrs:{'data-action':'close'}})}${actionButton({variant:'primary',label:p?'保存修改':'创建项目',attrs:{type:'submit'}})}</div></div></form>`;
+    dialog.innerHTML = `<form id="project-form"><div class="dialog-header"><div><h2 id="dialog-title">${p ? '编辑项目' : '新建项目'}</h2></div>${button('close', '关闭', 'close')}</div><div class="form-body"><label>项目名称<input name="name" required maxlength="200" placeholder="输入项目名称" value="${esc(p?.name || '')}" autofocus></label><label>本地项目目录 <span>选填</span><input name="path" maxlength="1000" placeholder="/Users/…" value="${esc(p?.path || '')}"></label></div><div class="dialog-footer">${p ? actionButton({variant:'text',className:'danger-link',label:'删除项目',attrs:{'data-action':'delete-project','data-id':p.id}}) : ''}<div class="footer-actions">${actionButton({label:'取消',attrs:{'data-action':'close'}})}${actionButton({variant:'primary',label:p?'保存修改':'创建项目',attrs:{type:'submit'}})}</div></div></form>`;
   } else {
     const savedTask = state.tasks.find(t => t.id === modal.id);
     const draft = formDrafts.get(modal.id);

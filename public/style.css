@@ -1697,6 +1697,10 @@ dialog::backdrop {
   color: var(--rail-text);
 }
 
+.ui-model-speed:empty {
+  display: none;
+}
+
 .loading, .load-error {
   padding: 56px var(--page-inline);
   color: var(--muted);

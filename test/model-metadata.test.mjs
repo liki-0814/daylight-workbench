@@ -69,6 +69,7 @@ test('missing metadata fills per field; upstream ceilings, declared efforts and 
  const model=fillModelMetadata({id:'alias',contextWindow:272000,maxOutputTokens:64000,reasoningEfforts:['medium'],cost:{input:0,output:3,cacheRead:null}},reference,{subscription:true});
  assert.equal(model.contextWindow,272000);assert.equal(model.maxOutputTokens,64000);assert.deepEqual(model.reasoningEfforts,['medium']);assert.equal(model.defaultEffort,undefined);
  assert.equal(model.cost.input,0);assert.equal(model.cost.output,3);assert.equal(model.cost.cacheRead,.1);assert.equal(model.priceInfo.referenceEstimate,true);
+ assert.match(modelPriceLabel(model),/输入 \$0 · 输出 \$3/);
  const config=modelConfig(model);assert.equal(config.cost.tiers[0].inputTokensAbove,272000);
  assert.equal(modelConfig(model,{},undefined,{maxTokens:1000}).maxTokens,64000);
 });
@@ -76,12 +77,16 @@ test('empty declarations use the reference; explicit refusal stops fallback and 
  const parsed=parseModels({data:[{id:'reference',reasoning_efforts:[]}]})[0];assert.deepEqual(fillModelMetadata(parsed,reference).reasoningEfforts,['low','high']);
  assert.deepEqual(fillModelMetadata({id:'reference',isReasoning:false,reasoningEfforts:[]},reference).reasoningEfforts,[]);
  const unknown=fillModelMetadata({id:'missing'},undefined);const pi=modelConfig(unknown);
+ assert.equal(modelPriceLabel(unknown),'');
+ assert.equal(modelPriceLabel(fillModelMetadata({id:'missing'},{pricing:{}})),'');
  for(const key of ['contextWindow','maxTokens','reasoning','cost'])assert.equal(Object.hasOwn(pi,key),false);
  const fixed=fillModelMetadata({id:'fixed'}, {...reference,reasoning_effort:{supported:false,levels:null}});assert.equal(fixed.isReasoning,undefined);
 });
 test('partial or unsupported tiers never become a zero-filled Pi price',()=>{
  const partial=fillModelMetadata({id:'reference'},{...reference,pricing:{...reference.pricing,cache_write:null}},{subscription:true});
- assert.equal(partial.cost.cacheWrite,null);assert.equal(piModelCost(partial.cost),undefined);assert.equal(modelConfig(partial).cost,undefined);assert.match(modelPriceLabel(partial),/参考估算.*不完整/);
+ assert.equal(partial.cost.cacheWrite,null);assert.equal(piModelCost(partial.cost),undefined);assert.equal(modelConfig(partial).cost,undefined);
+ assert.match(modelPriceLabel(partial),/参考估算.*输入 \$2 · 输出 \$10.*缓存写入 未知.*1 档长上下文价/);
+ assert.doesNotMatch(modelPriceLabel(partial),/价表不完整|Pi 沿用默认/);
  assert.equal(piModelCost({...partial.cost,cacheWrite:2,tiers:[null]}),undefined);
  assert.equal(piModelCost({...partial.cost,cacheWrite:2,tiers:[{inputTokensAbove:10,input:1,output:1,cacheRead:0,cacheWrite:null}]}),undefined);
  const bounded=fillModelMetadata({id:'reference'},{...reference,pricing_tiers:[{...reference.pricing_tiers[0],input_tokens_lte:900000}]});assert.equal(modelConfig(bounded).cost,undefined);
@@ -101,7 +106,8 @@ test('manual capacity without an upstream ceiling survives and can use the refer
  const restricted=fillModelMetadata(applyCapacitySettings([{id:'reference',contextWindow:64000}],{capacities:{reference:{contextWindow:120000}}})[0],reference);assert.equal(restricted.contextWindow,64000);
 });
 test('multi-source costs must agree; multi-key manual associations persist',()=>{
- assert.equal(mergeModelPrices([{cost:{input:1}},{cost:{input:2}}]).cost,undefined);
+ const conflict=mergeModelPrices([{cost:{input:1}},{cost:{input:2}}]);
+ assert.equal(conflict.cost,undefined);assert.match(modelPriceLabel(conflict),/路由来源价表不同/);
  const union=modelUnion([{models:[{id:'alias',upstreamId:'raw',referenceId:'reference',enabled:true}]},{models:[{id:'alias',upstreamId:'raw',referenceId:'reference',enabled:true}]}]);assert.equal(union[0].referenceId,'reference');
 });
 test('one alias binding survives restart, updates with the catalog, and retains the last good offline cache',async t=>{

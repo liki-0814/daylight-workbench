@@ -17,9 +17,11 @@ function modelSummary(m){
  const spec=[];
  if(known(context))spec.push(['上下文',Number(context).toLocaleString()]);
  if(known(m.maxOutputTokens))spec.push(['最大输出',Number(m.maxOutputTokens).toLocaleString()]);
- spec.push(['默认强度',m.effort||m.defaultEffort||'未提供']);
+ const effort=m.effort||m.defaultEffort;
+ if(effort)spec.push(['默认强度',effort]);
  spec.push(['思考档位',reasoningCapabilityLabel(m)+(m.thinkingType==='only'?' · 不支持关闭思考':'')]);
- return `<div data-model-summary><p class="proxy-model-spec">${spec.map(([key,value])=>`<span><span class="proxy-model-spec-key">${key}</span><span class="proxy-model-spec-value">${esc(value)}</span></span>`).join('')}</p><p class="proxy-hint">${esc(modelPriceLabel(m))}</p>${renderModelSpeed(m)}${m.modelMetadata?.matchedId?`<p class="proxy-hint">${m.priceInfo?.basis==='official-reference'?'官方价表（本地补充）':'参考目录'}：${esc(m.modelMetadata.matchedId)} · ${esc(m.modelMetadata.updatedAt)} · 仅补全上游未提供的字段</p>`:''}</div>`;
+ const price=modelPriceLabel(m);
+ return `<div data-model-summary><p class="proxy-model-spec">${spec.map(([key,value])=>`<span><span class="proxy-model-spec-key">${key}</span><span class="proxy-model-spec-value">${esc(value)}</span></span>`).join('')}</p>${price?`<p class="proxy-hint">${esc(price)}</p>`:''}${renderModelSpeed(m)}</div>`;
 }
 export function updateModelSummary(row,model){
  row.querySelector('[data-model-summary]').outerHTML=modelSummary(model);
@@ -27,11 +29,11 @@ export function updateModelSummary(row,model){
 function capacityFields(m,field){
  return ['contextWindow','maxOutputTokens'].map(name=>field(name,name==='contextWindow'?'上下文':'最大输出',m[name]??capacityLimit(m,name)??'',capacityOptions(m,name),!capacityLimit(m,name))).join('');
 }
-export function referenceOptions(references,current=''){return[{value:'',label:'自动匹配模型 ID'},...references.map(m=>({value:m.id,label:m.name+' · '+m.id})),...(current&&!references.some(m=>m.id===current)?[{value:current,label:'已关联（目录未收录）：'+current}]:[])];}
+export function referenceOptions(references,current=''){return[{value:'',label:'自动匹配模型 ID'},...references.map(m=>({value:m.id,label:m.name+' · '+m.id})),...(current&&!references.some(m=>m.id===current)?[{value:current,label:current+'（目录未收录）'}]:[])];}
 function referenceField(m,references,field){
  const referenceId=m.referenceId??m.modelMetadata?.referenceId??'',matchedId=m.modelMetadata?.matchedId;
- const status=matchedId?'已匹配：'+matchedId:m.modelMetadata?'未匹配到参考模型':'等待匹配';
- return `<div class="proxy-model-reference">${field('referenceId','参考模型关联',referenceId,referenceOptions(references,referenceId))}${referenceId?'':`<span class="proxy-model-reference-status" role="status">${esc(status)}</span>`}</div>`;
+ const status=matchedId?'已匹配：'+matchedId:m.modelMetadata?'未匹配':'';
+ return `<div class="proxy-model-reference">${field('referenceId','参考模型关联',referenceId,referenceOptions(references,referenceId))}${referenceId||!status?'':`<span class="proxy-model-reference-status" role="status">${esc(status)}</span>`}</div>`;
 }
 export function renderModelRow(m,references=[],state={}){
  const fields=m.settingFields||[],field=(name,label,value,options,disabled=false)=>`<div class="proxy-model-field" data-model="${esc(m.id)}" data-field="${name}">${selectField({name,label,value,options,disabled,compact:true})}</div>`;
@@ -43,6 +45,7 @@ export function renderModelRow(m,references=[],state={}){
 export function createModelList({store,source}){
  const element=document.createElement('div');element.innerHTML=disclosureSection({id:source+'-models-details',className:'proxy-disclosure',appearance:'panel',title:'模型设置',actions:refreshButton({ariaLabel:'刷新模型',attrs:{'data-refresh-models':true}}),content:'<div data-models-list></div><p class="proxy-hint proxy-model-message ui-feedback-row" role="status" data-message></p>'});mountDisclosures(element);
  const details=element.querySelector('details'),list=element.querySelector('[data-models-list]'),message=element.querySelector('[data-message]'),refresh=element.querySelector('[data-refresh-models]');let models=[],references=[],referenceSnapshot,loaded=false,loading=false,version=0,visible=false;const pins=new Map();
+ let messageTimer;function setMessage(text,transient=false){message.textContent=text;clearTimeout(messageTimer);if(transient&&text)messageTimer=setTimeout(()=>{if(message.textContent===text)message.textContent='';},2500);}
  function paintSpeeds(){updateModelSpeeds(list,store.source(source)?.performance,{stale:!!store.error});}
  function paint(){
   const open=list.querySelector('.proxy-disabled-models')?.open||false;
@@ -60,7 +63,7 @@ export function createModelList({store,source}){
  const unsubscribe=store.subscribe(paintSpeeds),stopTabReturn=onTabReturn(()=>{if(visible&&details.open)regroupPins(pins,paint);});
  async function load(force=false){
   if(loading||!force&&loaded&&models===store.cachedResource(source,'models')&&referenceSnapshot&&referenceSnapshot===store.cachedResource(null,'model-metadata'))return;
-  loading=true;const current=version;let retry=false;message.textContent=loaded?'正在刷新模型…':'正在获取模型…';setRefreshState(refresh,{loading:true});
+  loading=true;const current=version;let retry=false;setMessage(loaded?'正在刷新模型…':'正在获取模型…');setRefreshState(refresh,{loading:true});
   try{
    let [result,reference]=await Promise.all([store.resource(source,'models',{refresh:force}),store.resource(null,'model-metadata',{refresh:force}).catch(e=>({...store.cachedResource(null,'model-metadata')||{models:[]},error:e.message}))]);
    if(current!==version)return;
@@ -73,9 +76,9 @@ export function createModelList({store,source}){
    const active=document.activeElement;
    if(!force&&list.contains(active)&&active.matches('input[data-field="enabled"]'))paintKeepingToggle(active.dataset.model);
    else paint();
-   message.textContent=reference.error||(models.length?'':'账号暂无可用模型');
+   setMessage(reference.error||(models.length?'':'账号暂无可用模型'));
   }
-  catch(e){if(current===version){if(e.name==='AbortError')retry=true;else message.textContent=e.message;}}
+  catch(e){if(current===version){if(e.name==='AbortError')retry=true;else setMessage(e.message);}}
   finally{if(current===version){loading=false;setRefreshState(refresh);if(retry&&visible&&details.open)void load();}}
  }
  list.onchange=async event=>{
@@ -87,14 +90,14 @@ export function createModelList({store,source}){
    const result=field==='referenceId'?await store.api.request('model-metadata',{source,id:original.upstreamId||original.id,referenceId:value}):await store.setModel(source,{id:model,field,value});
    if(field==='referenceId')store.invalidate(source);
    if(current!==version)return;
-   models=result.models;message.textContent=savedWithPiStatus('已保存',result);
+   models=result.models;setMessage(savedWithPiStatus('已保存',result),!result.piSyncError);
    if(field==='enabled'){
     pinToggle(pins,model,!input.checked);
     paintKeepingToggle(model,shouldFocusToggle(input));
    }else if(field==='referenceId'){
     repaintKeepingControl(list,`[data-model="${CSS.escape(model)}"][data-field="referenceId"] .select-trigger`,paint,{focus:restoreFocus});
    }else if(['contextWindow','maxOutputTokens','effort'].includes(field)){const updated=models.find(m=>m.id===model),row=input.closest('.proxy-model');updateModelSummary(row,updated);}
-  }catch(e){if(current!==version)return;message.textContent=e.message;if(input.type==='checkbox')input.checked=field==='enabled'?original.enabled:field==='serviceTier'?['priority','fast'].includes(original.serviceTier):original.fast;else if(field==='referenceId')input.value=original.modelMetadata?.referenceId||'';else input.value=['contextWindow','maxOutputTokens'].includes(field)?original[field]??'':field==='context'?original.contextWindows.find(w=>w.isDefault)?.length:field==='serviceTier'?original.serviceTier||'auto':field==='fast'?original.fast?'fast':'default':original.effort||'auto';}
+  }catch(e){if(current!==version)return;setMessage(e.message);if(input.type==='checkbox')input.checked=field==='enabled'?original.enabled:field==='serviceTier'?['priority','fast'].includes(original.serviceTier):original.fast;else if(field==='referenceId')input.value=original.modelMetadata?.referenceId||'';else input.value=['contextWindow','maxOutputTokens'].includes(field)?original[field]??'':field==='context'?original.contextWindows.find(w=>w.isDefault)?.length:field==='serviceTier'?original.serviceTier||'auto':field==='fast'?original.fast?'fast':'default':original.effort||'auto';}
   finally{
    input.disabled=false;
    if(field==='enabled'&&current===version&&input.isConnected&&shouldFocusToggle(input))input.focus({preventScroll:true});
@@ -102,7 +105,7 @@ export function createModelList({store,source}){
   }
  };
  details.ontoggle=()=>{if(details.open)regroupPins(pins,paint);if(details.open&&visible)void load();};refresh.onclick=()=>{void load(true);};
- return{element,load,refreshIfOpen(force=false){if(details.open)void load(force);},getModel:()=>models.find(m=>m.enabled)?.id,setVisible(value){visible=value;if(value){regroupPins(pins,paint);if(details.open)void load();}},reset(){pins.clear();version++;loading=false;loaded=false;referenceSnapshot=undefined;models=[];list.replaceChildren();message.textContent='';setRefreshState(refresh);},dispose(){version++;unsubscribe();stopTabReturn();}};
+ return{element,load,refreshIfOpen(force=false){if(details.open)void load(force);},getModel:()=>models.find(m=>m.enabled)?.id,setVisible(value){visible=value;if(value){regroupPins(pins,paint);if(details.open)void load();}},reset(){pins.clear();version++;loading=false;loaded=false;referenceSnapshot=undefined;models=[];list.replaceChildren();setMessage('');setRefreshState(refresh);},dispose(){version++;clearTimeout(messageTimer);unsubscribe();stopTabReturn();}};
 }
 
 const effortLevels=['none','minimal','low','medium','high','xhigh','max'];

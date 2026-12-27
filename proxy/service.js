@@ -154,7 +154,7 @@ export async function createProxyService({ dataDir, fetchImpl = networkFetch, co
       if(state!=='running')fail('请先开启代理');
       const response=await fetch(`http://127.0.0.1:${settings.port}/v1/models`,{headers:{Authorization:`Bearer ${settings.apiKey}`},signal:AbortSignal.timeout(30000)});
       if(!response.ok)fail('连接测试失败，请检查账号与网络',502);
-      const result=await response.json();return{message:`连接正常，${result.data.length} 个模型可用（未发送推理请求）`};
+      const result=await response.json();return{message:`连接正常，${result.data.length} 个模型可用`};
     },
   };
   const management=createManagement({registry,router,sourceState,records,viewSettings,status,sources,service,pi,metadata,jobs,getTools:()=>tools});

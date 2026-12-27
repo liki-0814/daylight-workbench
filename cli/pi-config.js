@@ -240,7 +240,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       const plan = build(s, input), count = plan.public.ids.length;
       if (hash(plan.after) === hash(s.files)) {
         await remember(s, s.files, plan.modelOverrides);
-        return { ok: true, count, unchanged: true, partial:!!s.failedSources.length,retained:s.retained.length,message:`Pi 已与可用目录一致，共 ${count} 个模型。${s.public.catalogWarning}` };
+        return { ok: true, count, unchanged: true, partial:!!s.failedSources.length,retained:s.retained.length,message:s.public.catalogWarning || '已是最新' };
       }
       const id = randomUUID(), backupPath = path.join(folder, id + '.json');
       const backup = { piDir, before: s.files, afterHashes: plan.after.map(hash), createdAt: new Date().toISOString() };
@@ -256,7 +256,10 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       }
       await remember(s, plan.after, plan.modelOverrides);
       const removed = s.public.obsolete.length;
-      return { ok: true, count, removed, retained:s.retained.length,partial:!!s.failedSources.length,backupPath, message: `已同步 ${count} 个模型，移除 ${removed} 个旧模型。${s.public.catalogWarning}${plan.public.defaultChanged ? '已更新 Pi 默认模型配置。' : '默认模型未修改。'}` };
+      let message = count ? `已同步 ${count} 个模型` : '已同步';
+      if (removed > 0) message += `，移除 ${removed} 个旧模型`;
+      if (s.public.catalogWarning) message += '。' + s.public.catalogWarning;
+      return { ok: true, count, removed, retained:s.retained.length,partial:!!s.failedSources.length,backupPath, message };
   }
   const service = {
     start: async () => {
@@ -273,7 +276,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       if (input.expectedVersion!==s.public.version) fail('Pi 配置或模型目录已变化，请刷新后重试',409);
       const modelOverrides=keepInactiveOverrides(sync.modelOverrides,s.public.models,validateOverrides(input.modelOverrides,s.public.models));
       await saveSync({...sync,modelOverrides});
-      return {ok:true,message:'个性化配置已保存，后续同步将使用这些设置。'};
+      return {ok:true,message:'已保存'};
     }),
     state: async (api, force) => (await snapshot(api, force)).public,
     prepare: input => run(async () => {
@@ -287,7 +290,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
         await applyInput(input);
         await saveSync({ ...sync, enabled: true });
       } else await saveSync({ ...sync, enabled: false, error: '' });
-      return { ok: true, message: input.enabled ? '自动同步已开启，跟随全部中转模型。' : '自动同步已关闭。' };
+      return { ok: true, message: input.enabled ? '自动同步已开启' : '自动同步已关闭' };
     }),
     autoSync: async () => {
       if (closed || !sync.enabled) return { skipped: true };
@@ -317,7 +320,7 @@ export function createPiConfig({ dataDir, getCatalog, getGateway, piDir = proces
       if (!backup || backup.piDir !== piDir) fail('接入备份不可用，未修改 Pi 配置');
       await saveSync({ ...sync, enabled: false, error: '' });
       await restoreBackup(backup, latest);
-      return { ok: true, message: '已恢复上次接入前的 Pi 配置。' };
+      return { ok: true, message: '已恢复 Pi 配置' };
     }),
   };
   return service;

@@ -132,10 +132,10 @@ try {
     await page.locator('[data-segment-value="notify"]').focus();
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.querySelector('[data-segment-value="download-quit"]')?.getAttribute('aria-checked') === 'true');
-    await page.waitForFunction(() => document.querySelector('[data-update-mode-note]')?.textContent.includes('退出 Daylight 时静默安装'));
+    await page.waitForFunction(() => document.querySelector('[data-update-mode-note]')?.textContent === '');
+    while (posts.at(-1)?.action !== 'mode') await page.waitForTimeout(20);
     assert.deepEqual(posts.at(-1), { action: 'mode', value: 'download-quit' });
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.segmentValue), 'download-quit', 'focus survives the repaint');
-    assert.match(await page.locator('[data-update-mode-note]').innerText(), /退出 Daylight 时静默安装/);
     note(`${width}px mode control works with the keyboard and keeps focus`);
 
     Object.assign(updater, { backup: { version: '0.5.1', createdAt: '2026-10-28T00:00:00Z', sameSigner: false }, lastResult: { status: 'rolled-back', kind: 'install', from: '0.6.0', to: '0.6.1', at: '2026-10-29T00:00:00Z' }, error: { code: 'download', message: '下载中断' } });

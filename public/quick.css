@@ -113,6 +113,7 @@ html:not(.embedded) .quick-shell {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  margin-left: auto;
   flex-shrink: 0;
 }
 .quick-model-hint {
@@ -210,6 +211,7 @@ html:not(.embedded) .quick-shell:has(.quick-result:not([hidden])) {
   line-height: var(--font-meta-line);
 }
 .quick-status { color: var(--secondary); font-size: var(--font-caption-size); }
+.quick-status:empty, .quick-action:has(#quick-action:empty) { display: none; }
 .quick-status.is-error { color: var(--danger); }
 .quick-answer {
   flex: 1;

@@ -149,11 +149,8 @@ function update() {
   $('#quick-copy').disabled = !text;
   status.classList.toggle('is-error', phase === 'error');
   action.textContent = ai
-    ? running ? '正在生成'
-      : phase === 'stopped' || phase === 'error' ? '可重试或重新编辑'
-      : phase === 'done' ? '单轮问答'
-      : '提问 · ⇧↵ 换行'
-    : resolveQuickInput(input.value).kind === 'url' ? '打开网址' : '用 Google 搜索';
+    ? phase === 'idle' ? 'Enter 提问' : ''
+    : resolveQuickInput(input.value).kind === 'url' ? '打开网址' : 'Enter 搜索';
   syncModelControl();
   resize();
 }
@@ -216,7 +213,7 @@ async function poll(id, current) {
     } else {
       jobId = null;
       phase = value.error ? 'error' : 'done';
-      status.textContent = value.error || '回答完成';
+      status.textContent = value.error || '';
       update();
     }
   } catch (error) {

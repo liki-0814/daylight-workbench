@@ -66,9 +66,9 @@ export function mergeModelPrices(models){
 }
 export function modelPriceLabel(model){
  const cost=model.cost,info=model.priceInfo||{};
- if(!cost)return info.note||'价格未知 · 沿用 Pi 默认';
+ if(!cost||!fields.some(field=>validRate(cost[field]))&&!cost.tiers?.length)return info.note||'';
  const label=value=>validRate(value)?'$'+value:'未知';
- return `${info.referenceEstimate?'参考估算':'价格'} / 百万 token：输入 ${label(cost.input)} · 输出 ${label(cost.output)} · 缓存读取 ${label(cost.cacheRead)} · ${info.cacheWriteIncluded?'缓存建立计入普通输入':'缓存写入 '+label(cost.cacheWrite)}${cost.tiers?.length?' · '+cost.tiers.length+' 档长上下文价':''}${!piModelCost(cost)?' · 价表不完整，Pi 沿用默认':''}${info.referenceEstimate?'（不代表订阅实际扣费）':''}`;
+ return `${info.referenceEstimate?'参考估算':'价格'} / 百万 token：输入 ${label(cost.input)} · 输出 ${label(cost.output)} · 缓存读取 ${label(cost.cacheRead)} · ${info.cacheWriteIncluded?'缓存建立计入普通输入':'缓存写入 '+label(cost.cacheWrite)}${cost.tiers?.length?' · '+cost.tiers.length+' 档长上下文价':''}${info.referenceEstimate?'（不代表订阅实际扣费）':''}`;
 }
 export function mergeDiscoveredModels(discovered,prior){
  const priorModels=new Map(prior.map(model=>[model.upstreamId,stripModelMetadata(model)]));

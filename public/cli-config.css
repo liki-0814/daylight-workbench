@@ -208,8 +208,8 @@
 .cli-apply-left { display: grid; gap: var(--space-2); min-width: 0; flex: 1 1 auto; }
 .cli-selection { flex-wrap: wrap; row-gap: var(--space-1); }
 .cli-selection-note { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.cli-selection-note:empty { display: none; }
 .cli-selection-note span { color: var(--workbench-text); font-variant-numeric: tabular-nums; }
-.cli-selection-note span.is-zero { color: var(--muted); }
 .cli-default-setting label { flex: none; color: var(--workbench-text); cursor: pointer; }
 .cli-default-setting [data-default-picker] { flex: 0 1 18rem; min-width: 0; }
 .cli-apply-actions { margin-left: auto; flex-wrap: wrap; }

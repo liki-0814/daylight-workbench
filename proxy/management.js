@@ -143,7 +143,7 @@ export function createManagement({registry,router,sourceState,records,viewSettin
   if(operation.startsWith('auth/'))return auth(id,operation.slice(5));
   if(operation==='check'){
    if(!['catalog','inference'].includes(input.kind))fail('检查类型需为 catalog 或 inference');
-   return input.kind==='inference'?inferenceCheck(id,input.model):{models:await listModels(id,true),message:'模型目录检查成功（未发送推理请求）'};
+   return input.kind==='inference'?inferenceCheck(id,input.model):{models:await listModels(id,true),message:'模型目录检查成功'};
   }
   fail('接口不存在',404);
  }
