@@ -42,7 +42,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@qoder-ai/qoder-agent-sdk": "1.0.58",
+    "@qoder-ai/qoder-agent-sdk": "1.0.63",
     "esbuild": "0.28.2"
   }
 }
