@@ -12,10 +12,15 @@ export const quickInstructions = '这是一次临时单轮问答。直接回答�
 
 export function createQuickAnswers({ store, providers }) {
   const jobs = new Map(), tasks = new Set();
+  function discard(id, job) {
+    jobs.delete(id);
+    job.text = ''; job.thinking = ''; job.error = '';
+  }
   function cancel(id) {
     const job = jobs.get(id);
     if (!job) return;
-    jobs.delete(id); job.controller.abort(); job.text = ''; job.error = '';
+    discard(id, job);
+    job.controller.abort();
   }
   const reap = setInterval(() => {
     for (const [id, job] of jobs) if (Date.now() - job.seen > 30_000) cancel(id);
@@ -36,7 +41,7 @@ export function createQuickAnswers({ store, providers }) {
     if (!isPiModel(config?.model)) throw httpError('请先在设置中选择并保存 Pi 默认模型');
     const cwd = mkdtempSync(path.join(tmpdir(), 'daylight-quick-'));
     const id = randomUUID(), controller = new AbortController();
-    const job = { controller, text: '', error: '', status: 'running', seen: Date.now() };
+    const job = { controller, text: '', thinking: '', error: '', status: 'running', seen: Date.now() };
     jobs.set(id, job);
     job.done = (async () => {
       try {
@@ -45,6 +50,10 @@ export function createQuickAnswers({ store, providers }) {
           emit(event) {
             if (controller.signal.aborted) return;
             if (event.type === 'activity') job.activity = event.text;
+            if (event.type === 'thinking' && typeof event.text === 'string') {
+              if (!job.text) job.activity = '正在思考…';
+              job.thinking += event.text.slice(0, 200_000 - job.thinking.length);
+            }
             if (event.type === 'delta' && typeof event.text === 'string') {
               job.activity = '';
               job.text = (job.text + event.text).slice(0, 500000);
@@ -65,9 +74,9 @@ export function createQuickAnswers({ store, providers }) {
     const job = jobs.get(id);
     if (!job) throw httpError('临时问答已结束', 404);
     job.seen = Date.now();
-    const result = { status: job.status, text: job.text, error: job.error };
+    const result = { status: job.status, text: job.text, thinking: job.thinking, error: job.error };
     if (job.status === 'running' && job.activity) result.activity = job.activity;
-    if (job.status !== 'running') { jobs.delete(id); job.text = ''; job.error = ''; }
+    if (job.status !== 'running') discard(id, job);
     return result;
   }
   return { start, get, cancel, get activeRequests() { return tasks.size; }, async close() { clearInterval(reap); for (const id of jobs.keys()) cancel(id); await Promise.allSettled([...tasks]); } };

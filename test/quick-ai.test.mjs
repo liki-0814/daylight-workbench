@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PiRPC } from '../ai/adapters/process.mjs';
+import { run as runPi } from '../ai/adapters/pi.mjs';
 import { AIStore } from '../ai/store.mjs';
 import { createAIService } from '../ai/service.mjs';
 import { createQuickAnswers } from '../ai/quick.mjs';
@@ -44,6 +45,55 @@ test('quick answer snapshots current model settings, never persists history, and
   assert.deepEqual(await readdir(path.join(f.dir, 'ai')), ['settings.json']);
   assert.equal(await readFile(path.join(f.dir, 'ai/settings.json'), 'utf8'), f.original);
   assert.equal((await f.api('/' + start.id + '/message', { text: '追问' })).code, 404);
+});
+test('Pi RPC forwards thinking activity and deltas separately from the delivered answer', async t => {
+  const events = [];
+  const f = await fixture(t, args => runPi({
+    ...args, config: { ...args.config, path: bin },
+    emit(event) { events.push(event); args.emit(event); },
+  }));
+  const bin = path.join(f.dir, 'pi');
+  await writeFile(bin, `#!${process.execPath}
+const send = event => console.log(JSON.stringify(event));
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+  const {id, type} = JSON.parse(line);
+  send({type:'response',id,success:true,data:{levels:['high']}});
+  if (type !== 'prompt') return;
+  for (const [type, delta] of [['thinking_start'], ['thinking_delta','片段一'], ['thinking_delta','片段二'], ['text_delta','答案']]) {
+    send({type:'message_update',assistantMessageEvent:{type,delta}});
+  }
+  send({type:'agent_settled'});
+});`, { mode: 0o700 });
+  const { id } = await f.api('', { text: '问题' });
+  const result = await finished(f.api, id);
+  assert.deepEqual(events, [
+    { type:'activity', text:'正在思考…' },
+    { type:'thinking', text:'片段一' }, { type:'thinking', text:'片段二' },
+    { type:'delta', text:'答案' },
+  ]);
+  assert.deepEqual(result, { code:200, status:'done', thinking:'片段一片段二', text:'答案', error:'' });
+  assert.equal((await f.api('/' + id)).code, 404);
+  assert.deepEqual(await readdir(path.join(f.dir, 'ai')), ['settings.json']);
+});
+test('polling shows thinking without a start event, caps it independently and clears activity on text', async t => {
+  let send;
+  const f = await fixture(t, ({emit, signal}) => {
+    send = emit;
+    return new Promise(resolve => signal.addEventListener('abort', resolve, { once:true }));
+  });
+  const { id } = await f.api('', { text:'问题' });
+  send({ type:'thinking', text:'第一段' });
+  assert.deepEqual(await f.api('/' + id), { code:200, status:'running', thinking:'第一段', text:'', activity:'正在思考…', error:'' });
+  send({ type:'thinking', text:'x'.repeat(200_000) });
+  send({ type:'delta', text:'正文' });
+  const result = await f.api('/' + id);
+  assert.equal(result.thinking, '第一段' + 'x'.repeat(199_997));
+  assert.equal(result.text, '正文'); assert.equal(result.activity, undefined);
+  await f.api('/' + id + '/cancel', {});
+  send({ type:'thinking', text:'迟到的片段' });
+  assert.equal((await f.api('/' + id)).code, 404);
+  const next = await f.api('', { text:'新问题' });
+  assert.equal((await f.api('/' + next.id)).thinking, '');
 });
 test('closing cancels the process, discards late output, cleans temporary workspace, and never resumes', async t => {
   const calls = [], cancelled = Promise.withResolvers();

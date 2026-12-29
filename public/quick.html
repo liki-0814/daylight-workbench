@@ -27,6 +27,10 @@
       <section id="quick-result" class="quick-result" aria-label="AI 回答" hidden>
         <header class="quick-result-header"><div id="quick-model"></div><div id="quick-buttons"></div></header>
         <div id="quick-status" class="quick-status" role="status" aria-live="polite"></div>
+        <details id="quick-thinking" class="quick-thinking" hidden>
+          <summary id="quick-thinking-summary"><span class="quick-thinking-chevron" aria-hidden="true"></span><span id="quick-thinking-label"></span></summary>
+          <div id="quick-thinking-body" class="quick-thinking-body" tabindex="0" aria-label="思考过程"></div>
+        </details>
         <div id="quick-answer" class="quick-answer ai-markdown" tabindex="0" aria-label="回答内容"></div>
       </section>
       <footer class="quick-footer">

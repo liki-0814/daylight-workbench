@@ -210,9 +210,58 @@ html:not(.embedded) .quick-shell:has(.quick-result:not([hidden])) {
   font-size: var(--font-meta-size);
   line-height: var(--font-meta-line);
 }
-.quick-status { color: var(--secondary); font-size: var(--font-caption-size); }
+.quick-status { color: var(--secondary); font-size: var(--font-caption-size); font-variant-numeric: tabular-nums; }
 .quick-status:empty, .quick-action:has(#quick-action:empty) { display: none; }
 .quick-status.is-error { color: var(--danger); }
+.quick-thinking {
+  flex: 0 0 auto;
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  color: var(--secondary);
+}
+.quick-thinking.is-active { border-left-color: var(--accent-border); }
+.quick-thinking > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  list-style: none;
+  cursor: pointer;
+  color: var(--secondary);
+  font-size: var(--font-meta-size);
+  line-height: var(--font-meta-line);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.quick-thinking > summary::-webkit-details-marker { display: none; }
+.quick-thinking > summary:hover { color: var(--ink); }
+.quick-thinking > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.quick-thinking-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  transform: rotate(-90deg);
+}
+.quick-thinking[open] .quick-thinking-chevron { transform: none; }
+.quick-thinking-chevron > .icon { width: 12px; height: 12px; }
+.quick-thinking-body {
+  margin-top: 6px;
+  max-height: 136px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-meta-size);
+  line-height: 1.55;
+  color: var(--secondary);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.quick-thinking-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .quick-thinking-chevron { transition: transform var(--switch-fade-duration) var(--switch-fade-ease); }
+}
 .quick-answer {
   flex: 1;
   min-height: 0;

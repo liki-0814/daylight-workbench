@@ -11,14 +11,18 @@ import { applyTheme, watchTheme } from './theme/theme.js';
 const $ = selector => document.querySelector(selector);
 const form = $('#quick-form'), input = $('#quick-input'), action = $('#quick-action');
 const result = $('#quick-result'), answer = $('#quick-answer'), status = $('#quick-status');
+const thinkingBox = $('#quick-thinking'), thinkingSummary = $('#quick-thinking-summary');
+const thinkingLabel = $('#quick-thinking-label'), thinkingBody = $('#quick-thinking-body');
 const modelHost = $('#quick-model'), modelHint = $('#quick-model-hint');
 const bridge = globalThis.webkit?.messageHandlers?.quick;
 document.documentElement.classList.toggle('embedded', Boolean(bridge) || new URLSearchParams(location.search).has('embed'));
+$('.quick-thinking-chevron').innerHTML = icon('down');
 
 applyTheme();
 watchTheme();
 
-let mode = 'ai', phase = 'idle', generation = 0, jobId = null, startingJob = null, cancelPending = Promise.resolve(), timer, text = '', tokenPromise;
+let mode = 'ai', phase = 'idle', generation = 0, jobId = null, startingJob = null, cancelPending = Promise.resolve(), timer, tickTimer, text = '', thinking = '', tokenPromise;
+let startedAt = 0, thinkingStartedAt = 0, thinkingDuration = null, thinkingUserToggled = false, stageText = '';
 let previewOpen = false, models = [], defaultModel = '', overrideModel = '', loadingModels = false;
 const activeModel = () => overrideModel || defaultModel;
 const imageInput = mountImageInput($('#quick-images'), {
@@ -121,15 +125,91 @@ function resize() {
   const formHeight = Math.max(64, Math.ceil(form.getBoundingClientRect().height));
   const first = answer.firstElementChild, last = answer.lastElementChild;
   const contentHeight = first ? Math.max(0, last.getBoundingClientRect().bottom - first.getBoundingClientRect().top) : 0;
+  const thinkingHeight = thinkingBox.hidden ? 0 : Math.ceil(thinkingBox.getBoundingClientRect().height) + 8;
   const extra = $('#quick-images').hidden ? 0 : 80;
   const baseHeight = formHeight + 46 + extra;
   const height = previewOpen
     ? Math.min(720, screen.availHeight * .7)
     : result.hidden
       ? baseHeight
-      : Math.min(520, Math.max(260, Math.ceil(baseHeight + 84 + contentHeight)));
+      : Math.min(520, Math.max(260, Math.ceil(baseHeight + 84 + thinkingHeight + contentHeight)));
   $('#quick').style.setProperty('--quick-height', `${height}px`);
   bridge?.postMessage({ type: 'resize', height, width: previewOpen ? 1000 : 600 });
+}
+
+function stopTick() {
+  clearInterval(tickTimer);
+  tickTimer = null;
+}
+
+function startTick() {
+  stopTick();
+  tickTimer = setInterval(() => {
+    if (phase !== 'running') { stopTick(); return; }
+    paintRunningStatus();
+    paintThinkingSummary();
+  }, 1000);
+}
+
+function freezeThinkingDuration() {
+  if (thinkingDuration === null && thinkingStartedAt) {
+    thinkingDuration = Math.round((Date.now() - thinkingStartedAt) / 1000);
+  }
+}
+
+function paintThinkingSummary() {
+  if (!thinking) return;
+  const active = phase === 'running' && !text;
+  thinkingBox.classList.toggle('is-active', active);
+  if (active) {
+    const secs = thinkingStartedAt ? Math.floor((Date.now() - thinkingStartedAt) / 1000) : 0;
+    thinkingLabel.textContent = secs > 0 ? `思考中 · ${secs}s` : '思考中';
+  } else {
+    thinkingLabel.textContent = thinkingDuration ? `思考过程 · ${thinkingDuration}s` : '思考过程';
+  }
+}
+
+function paintRunningStatus() {
+  if (phase !== 'running') return;
+  if (thinking && !text) {
+    status.textContent = '';
+    return;
+  }
+  const secs = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
+  status.textContent = secs > 0 ? `${stageText} ${secs}s` : stageText;
+}
+
+function syncThinking(nextThinking, hasText) {
+  if (typeof nextThinking !== 'string' || !nextThinking) return;
+  const wasEmpty = !thinking;
+  if (wasEmpty) {
+    thinkingStartedAt ||= Date.now();
+    thinkingBox.hidden = false;
+    if (!hasText && !thinkingUserToggled) thinkingBox.open = true;
+  }
+  if (thinking !== nextThinking) {
+    const nearBottom = thinkingBody.scrollHeight - thinkingBody.scrollTop - thinkingBody.clientHeight < 28;
+    thinking = nextThinking;
+    thinkingBody.textContent = thinking;
+    if (nearBottom) thinkingBody.scrollTop = thinkingBody.scrollHeight;
+  }
+  if (hasText) {
+    freezeThinkingDuration();
+    if (!thinkingUserToggled) thinkingBox.open = false;
+  }
+  paintThinkingSummary();
+}
+
+function resetThinking() {
+  thinking = '';
+  thinkingStartedAt = 0;
+  thinkingDuration = null;
+  thinkingUserToggled = false;
+  thinkingBox.hidden = true;
+  thinkingBox.open = false;
+  thinkingBox.classList.remove('is-active');
+  thinkingBody.textContent = '';
+  thinkingLabel.textContent = '';
 }
 
 function update() {
@@ -156,7 +236,7 @@ function update() {
 }
 
 function cancelActive() {
-  generation++; clearTimeout(timer);
+  generation++; clearTimeout(timer); stopTick();
   const id = jobId; jobId = null;
   const pendingStart = startingJob; startingJob = null;
   const tasks = [];
@@ -173,13 +253,18 @@ function cancelActive() {
 function stop() {
   if (phase !== 'running') return;
   cancelActive();
+  freezeThinkingDuration();
   phase = 'stopped';
   status.textContent = '已停止';
+  if (thinking && !thinkingUserToggled) thinkingBox.open = false;
+  paintThinkingSummary();
   update();
 }
 
 function editQuestion() {
   cancelActive();
+  resetThinking();
+  startedAt = 0; stageText = '';
   phase = 'idle'; text = '';
   result.hidden = true; answer.replaceChildren(); status.textContent = '';
   $('#quick-copy').disabled = true; $('#quick-copy').textContent = '复制回答';
@@ -190,6 +275,8 @@ function editQuestion() {
 
 function clear() {
   cancelActive();
+  resetThinking();
+  startedAt = 0; stageText = '';
   phase = 'idle'; text = ''; input.value = ''; input.readOnly = false;
   imageInput.clear();
   result.hidden = true; answer.replaceChildren(); status.textContent = '';
@@ -205,23 +292,35 @@ async function poll(id, current) {
     const value = await api('/' + id);
     if (current !== generation) return;
     if (text !== value.text) { text = value.text; answer.innerHTML = markdown(text); }
+    if (value.thinking || thinking) syncThinking(value.thinking || thinking, Boolean(text));
     if (value.status === 'running') {
-      status.textContent = value.activity || (text ? '正在回答…' : '正在等待 Pi 响应…');
+      if (!thinkingStartedAt && value.activity === '正在思考…') thinkingStartedAt = Date.now();
+      stageText = value.activity || (text ? '正在回答…' : '正在等待 Pi 响应…');
+      paintRunningStatus();
+      paintThinkingSummary();
       $('#quick-copy').disabled = !text;
       resize();
       timer = setTimeout(() => poll(id, current), 300);
     } else {
       jobId = null;
+      stopTick();
+      freezeThinkingDuration();
       phase = value.error ? 'error' : 'done';
       status.textContent = value.error || '';
+      if (thinking && !thinkingUserToggled) thinkingBox.open = false;
+      paintThinkingSummary();
       update();
     }
   } catch (error) {
     if (current !== generation) return;
+    stopTick();
+    freezeThinkingDuration();
     const idToCancel = jobId; jobId = null;
     if (idToCancel) void api(`/${idToCancel}/cancel`, {}).catch(() => {});
     phase = 'error';
     status.textContent = error.message;
+    if (thinking && !thinkingUserToggled) thinkingBox.open = false;
+    paintThinkingSummary();
     update();
   }
 }
@@ -236,9 +335,13 @@ async function submit() {
   }
   if (phase === 'running' || imageInput.pending || (!input.value.trim() && !imageInput.images.length)) return;
   cancelActive();
+  resetThinking();
   phase = 'running'; text = ''; answer.replaceChildren(); result.hidden = false;
+  startedAt = Date.now();
+  stageText = '正在连接 AI…';
   $('#quick-copy').textContent = '复制回答';
-  status.textContent = '正在连接 AI…';
+  paintRunningStatus();
+  startTick();
   update();
   const current = generation;
   try {
@@ -257,6 +360,7 @@ async function submit() {
     void poll(jobId, current);
   } catch (error) {
     if (current === generation) {
+      stopTick();
       phase = 'error';
       status.textContent = error.message;
       update();
@@ -298,6 +402,8 @@ modelHint.addEventListener('click', () => {
   resize();
   modelHost.querySelector('.select-trigger')?.focus({ preventScroll: true });
 });
+thinkingSummary.addEventListener('click', () => { thinkingUserToggled = true; });
+thinkingBox.addEventListener('toggle', () => resize());
 $('#quick-stop').addEventListener('click', stop);
 $('#quick-retry').addEventListener('click', () => void submit());
 $('#quick-edit').addEventListener('click', editQuestion);

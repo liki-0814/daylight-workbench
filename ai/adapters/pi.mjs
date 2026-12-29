@@ -41,8 +41,11 @@ export async function run({ config, cwd, text, images = [], emit, signal }) {
     if (method === 'extension_ui_request') {
       rpc.send({ type: 'extension_ui_response', id: event.id, ...(event.method === 'confirm' ? { confirmed: false } : { cancelled: true }) });
     }
-    if (method === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
-      emit({ type: 'delta', text: event.assistantMessageEvent.delta });
+    if (method === 'message_update') {
+      const update = event.assistantMessageEvent;
+      if (update?.type === 'thinking_start') emit({ type: 'activity', text: '正在思考…' });
+      if (update?.type === 'thinking_delta') emit({ type: 'thinking', text: update.delta });
+      if (update?.type === 'text_delta') emit({ type: 'delta', text: update.delta });
     }
     if (method === 'message_end' && event.message?.role === 'assistant' && ['error', 'aborted'].includes(event.message.stopReason)) {
       failure = new Error(event.message.errorMessage || 'Pi 请求失败');
